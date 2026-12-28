@@ -178,8 +178,8 @@ func secretStatus(s credentials.Status) SecretStatus {
 }
 
 // secretWriteFailed answers a set or remove that failed, in fixed words.
-func secretWriteFailed(w http.ResponseWriter, err error) {
-	if writeRevoked(w, err) {
+func (a *API) secretWriteFailed(w http.ResponseWriter, r *http.Request, err error) {
+	if a.writeKeyEnded(w, r, err) {
 		return
 	}
 	switch {
@@ -281,7 +281,7 @@ func (a *API) setSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case !isInteg:
-		err = a.withLive(r, func() error { _, err := set(); return err })
+		err = a.making(r, func() error { _, err := set(); return err })
 	case a.cfg.Integrations == nil:
 		err = integration.ErrNotFound
 	default:
@@ -303,7 +303,7 @@ func (a *API) setSecret(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "the integration "+integ+" takes no secret, so nothing was kept or sent")
 		return
 	default:
-		secretWriteFailed(w, err)
+		a.secretWriteFailed(w, r, err)
 		return
 	}
 	out := SecretSaved{SecretStatus: secretStatus(s)}
@@ -311,7 +311,7 @@ func (a *API) setSecret(w http.ResponseWriter, r *http.Request) {
 		// After the set is made and recorded, and with no lock held: the
 		// service may take its time, and nothing here undoes the set.
 		now, err := a.checkIntegration(r, rec)
-		if writeRevoked(w, err) {
+		if a.writeKeyEnded(w, r, err) {
 			return
 		}
 		out.Integration = &SecretIntegration{Name: now.Name, Title: now.Title, Hosts: now.Hosts(), ToolsRead: now.ToolsRead, IntegrationState: now.IntegrationState}
@@ -354,7 +354,7 @@ func (a *API) removeSecret(w http.ResponseWriter, r *http.Request) {
 	})
 	a.forgetKeyModels(n)
 	if err != nil {
-		secretWriteFailed(w, err)
+		a.secretWriteFailed(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

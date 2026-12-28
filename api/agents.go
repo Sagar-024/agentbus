@@ -332,7 +332,7 @@ func (a *API) updateSaved(w http.ResponseWriter, r *http.Request, id string) {
 		}
 	}
 	ag, err := a.agentsAs(r).Update(ids.AgentID(id), agents.Fields(f))
-	if a.agentAbove(w, r, "updateAgent", old.Name, err) || a.agentFailed(w, r, err) {
+	if a.notAbove(w, r, policy.Ask{Action: "updateAgent", On: policy.Named(policy.Agent, old.Name)}, err) || a.agentFailed(w, r, err) {
 		return
 	}
 	out := a.saved(callerOf(r), ag, a.onRunners())
@@ -405,20 +405,10 @@ func (a *API) removeSaved(w http.ResponseWriter, r *http.Request, id string) {
 	// remove the agent's own home (jobs/lifecycle.go).
 	old, _ := a.cfg.Agents.Get(ids.AgentID(id))
 	err := a.agentsAs(r).Remove(ids.AgentID(id))
-	if a.agentAbove(w, r, "removeAgent", old.Name, err) || a.agentFailed(w, r, err) {
+	if a.notAbove(w, r, policy.Ask{Action: "removeAgent", On: policy.Named(policy.Agent, old.Name)}, err) || a.agentFailed(w, r, err) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// agentAbove refuses action on the agent called name when its key is above r's caller's,
-// and says whether it did.
-func (a *API) agentAbove(w http.ResponseWriter, r *http.Request, action, name string, err error) bool {
-	if !errors.Is(err, queue.ErrAbove) {
-		return false
-	}
-	a.refuse(w, callerOf(r), policy.Ask{Action: action, On: policy.Named(policy.Agent, name)}, policy.Decision{Rule: "the agent's key is above yours: a key controls what is below it"})
-	return true
 }
 
 // agentsAs is the saved agents, written by r's caller: a new agent's key is

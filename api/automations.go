@@ -464,9 +464,19 @@ func (a *API) removeAutomation(w http.ResponseWriter, r *http.Request, name stri
 		writeError(w, http.StatusNotFound, noAutomation)
 		return
 	}
+	if m.KeyID != "" && a.cfg.Queue != nil {
+		err := a.cfg.Queue.Rules(queue.DefaultTeam, callerRef(r), []string{m.KeyID})
+		if a.notAbove(w, r, policy.Ask{Action: "removeAutomation", On: policy.Named(policy.Automation, m.Name)}, err) || a.writeKeyEnded(w, r, err) {
+			return
+		}
+		if err != nil {
+			a.internal(w)
+			return
+		}
+	}
 	// One removed since, or another added under its name: this is of m alone.
 	switch err := a.endAutomation(&m.Automation, callerRef(r), "", jobs.EventBy(callerOf(r).actor())); {
-	case writeRevoked(w, err):
+	case a.writeKeyEnded(w, r, err):
 	case err != nil:
 		a.internal(w)
 	default:

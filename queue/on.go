@@ -304,14 +304,26 @@ func (q *Queue) RemoveOn(team, id string) error {
 
 // RemoveOnBy is RemoveOn asked by by, a key id (key_...) or turn id: checked
 // in the same transaction as the removal, so a caller whose chain was revoked
-// first gets ErrTreeRevoked and removes nothing.
+// first gets ErrTreeRevoked and removes nothing. An on belongs to keys, and one that none
+// of them is by's or below it is ErrNotAbove.
 func (q *Queue) RemoveOnBy(team, id, by string) error {
+	on, err := q.GetOn(team, id)
+	if err != nil {
+		return err
+	}
+	of, err := q.onKeys(on)
+	if err != nil {
+		return err
+	}
 	q.watchMu.Lock()
 	defer q.watchMu.Unlock()
 
 	defer q.tell()
 	return q.tx(func(tx *sql.Tx) error {
-		if err := live(tx, team, []string{by}); err != nil {
+		if err := askerLive(tx, team, by); err != nil {
+			return err
+		}
+		if err := rules(tx, team, by, of); err != nil {
 			return err
 		}
 		res, err := tx.Exec(`UPDATE ons SET off = ?, off_why = ? WHERE id = ? AND team = ? AND off IS NULL`, nanos(q.now()), OnWithdrawn, id, team)

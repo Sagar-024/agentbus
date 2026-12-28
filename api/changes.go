@@ -349,7 +349,7 @@ func (a *API) runPreview(w http.ResponseWriter, r *http.Request, id string, ws i
 	if err := a.withLive(r, func() error {
 		_, _, err := a.cfg.Store.Append(e)
 		return err
-	}); writeRevoked(w, err) {
+	}); a.writeKeyEnded(w, r, err) {
 		return
 	} else if err != nil {
 		a.internal(w)

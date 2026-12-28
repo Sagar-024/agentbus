@@ -673,6 +673,7 @@ func TestAHeldNoteIsHeldToItsKeys(t *testing.T) {
 				t.Fatal(err)
 			}
 			a, at, r := running(t, q)
+			belongs(t, q, a, k.ID)
 			held := message(t, q, a.Session, steerSpec("", "and the docs"), Links{KeyID: k.ID, KeyName: k.Name})
 			notes, err := q.AttemptNotes(r.ID, at.ID, at.Number)
 			if err != nil || len(notes) != 1 {

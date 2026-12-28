@@ -740,13 +740,12 @@ func (a *API) revokeKey(w http.ResponseWriter, r *http.Request, id string) {
 	actor, _ := json.Marshal(jobs.EventBy(callerOf(r).actor()))
 	k, err := a.cfg.Keys.RevokeKeyBy(queue.DefaultTeam, id, callerRef(r), actor)
 	switch {
-	case writeRevoked(w, err):
+	case a.writeKeyEnded(w, r, err):
 		return
 	case errors.Is(err, queue.ErrNotFound):
 		writeError(w, http.StatusNotFound, "no such key, or it is already revoked")
 		return
-	case errors.Is(err, queue.ErrNotAbove):
-		a.refuse(w, callerOf(r), policy.Ask{Action: "revokeKey", On: policy.Named(policy.KeyType, id)}, policy.Decision{Rule: "only the key itself, or a key above it, revokes it"})
+	case a.notAbove(w, r, policy.Ask{Action: "revokeKey", On: policy.Named(policy.KeyType, id)}, err):
 		return
 	case err != nil:
 		a.internal(w)
@@ -759,6 +758,15 @@ func (a *API) revokeKey(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// notAbove refuses ask when err is queue.ErrNotAbove, and says whether it did.
+func (a *API) notAbove(w http.ResponseWriter, r *http.Request, ask policy.Ask, err error) bool {
+	if !errors.Is(err, queue.ErrNotAbove) {
+		return false
+	}
+	a.refuse(w, callerOf(r), ask, policy.Decision{Rule: "a key changes and ends what is its own or below it, nothing else"})
+	return true
 }
 
 // callerRef is r's caller as the queue names it: the turn id for a turn
@@ -810,6 +818,23 @@ func (a *API) withLive(r *http.Request, write func() error) error {
 		return write()
 	}
 	return a.cfg.Keys.WithLive(queue.DefaultTeam, []string{ref}, write)
+}
+
+// making is withLive for a write that makes something: a turn makes nothing once a key it
+// belongs to has ended, though it may finish what it does.
+func (a *API) making(r *http.Request, write func() error) error {
+	refs := []string{callerRef(r)}
+	if a.cfg.Keys == nil || refs[0] == "" {
+		return write()
+	}
+	if turn := callerOf(r).Turn; turn != "" && a.cfg.Queue != nil {
+		keys, err := a.cfg.Queue.TurnKeys(queue.DefaultTeam, turn)
+		if err != nil {
+			return err
+		}
+		refs = append(refs, keys...)
+	}
+	return a.cfg.Keys.WithLive(queue.DefaultTeam, refs, write)
 }
 
 // writeRevoked writes 401 when err is queue.ErrTreeRevoked, and 409 when it is

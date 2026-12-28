@@ -124,6 +124,16 @@ func (q *Queue) WithLive(team string, refs []string, fn func() error) error {
 	})
 }
 
+// askerLive is a KeyEnded when caller ref, a key's or a turn's id, or a key that turn
+// belongs to, has ended: such a caller makes, changes and ends nothing.
+func askerLive(tx rowReader, team, ref string) error {
+	keys, err := keysOf(tx, team, ref)
+	if err != nil {
+		return err
+	}
+	return live(tx, team, append(keys, ref))
+}
+
 // live walks up from the keys in refs, and says KeyEnded when one is revoked: of
 // several, the one that ended first, which is the cause. A key no row holds has
 // ended too. A ref that is no key, a running turn's id, is passed over: what asks for

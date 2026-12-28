@@ -479,11 +479,9 @@ func (q *Queue) Keys(team string) ([]Key, error) {
 }
 
 var (
-	// ErrNotAbove: a key is changed and ended by itself or by a key above it.
+	// ErrNotAbove: a key, and what belongs to one (an agent, an automation, an on), is
+	// changed and ended by that key or by one above it.
 	ErrNotAbove = errors.New("queue: only the key itself or a key above it changes or ends it")
-	// ErrAbove: an agent whose key is above the caller's is not the caller's to change
-	// or remove.
-	ErrAbove = errors.New("queue: the agent's key is above the caller's")
 	// ErrSignInKey: a sign-in's key has no policy to change (*SignInKeyPolicy).
 	ErrSignInKey = errors.New("queue: a sign-in's key holds no policy of its own")
 	// ErrRootKey: the root key's policy is changed by the root key alone.
@@ -646,20 +644,25 @@ func (q *Queue) MadeBelow(team, id string) (keys []Key, ons []On, err error) {
 		if !Listed(on.Event) {
 			continue
 		}
-		of, err := column(q.rd, `SELECT name FROM carries WHERE id = ? AND kind = 'key'`, on.ID)
+		of, err := q.onKeys(on)
 		if err != nil {
 			return nil, nil, err
-		}
-		if len(of) == 0 { // made before ons carried their keys: what it names
-			if of, err = keysOf(q.rd, team, cmp.Or(on.AsksWith(), on.Maker.Ref())); err != nil {
-				return nil, nil, err
-			}
 		}
 		if slices.ContainsFunc(of, func(key string) bool { return in[key] }) {
 			ons = append(ons, on)
 		}
 	}
 	return keys, ons, nil
+}
+
+// onKeys are the keys on belongs to.
+func (q *Queue) onKeys(on On) ([]string, error) {
+	of, err := column(q.rd, `SELECT name FROM carries WHERE id = ? AND kind = 'key'`, on.ID)
+	if err != nil || len(of) > 0 {
+		return of, err
+	}
+	// Made before ons carried their keys: what it names.
+	return keysOf(q.rd, on.Team, cmp.Or(on.AsksWith(), on.Maker.Ref()))
 }
 
 // openOfKeySQL reads a key's turns not over yet by the index on the key their
@@ -732,22 +735,15 @@ func (q *Queue) RevokeKey(team, id string) (Key, error) {
 func (q *Queue) RevokeKeyBy(team, id, by string, actor json.RawMessage) (Key, error) {
 	var k Key
 	err := q.tx(func(tx *sql.Tx) error {
-		if err := live(tx, team, []string{by}); err != nil {
+		if err := askerLive(tx, team, by); err != nil {
 			return err
 		}
+		rules := rules(tx, team, by, []string{id})
 		var err error
-		if k, err = q.revokeTx(tx, team, id, actor); err != nil || by == "" {
-			return err
+		if k, err = q.revokeTx(tx, team, id, actor); err != nil {
+			return err // a key that is not there, first of all
 		}
-		// Asked last, so a key that is not there is ErrNotFound: an error undoes it all.
-		acts, err := actingKey(tx, team, by)
-		if err != nil {
-			return err
-		}
-		if ok, err := covers(tx, team, acts, id); err != nil || !ok {
-			return cmp.Or(err, ErrNotAbove)
-		}
-		return nil
+		return rules
 	})
 	if err == nil {
 		q.tell()
@@ -755,9 +751,40 @@ func (q *Queue) RevokeKeyBy(team, id, by string, actor json.RawMessage) (Key, er
 	return k, err
 }
 
+// Rules is nil when caller by, a key's or a turn's id, may change or end what belongs to
+// keys: the key it acts with is one of them, or above one. ErrNotAbove when not. What
+// belongs to no key is anyone's, and by "" is AgentBus itself. A KeyEnded when by may
+// change nothing any more. Who made a key never changes, so it may be asked before the
+// write, which asks again whether by is live.
+func (q *Queue) Rules(team, by string, keys []string) error {
+	if err := askerLive(q.rd, team, by); err != nil {
+		return err
+	}
+	return rules(q.rd, team, by, keys)
+}
+
+func rules(db rowReader, team, by string, keys []string) error {
+	if by == "" || len(keys) == 0 {
+		return nil
+	}
+	acts, err := actingKey(db, team, by)
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if ok, err := covers(db, team, acts, key); ok || err != nil {
+			return err
+		}
+	}
+	return ErrNotAbove
+}
+
 // covers says key above is key id, or one above it.
-func covers(tx *sql.Tx, team, above, id string) (ok bool, err error) {
-	if err = tx.QueryRow(`WITH RECURSIVE up(id) AS (SELECT ?1 UNION SELECT k.made_by FROM up CROSS JOIN api_keys k ON k.id = up.id AND k.team = ?2)
+func covers(db rowReader, team, above, id string) (ok bool, err error) {
+	if above == "" {
+		return false, nil
+	}
+	if err = db.QueryRow(`WITH RECURSIVE up(id) AS (SELECT ?1 UNION SELECT k.made_by FROM up CROSS JOIN api_keys k ON k.id = up.id AND k.team = ?2)
 		SELECT EXISTS (SELECT 1 FROM up WHERE id = ?3)`, id, team, above).Scan(&ok); err != nil {
 		return false, fmt.Errorf("queue: read the keys above a key: %w", err)
 	}

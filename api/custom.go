@@ -89,7 +89,7 @@ func (a *API) writeEvent(w http.ResponseWriter, r *http.Request) {
 		out, _, err = a.cfg.Store.Append(e)
 		return err
 	})
-	if writeRevoked(w, err) {
+	if a.writeKeyEnded(w, r, err) {
 		return
 	}
 	if err != nil {

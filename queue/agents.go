@@ -180,15 +180,21 @@ func (q *Queue) RemoveAgent(id string, c agentrow.Change) error {
 	})
 }
 
-// changeAgent is one change c of saved agent id. The agent's key must not be above the
-// caller's (ErrAbove): whoever runs below an agent does not rule it.
+// changeAgent is one change c of saved agent id, whose key the caller's must be or be
+// above (ErrNotAbove): the end of an agent is the end of its key.
 func (q *Queue) changeAgent(id string, c agentrow.Change, f func(*sql.Tx, time.Time) error) error {
 	now := q.now()
 	err := q.tx(func(tx *sql.Tx) error {
-		if err := live(tx, DefaultTeam, []string{c.Ref}); err != nil {
+		if err := askerLive(tx, DefaultTeam, c.Ref); err != nil {
 			return err
 		}
-		if err := notAboveTx(tx, id, c.Ref); err != nil {
+		var key string
+		if err := tx.QueryRow(`SELECT key FROM agents WHERE id = ? AND state = ?`, id, agentrow.Saved).Scan(&key); errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		} else if err != nil {
+			return fmt.Errorf("queue: read agent: %w", err)
+		}
+		if err := rules(tx, DefaultTeam, c.Ref, []string{key}); err != nil {
 			return err
 		}
 		if err := f(tx, now); err != nil {
@@ -198,28 +204,6 @@ func (q *Queue) changeAgent(id string, c agentrow.Change, f func(*sql.Tx, time.T
 	})
 	if err == nil {
 		q.tell()
-	}
-	return err
-}
-
-// notAboveTx is ErrAbove when the key of saved agent id is above the one caller ref
-// acts with. An agent may still change itself.
-func notAboveTx(tx *sql.Tx, id, ref string) error {
-	acts, err := actingKey(tx, DefaultTeam, ref)
-	if err != nil || acts == "" {
-		return err
-	}
-	var key string
-	err = tx.QueryRow(`SELECT key FROM agents WHERE id = ? AND state = ?`, id, agentrow.Saved).Scan(&key)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && key == acts {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("queue: read agent: %w", err)
-	}
-	above, err := covers(tx, DefaultTeam, key, acts)
-	if err == nil && above {
-		err = ErrAbove
 	}
 	return err
 }

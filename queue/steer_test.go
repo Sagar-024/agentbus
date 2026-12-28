@@ -259,7 +259,7 @@ func TestSteerSameAgentOnly(t *testing.T) {
 	other := steerSpec("", "from another agent")
 	other.AgentID = "a_other"
 	o := message(t, q, a.Session, other, Links{})
-	if o.Links.Steer != SteerOffered {
+	if o.Links.Steer != "" { // the turn does not belong to that agent's key (joins)
 		t.Fatalf("steer %q", o.Links.Steer)
 	}
 	own, err := q.AddNote(DefaultTeam, a.Turn, "your folder changed")
@@ -324,12 +324,21 @@ func TestSteerCancelBeforeDelivery(t *testing.T) {
 	}
 }
 
+// belongs makes j work that was asked for with key too.
+func belongs(t *testing.T, q *Queue, j Job, key string) {
+	t.Helper()
+	if _, err := q.db.Exec(`INSERT INTO carries(id, kind, name) VALUES(?, ?, ?)`, j.ID, carryKey, key); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The note names its sender from what control set: an agent's turn, with
 // its session and saved agent, or AgentBus for a delivered result.
 func TestSteerSender(t *testing.T) {
 	q, _ := open(t)
 	a, at, r := running(t, q)
 	coord := message(t, q, "", Spec{Harness: "claude", AgentID: "a_coord", AgentBox: "none", Folder: "/y", Prompt: "lead"}, Links{})
+	belongs(t, q, a, coord.Spec.AgentKey)
 	message(t, q, a.Session, steerSpec("", "from the coordinator"), Links{Chain: &Chain{Root: coord.Session, Depth: 1, By: coord.Turn}})
 	message(t, q, a.Session, steerSpec("", "a result"), Links{ResultOf: &ResultOf{Job: coord.ID, Kind: KindTurn, Turn: coord.Turn}})
 	got, _ := q.AttemptNotes(r.ID, at.ID, at.Number)

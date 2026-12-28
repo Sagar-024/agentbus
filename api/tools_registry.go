@@ -325,7 +325,7 @@ func (a *API) createTool(w http.ResponseWriter, r *http.Request) {
 	// The change and the rebuild it triggers are one critical section, so two
 	// changes at once cannot publish a snapshot that misses one.
 	var saved toolreg.Tool
-	err := a.withLive(r, func() error {
+	err := a.making(r, func() error {
 		a.toolsMu.Lock()
 		defer a.toolsMu.Unlock()
 		var err error
@@ -335,7 +335,7 @@ func (a *API) createTool(w http.ResponseWriter, r *http.Request) {
 		}
 		return err
 	})
-	if a.toolFailed(w, err) {
+	if a.toolFailed(w, r, err) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, saved)
@@ -355,15 +355,15 @@ func (a *API) removeTool(w http.ResponseWriter, r *http.Request, id string) {
 		}
 		return err
 	})
-	if a.toolFailed(w, err) {
+	if a.toolFailed(w, r, err) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // toolFailed answers err, if there is one, and says whether it did.
-func (a *API) toolFailed(w http.ResponseWriter, err error) bool {
-	if writeRevoked(w, err) {
+func (a *API) toolFailed(w http.ResponseWriter, r *http.Request, err error) bool {
+	if a.writeKeyEnded(w, r, err) {
 		return true
 	}
 	var bad *toolreg.Invalid

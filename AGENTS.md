@@ -158,8 +158,8 @@ and every review checks against it. The rules below say how they apply to this c
   `settings.Files` keeps settings as files for tests only; no service reads it.
 - **An agent and its key are one write.** The saved agents are in `jobs.db`, beside the keys
   (`queue/agents.go`), and the schema refuses an agent with no key of its own. A turn acts with
-  one key, its agent's. The key that asked is checked once, when the ask is made, and is a name in
-  the record after that.
+  one key, its agent's. What the asking key may ask is checked once, when the ask is made; the
+  work then belongs to it too, and sends and starts nothing more once it has ended.
 - **A live run beats a fixture.** Vendors change their wire formats. Check a change against a real
   agent when it touches an adapter or the gateway.
 - **The principles apply as written** in `DESIGN_PRINCIPLES.md`: no custom rulings in core (#9),

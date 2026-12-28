@@ -249,7 +249,7 @@ Your sessions and settings stay as they are. If you run runners on other
 machines, upgrade them too: from 0.7.6, control gives no work to a runner of an
 older release, and the machine's row says so.
 
-From 0.7.4 or 0.7.5: let running turns, updates and all commands end, or stop them. Stop agentbus,
+From 0.7.4 or 0.7.5: let all turns, commands and updates end, or stop them. Stop agentbus,
 install, and run `upgrade076 ~/.local/share/agentbus` (or your `AGENTBUS_HOME`) once, then start
 again. It copies your jobs database first and prints the copy's name, which is the way back. It
 saves an agent for each harness your turns named by itself, such as `claude`, so they go on as

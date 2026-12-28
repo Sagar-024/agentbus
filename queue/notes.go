@@ -263,14 +263,27 @@ func waitingNotes(tx *sql.Tx, team, session string) (int, error) {
 }
 
 // addSteer, in the write that makes turn job id of session, writes its note
-// when the session has a turn job not yet ended that carries the same runs
-// (carries.go), and says what became of it
+// when the session has a turn job not yet ended that carries the same runs and
+// belongs to every key the message does (joins), and says what became of it
 // (the Steer* words), or "" for a session with none.
 func addSteer(tx *sql.Tx, team, session, turn, id string, below carried, spec Spec, links Links, now int64) (string, error) {
-	var busy bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs WHERE team = ? AND session = ? AND kind = ? AND ended IS NULL AND id != ? AND `+carriesBut(carryKey, "jobs.id")+` = ?)`,
-		team, session, KindTurn, id, below.but(carryKey)).Scan(&busy); err != nil {
-		return "", fmt.Errorf("queue: read session: %w", err)
+	busy := false
+	open, err := column(tx, `SELECT id FROM jobs WHERE team = ? AND session = ? AND kind = ? AND ended IS NULL AND id != ? AND `+carriesBut(carryKey, "jobs.id")+` = ?`,
+		team, session, KindTurn, id, below.but(carryKey))
+	if err != nil {
+		return "", err
+	}
+	asked, err := keysOf(tx, team, links.KeyID)
+	if err != nil {
+		return "", err
+	}
+	for _, to := range open {
+		if busy, err = joins(tx, team, append(below.of(carryKey), asked...), to); err != nil {
+			return "", err
+		}
+		if busy {
+			break
+		}
 	}
 	if !busy {
 		return "", nil
@@ -399,7 +412,7 @@ func pendingNotes(tx *sql.Tx, j Job, now int64) ([]Note, error) {
 // noteLive says whether a note whose message is job (empty for a note of
 // AgentBus's own) may be offered to turn job to, or claimed: the job's agent's
 // key is live (jobLive), the one rule every turn is held to at its use, and the
-// two carry the same runs (carries.go).
+// two carry the same runs (carries.go), and to belongs to the message's keys (joins).
 // Offering a note and claiming it are its uses (private report, 2026-12-14:
 // a message a revoke could not withdraw, as a working turn held its note,
 // was released at that turn's end and given to the session's next turn).
@@ -421,7 +434,40 @@ func noteLive(tx *sql.Tx, to Job, job string) (bool, error) {
 	if err := tx.QueryRow(`SELECT `+carriesBut(carryKey, "?1")+` = `+carriesBut(carryKey, "?2"), job, to.ID).Scan(&same); err != nil {
 		return false, fmt.Errorf("queue: read runs: %w", err)
 	}
-	return same, nil
+	if !same {
+		return false, nil
+	}
+	keys, _, err := jobKeys(tx, to.Team, "id", job)
+	if err != nil {
+		return false, err
+	}
+	return joins(tx, to.Team, keys, to.ID)
+}
+
+// joins says a message that belongs to keys may be a note for turn job to: the end of
+// each of them reaches that turn, which belongs to it or to a key below it. Told to a
+// turn of others, what it asks for would go on after its own key had ended, so it is a
+// turn of its own instead.
+func joins(db rowReader, team string, keys []string, to string) (bool, error) {
+	of, _, err := jobKeys(db, team, "id", to)
+	if err != nil {
+		return false, err
+	}
+	for _, key := range keys {
+		reached := false
+		for _, k := range of {
+			if reached, err = covers(db, team, key, k); err != nil {
+				return false, err
+			}
+			if reached {
+				break
+			}
+		}
+		if !reached {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // readNotesSQL is readNotes's query, through boundNow: a where that reads

@@ -339,7 +339,7 @@ func (a *API) approveMachine(w http.ResponseWriter, r *http.Request, id string) 
 	}
 	_, err := a.cfg.Jobs.ApproveLoginBy(id, body.Code, callerRef(r))
 	switch {
-	case writeRevoked(w, err):
+	case a.writeKeyEnded(w, r, err):
 	case errors.Is(err, queue.ErrNotFound):
 		writeError(w, http.StatusNotFound, "no machine waits by that id")
 	case errors.Is(err, queue.ErrBadState):
@@ -366,7 +366,7 @@ func (a *API) refuseMachine(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	err := a.cfg.Jobs.RefuseLoginBy(id, callerRef(r))
 	switch {
-	case writeRevoked(w, err):
+	case a.writeKeyEnded(w, r, err):
 	case errors.Is(err, queue.ErrNotFound):
 		writeError(w, http.StatusNotFound, "no machine waits by that id")
 	case errors.Is(err, queue.ErrBadState):
@@ -389,7 +389,7 @@ func (a *API) removeRunner(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	err := a.cfg.Jobs.RemoveRunnerBy(id, callerRef(r))
 	switch {
-	case writeRevoked(w, err):
+	case a.writeKeyEnded(w, r, err):
 	case errors.Is(err, queue.ErrNotFound):
 		writeError(w, http.StatusNotFound, "no machine by that id")
 	case errors.Is(err, queue.ErrRunnerOnline):
@@ -433,7 +433,7 @@ func (a *API) setTurnsAtOnce(w http.ResponseWriter, r *http.Request, id string) 
 	}
 	rn, err := a.cfg.Queue.SetTurnsAtOnceBy(queue.DefaultTeam, id, n, callerRef(r))
 	switch {
-	case writeRevoked(w, err):
+	case a.writeKeyEnded(w, r, err):
 	case errors.Is(err, queue.ErrNotFound):
 		writeError(w, http.StatusNotFound, "no machine by that id")
 	case err != nil:

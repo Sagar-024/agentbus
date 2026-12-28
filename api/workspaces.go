@@ -79,7 +79,7 @@ func (a *API) idempotentCreateWith(w http.ResponseWriter, r *http.Request, kind 
 	e.IdempotencyKey, e.RequestHash = key, hash
 	var existingID, existingHash string
 	var stored bool
-	err := a.withLive(r, func() error {
+	err := a.making(r, func() error {
 		var err error
 		existingID, existingHash, stored, err = a.cfg.Store.AppendForKey(e, idPath)
 		if err != nil || !stored || afterAppend == nil {
@@ -87,7 +87,7 @@ func (a *API) idempotentCreateWith(w http.ResponseWriter, r *http.Request, kind 
 		}
 		return afterAppend(newID)
 	})
-	if writeRevoked(w, err) {
+	if a.writeKeyEnded(w, r, err) {
 		return
 	}
 	if err != nil {
@@ -1255,7 +1255,7 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 						bound, err = a.cfg.Store.SetSessionAgent(ids.SessionID(sID), body.Agent, own.Harness, a.cfg.Now())
 						return err
 					})
-					if writeRevoked(w, err) {
+					if a.writeKeyEnded(w, r, err) {
 						return
 					}
 					if err != nil {
@@ -1407,11 +1407,11 @@ func (a *API) agentWorkspace(w http.ResponseWriter, r *http.Request, c *caller, 
 		p.plan.planWorkspace(e)
 		return id, true
 	}
-	err := a.withLive(r, func() error {
+	err := a.making(r, func() error {
 		_, err := a.cfg.Store.AppendOnce(e)
 		return err
 	})
-	if writeRevoked(w, err) {
+	if a.writeKeyEnded(w, r, err) {
 		return "", false
 	}
 	if err != nil {
@@ -1468,11 +1468,11 @@ func (a *API) folderDirectWorkspace(w http.ResponseWriter, r *http.Request, c *c
 		p.plan.planWorkspace(e)
 		return id, true
 	}
-	err = a.withLive(r, func() error {
+	err = a.making(r, func() error {
 		_, err := a.cfg.Store.AppendOnce(e)
 		return err
 	})
-	if writeRevoked(w, err) {
+	if a.writeKeyEnded(w, r, err) {
 		return "", false
 	}
 	if err != nil {

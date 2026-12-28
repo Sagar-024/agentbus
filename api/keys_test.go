@@ -663,7 +663,7 @@ func TestNothingEndsAKeyAboveIt(t *testing.T) {
 	low := makeKeyAs(t, e, mid.Key, "low")
 	beside := makeKeyAs(t, e, token, "beside")
 	for name, id := range map[string]string{"the root": root.Keys[0].ID, "the one above": mid.ID, "one beside": beside.ID} {
-		if code, raw := with(t, e, low.Key, "DELETE", "/api/v0/keys/"+id, ""); code != http.StatusForbidden || !strings.Contains(raw, "a key above it, revokes it") {
+		if code, raw := with(t, e, low.Key, "DELETE", "/api/v0/keys/"+id, ""); code != http.StatusForbidden || !strings.Contains(raw, "its own or below it") {
 			t.Errorf("low revoking %s: %d %s, want 403", name, code, raw)
 		}
 	}
@@ -794,6 +794,13 @@ func TestARunningTurnOutlivesItsKeys(t *testing.T) {
 	ask("after the key that asked was revoked", k.ID)
 	if code, raw := with(t, e, "tok_turn", "POST", "/api/v0/keys", `{"name":"made late"}`); code != http.StatusForbidden || !strings.Contains(raw, k.ID) {
 		t.Errorf("a key it makes after the key that asked was revoked: %d %s, want 403 naming %s", code, raw, k.ID)
+	}
+	made := len(kindEvents(t, e, event.SessionCreated))
+	if code, raw := with(t, e, "tok_turn", "POST", "/api/v0/sessions", `{"agent":"`+string(ag.ID)+`"}`); code != http.StatusForbidden || !strings.Contains(raw, k.ID) {
+		t.Errorf("a session it opens then: %d %s, want 403 naming %s", code, raw, k.ID)
+	}
+	if n := len(kindEvents(t, e, event.SessionCreated)); n != made {
+		t.Errorf("the refused session is recorded: %d sessions, were %d", n, made)
 	}
 	if code, raw := with(t, e, token, "DELETE", "/api/v0/agents/"+string(ag.ID), ""); code != http.StatusNoContent {
 		t.Fatalf("remove the agent: %d %s", code, raw)
@@ -1863,6 +1870,10 @@ func TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry(t *testing.T) {
 					t.Fatalf("MCP revoked reply = %v, want isError=true with HTTP 401", v)
 				}
 				live := makeKeyAs(t, e, token, "live-"+rt.op)
+				switch rt.op {
+				case "updateAgent", "removeAgent", "removeAutomation", "removeOn": // the first key made what they name
+					live.Key = token
+				}
 				mcpBefore := e.store.Last()
 				code, raw := with(t, e, live.Key, rt.method, tc.path, tc.body)
 				var liveV map[string]any
@@ -1890,6 +1901,10 @@ func TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry(t *testing.T) {
 			// Now run the exact same request with a live key to prove it reaches
 			// the real write and the revoked attempt did not mutate the target.
 			live := makeKeyAs(t, e, token, "live-"+rt.op)
+			switch rt.op {
+			case "updateAgent", "removeAgent", "removeAutomation", "removeOn": // the first key made what they name
+				live.Key = token
+			}
 			var rd io.Reader
 			if tc.body != "" {
 				rd = strings.NewReader(tc.body)
@@ -1992,7 +2007,7 @@ func TestATurnRevokesItsOwnKeyAlone(t *testing.T) {
 		t.Fatalf("open the turn's stream: %v %v", resp, err)
 	}
 	defer resp.Body.Close()
-	if code, raw := with(t, e, "tok_http", "DELETE", "/api/v0/keys/"+one.ID, ""); code != http.StatusForbidden || !strings.Contains(raw, "or a key above it, revokes it") {
+	if code, raw := with(t, e, "tok_http", "DELETE", "/api/v0/keys/"+one.ID, ""); code != http.StatusForbidden || !strings.Contains(raw, "its own or below it") {
 		t.Fatalf("a turn revoking the key it was asked with: %d %s, want 403", code, raw)
 	}
 	if code, raw := with(t, e, token, "DELETE", "/api/v0/keys/"+one.ID, ""); code != http.StatusNoContent {

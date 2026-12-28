@@ -126,11 +126,11 @@ func (a *API) newSignInCode(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	c := callerOf(r)
 	var code string
-	err := a.withLive(r, func() error {
+	err := a.making(r, func() error {
 		code = a.recordedCode(c.actor())
 		return nil
 	})
-	if writeRevoked(w, err) {
+	if a.writeKeyEnded(w, r, err) {
 		return
 	}
 	if err != nil {

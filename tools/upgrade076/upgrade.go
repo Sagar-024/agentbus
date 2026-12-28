@@ -217,12 +217,11 @@ func (u *upgrade) neverOpened(db *sql.DB) error {
 	}, `SELECT id FROM copies`)
 }
 
-// noneRuns refuses while a turn or an update has been taken by a runner and has
-// not ended: the older release started it, and it would end under other rules. So
-// does an update whose end that release has not recorded yet. A command
-// may not wait either, nor a turn in one of u.frozen: it was asked for on the
-// files the older release kept for it. Any other turn that waits runs after the
-// upgrade.
+// noneRuns refuses while a turn, a command or an update runs: the older release
+// started it, and it would end under other rules. So does an update whose end that
+// release has not recorded yet. A turn or a command may not wait either: the older
+// release did not write down every key it was asked through, so the end of one would
+// not reach it. An update that waits goes on after the upgrade.
 func (u *upgrade) noneRuns(db *sql.DB) error {
 	var which []string
 	err := each(db, func(scan func(...any) error) error {

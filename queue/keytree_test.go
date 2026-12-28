@@ -286,9 +286,9 @@ func TestAChainBelongsToEveryKeyInIt(t *testing.T) {
 	}
 }
 
-// Whoever acts below an agent's key neither changes nor removes that agent. One beside
-// it may, as its key's lines say, and an agent may change itself.
-func TestNobodyBelowAnAgentRulesIt(t *testing.T) {
+// An agent is changed and removed with its own key or one above it: not from below it,
+// and not from beside it.
+func TestAnAgentIsRuledFromAbove(t *testing.T) {
 	q := keysQueue(t)
 	add := func(id, by string) string {
 		t.Helper()
@@ -302,16 +302,22 @@ func TestNobodyBelowAnAgentRulesIt(t *testing.T) {
 	below := add("a_below", above)
 	beside := add("a_beside", testRoot(t, q).ID)
 	lose := policy.CopyLines()
-	if err := q.SetAgent("a_above", json.RawMessage(`{"x":1}`), lose, agentrow.Change{Ref: below}); !errors.Is(err, ErrAbove) {
+	if err := q.SetAgent("a_above", json.RawMessage(`{"x":1}`), lose, agentrow.Change{Ref: below}); !errors.Is(err, ErrNotAbove) {
 		t.Errorf("changed from below: %v", err)
 	}
-	if err := q.RemoveAgent("a_above", agentrow.Change{Ref: below}); !errors.Is(err, ErrAbove) {
+	if err := q.RemoveAgent("a_above", agentrow.Change{Ref: below}); !errors.Is(err, ErrNotAbove) {
 		t.Errorf("removed from below: %v", err)
 	}
 	if k, err := q.Key(DefaultTeam, above); err != nil || k.Version != 1 {
 		t.Errorf("its key after both: %+v %v", k, err)
 	}
-	for _, by := range []string{above, beside} {
+	if err := q.SetAgent("a_above", json.RawMessage(`{"x":1}`), nil, agentrow.Change{Ref: beside}); !errors.Is(err, ErrNotAbove) {
+		t.Errorf("changed from beside: %v", err)
+	}
+	if err := q.RemoveAgent("a_above", agentrow.Change{Ref: beside}); !errors.Is(err, ErrNotAbove) {
+		t.Errorf("removed from beside: %v", err)
+	}
+	for _, by := range []string{above, testRoot(t, q).ID, ""} {
 		if err := q.SetAgent("a_above", json.RawMessage(`{"x":2}`), nil, agentrow.Change{Ref: by}); err != nil {
 			t.Errorf("changed by %s: %v", by, err)
 		}
@@ -319,8 +325,53 @@ func TestNobodyBelowAnAgentRulesIt(t *testing.T) {
 	if err := q.RemoveAgent("a_below", agentrow.Change{Ref: above}); err != nil {
 		t.Errorf("removed from above: %v", err)
 	}
-	if err := q.RemoveAgent("a_above", agentrow.Change{Ref: beside}); err != nil {
-		t.Errorf("removed from beside: %v", err)
+	if err := q.RemoveAgent("a_above", agentrow.Change{Ref: testRoot(t, q).ID}); err != nil {
+		t.Errorf("removed by the root: %v", err)
+	}
+}
+
+// An on is removed with a key it belongs to or one above it.
+func TestAnOnIsRemovedFromAbove(t *testing.T) {
+	q := keysQueue(t)
+	root := testRoot(t, q).ID
+	mid := madeKey(t, q, "mid", root, policy.Spec{})
+	beside := madeKey(t, q, "beside", root, policy.Spec{})
+	for _, by := range []string{mid.ID, root, ""} {
+		o, err := q.RegisterWatchOn(DefaultTeam, OnTurnCompleted, OnFilter{Session: "s_w"}, "s_to", "", "", Maker{Key: mid.ID}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := q.RemoveOnBy(DefaultTeam, o.ID, beside.ID); !errors.Is(err, ErrNotAbove) {
+			t.Errorf("removed from beside: %v", err)
+		}
+		if err := q.RemoveOnBy(DefaultTeam, o.ID, by); err != nil {
+			t.Errorf("removed by %q: %v", by, err)
+		}
+	}
+}
+
+// A message joins a turn that runs only when the end of each key it was asked with
+// reaches that turn. Any other is a turn of its own, which that end does reach.
+func TestAMessageJoinsNoTurnItsKeyDoesNotReach(t *testing.T) {
+	q := keysQueue(t)
+	root := testRoot(t, q).ID
+	asks := madeKey(t, q, "asks", root, policy.Spec{})
+	beside := madeKey(t, q, "beside", root, policy.Spec{})
+	r := runner(t, q, 1)
+	busy := message(t, q, "", steerSpec("", "build it"), Links{KeyID: asks.ID})
+	at := (&runRig{timerRig: &timerRig{t: t, q: q}}).begin(r, busy)
+	for _, c := range []struct {
+		key  string
+		note bool
+	}{{asks.ID, true}, {root, true}, {beside.ID, false}} {
+		m := message(t, q, busy.Session, steerSpec("", "and more"), Links{KeyID: c.key})
+		if (m.Links.Steer == SteerOffered) != c.note {
+			t.Errorf("asked with %s: steer %q", c.key, m.Links.Steer)
+		}
+	}
+	notes, err := q.AttemptNotes(r.ID, at.ID, at.Number)
+	if err != nil || len(notes) != 2 {
+		t.Errorf("the turn is given %d notes %v, want the two whose keys reach it", len(notes), err)
 	}
 }
 
@@ -368,15 +419,15 @@ func TestAKeysEndReadsNoHistory(t *testing.T) {
 	}
 }
 
-// A message to a session of another key is still a note for the turn that runs there,
+// A message of another key is a turn of its own, not a note for the turn that runs there,
 // and two ons over one session are one only when the same keys made them: neither is
 // handed one that ends without it.
-func TestKeysMixInATurnAndNotInAnOn(t *testing.T) {
+func TestKeysMixInNoTurnAndNoOn(t *testing.T) {
 	q, _ := open(t)
 	other := madeKey(t, q, "other", "", policy.Spec{})
 	j, _, _ := running(t, q)
-	if m := message(t, q, string(j.Session), steerSpec("", "and this"), Links{KeyID: other.ID}); m.Links.Steer == "" {
-		t.Error("the message is no note")
+	if m := message(t, q, string(j.Session), steerSpec("", "and this"), Links{KeyID: other.ID}); m.Links.Steer != "" {
+		t.Errorf("a message of a key the turn does not belong to: steer %q", m.Links.Steer)
 	}
 	on := func(key string) string {
 		t.Helper()

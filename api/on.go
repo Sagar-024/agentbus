@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/event"
+	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/queue"
 )
 
@@ -399,7 +400,8 @@ func (a *API) removeOn(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	switch err := a.cfg.Queue.RemoveOnBy(queue.DefaultTeam, id, callerRef(r)); {
-	case writeRevoked(w, err):
+	case a.writeKeyEnded(w, r, err):
+	case a.notAbove(w, r, policy.Ask{Action: "removeOn"}, err):
 	case errors.Is(err, queue.ErrNotFound):
 		writeError(w, http.StatusNotFound, noOn)
 	case err != nil:

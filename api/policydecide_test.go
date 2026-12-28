@@ -730,9 +730,14 @@ func TestARenameIsDecidedOnTheNewName(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	id := saveAgentBody(t, e, `{"name":"Helper","harness":"claude","access":"subscription","mode":"copy"}`)
 	asks := keyWith(t, e, token, "asks", `"policy":{"allow":[{"action":"startTurn","on":"Agent::Helper"}]}`)
-	k := keyWith(t, e, token, "renames", `"policy":{"allow":[{"action":"updateAgent","on":"Agent::Helper*"}]}`)
+	k := keyWith(t, e, token, "renames", `"policy":{"allow":[{"action":"createAgent"},{"action":"updateAgent","on":"Agent::Helper*"}]}`)
+	code, raw := with(t, e, k.Key, "POST", "/api/v0/agents", `{"name":"Helper","harness":"claude","access":"subscription","mode":"copy"}`)
+	var made struct{ ID string }
+	if err := json.Unmarshal([]byte(raw), &made); err != nil || code != http.StatusCreated {
+		t.Fatalf("make the agent: %d %s", code, raw)
+	}
+	id := made.ID
 	put := func(who, name string) (int, string) {
 		return with(t, e, who, "PUT", "/api/v0/agents/"+string(id), `{"name":"`+name+`","harness":"claude","access":"subscription"}`)
 	}

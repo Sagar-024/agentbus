@@ -669,7 +669,7 @@ func (a *API) postRunStop(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	stopped, err := a.stopRun(evs[0], jobs.EventBy(callerOf(r).actor()), callerRef(r))
-	if writeRevoked(w, err) {
+	if a.writeKeyEnded(w, r, err) {
 		return
 	}
 	if err == nil && !stopped {
@@ -752,8 +752,8 @@ var automationRoutes = []route{
 	{method: "DELETE", path: "/api/v0/automations/{id}", op: "removeAutomation", level: policy.Permissions, in: inNone, res: policy.Automation,
 		idDoc: "The automation's name.",
 		tag:   "Automations", summary: "Remove an automation",
-		doc:     "Remove an automation. Its schedule and its event start nothing more. The key it belongs to stays, and so do that key's other automations. Its runs that have not ended end canceled, and everything below their steps is stopped. Its agents stay, and the record keeps its file and its runs.",
-		replies: []reply{{status: 204, doc: "Removed.", empty: true}, fail(404, "No such automation."), storeFailed},
+		doc:     "Remove an automation. Its schedule and its event start nothing more. The key it belongs to stays, and so do that key's other automations. Its runs that have not ended end canceled, and everything below their steps is stopped. Its agents stay, and the record keeps its file and its runs. Only the key it belongs to, or one above it, removes it.",
+		replies: []reply{{status: 204, doc: "Removed.", empty: true}, fail(403, "The caller's policy refuses removeAutomation, or the automation belongs to no key of the caller's or below it: rule says which."), fail(404, "No such automation."), storeFailed},
 		serve:   (*API).removeAutomation},
 	{method: "POST", path: "/api/v0/automations/{id}/runs", op: "runAutomation", level: policy.Write, in: inNone, res: policy.Automation,
 		idDoc: "The automation's name.",

@@ -382,7 +382,7 @@ func (a *API) createIntegration(w http.ResponseWriter, r *http.Request) {
 	// service only once it is set for the integration that is added.
 	hold := toolsHold{a: a}
 	defer hold.end()
-	if a.integrationFailed(w, a.cfg.Integrations.Add(integrationCaller(r), rec, func() error {
+	if a.integrationFailed(w, r, a.cfg.Integrations.Add(integrationCaller(r), rec, func() error {
 		hold.start()
 		return a.namesFree(rec)
 	})) {
@@ -392,11 +392,11 @@ func (a *API) createIntegration(w http.ResponseWriter, r *http.Request) {
 	a.syncIntegrations(a.cfg.Integrations.List())
 	hold.end()
 	if a.recordIntegrations() != nil {
-		a.integrationFailed(w, errAddNotRecorded)
+		a.integrationFailed(w, r, errAddNotRecorded)
 		return
 	}
 	v, err := a.checkIntegration(r, rec)
-	if a.integrationFailed(w, err) {
+	if a.integrationFailed(w, r, err) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, v)
@@ -668,22 +668,22 @@ func (a *API) removeIntegration(w http.ResponseWriter, r *http.Request, id strin
 		}
 		return a.cfg.Secrets.Remove(sec, credentials.Write{By: c.By, Expect: credentials.Expect{Any: true}})
 	})
-	if a.integrationFailed(w, err) {
+	if a.integrationFailed(w, r, err) {
 		return
 	}
 	a.logKey("integration.removed name=%s", id)
 	a.syncIntegrations(a.cfg.Integrations.List())
 	hold.end()
 	if a.recordIntegrations() != nil {
-		a.integrationFailed(w, errRemoveNotRecorded)
+		a.integrationFailed(w, r, errRemoveNotRecorded)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // integrationFailed answers err, if there is one, and says whether it did.
-func (a *API) integrationFailed(w http.ResponseWriter, err error) bool {
-	if writeRevoked(w, err) {
+func (a *API) integrationFailed(w http.ResponseWriter, r *http.Request, err error) bool {
+	if a.writeKeyEnded(w, r, err) {
 		return true
 	}
 	if err == nil {
@@ -1000,7 +1000,7 @@ func (a *API) integrationHTTP(w http.ResponseWriter, r *http.Request, id string)
 	body, refused := integration.Body(r)
 	ic := a.newIntegrationCall(r, c, rec, name, p.Kind)
 	if err := ic.requested(); err != nil {
-		if writeRevoked(w, err) {
+		if a.writeKeyEnded(w, r, err) {
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "the call could not be recorded, so it did not leave")

@@ -152,7 +152,7 @@ func (a *API) updateSession(w http.ResponseWriter, r *http.Request, id string) {
 		err = change()
 	}
 
-	if writeRevoked(w, err) {
+	if a.writeKeyEnded(w, r, err) {
 		return
 	}
 	if err != nil {

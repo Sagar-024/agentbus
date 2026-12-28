@@ -119,7 +119,7 @@ func (a *API) checkPackage(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
-	if writeRevoked(w, live) {
+	if a.writeKeyEnded(w, r, live) {
 		return
 	}
 	if live != nil {
