@@ -132,8 +132,8 @@ func (at *attempt) forward(ctx context.Context, session string, final bool) (too
 	filter := store.Filter{Turn: at.job.Turn, TurnSession: session, Run: true}
 	for range 10000 {
 		if !final && ctx.Err() != nil {
-			// The runner stops or retires: what is not sent stays for the
-			// outbox (outbox.go). A post under way is not cut (post). A
+			// The runner stops: what is not sent stays for the outbox
+			// (outbox.go). A runner that retires goes on sending. A post under way is not cut (post). A
 			// final forward goes on: the finish waits on it (deliver), and
 			// ctx is the runner's, which a shutdown ends (Codex
 			// t_0348f68d5c0c5b80).

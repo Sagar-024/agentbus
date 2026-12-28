@@ -223,13 +223,18 @@ Agents can also run on other machines (early): see `agentbus join --help`.
 
 To keep a Linux runner running, a systemd user unit, in
 `~/.config/systemd/user/agentbus-runner.service`. `ExecStart` is the command
-`agentbus join` printed, with the full path of `agentbus`, and `PATH` names the
-folders your harnesses are in:
+`agentbus join` printed, with `-finish-within 3h` added and the full path of
+`agentbus`, and `PATH` names the folders your harnesses are in:
 
 ```ini
 [Service]
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=%h/.local/bin/agentbus runner -server https://your-control.example
+ExecStart=%h/.local/bin/agentbus runner -server https://your-control.example -finish-within 3h
+# A restart or stop lets running turns finish, for at most 3 hours: only the runner gets SIGTERM.
+KillMode=mixed
+TimeoutStopSec=185min
+# When you log out for good or the machine shuts down, the turns are stopped at once.
+ExecStop=/bin/sh -c 'systemctl --user is-system-running | grep -qx stopping && kill -INT "$$MAINPID"; exit 0'
 Restart=on-failure
 # The kernel may stop a turn's process for memory; keep the runner and the other turns.
 OOMPolicy=continue
@@ -240,6 +245,13 @@ WantedBy=default.target
 
 Then `systemctl --user enable --now agentbus-runner`, and `loginctl enable-linger` so it runs
 while you are logged out.
+
+`systemctl --user restart agentbus-runner`, after an upgrade say, lets the turns running finish
+first: the runner takes no new turn, the machine stays on the Machines page with its turns, and
+turns sent meanwhile wait for the new runner. `stop` waits the same way. To stop the turns at
+once, run `kill -INT $(systemctl --user show -p MainPID --value agentbus-runner)`. A turn still
+running after 3 hours is stopped. Without `-finish-within`, as in a container, SIGTERM stops the turns at
+once.
 
 ## Upgrading
 

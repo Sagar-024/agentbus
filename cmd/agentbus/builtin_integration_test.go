@@ -32,12 +32,12 @@ func TestRetireNamesTheNewBuildWhileControlStillReadsAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lg.Close()
-	s := &service{log: lg}
-	c := config{home: home, builtin: &builtinRunner{build: "old", process: true}}
 	retire := make(chan struct{})
 	none := func() int { return 0 }
+	s := &service{log: lg, retire: retire, giveUp: make(chan struct{}), busy: none}
+	c := config{home: home, builtin: &builtinRunner{build: "old", process: true}}
 	away := func() time.Duration { return time.Second }
-	go s.watchRetire(c, none, none, away, retire)
+	go s.watchRetire(c, none, away)
 	testwait.Recv2(t, "the runner retires", retire)
 	b, err := os.ReadFile(logPath)
 	if err != nil {

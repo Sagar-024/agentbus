@@ -157,6 +157,13 @@ type xproc struct {
 	agentEnv []string
 	// runnerHomes are the data folders of the runners started, by name.
 	runnerHomes map[string]string
+	// runnerArgs are added to the command line of every later runner, such
+	// as -finish-within.
+	runnerArgs []string
+	// runnerDone closes, for each runner by name, once its latest process
+	// and every child holding its stderr ended; runnerCmds is that process.
+	runnerDone map[string]chan struct{}
+	runnerCmds map[string]*exec.Cmd
 	// control is the server process startServerEnv started, for
 	// whileStopped; nil for a server started some other way.
 	control *xControl
@@ -329,7 +336,12 @@ func (x *xproc) runRunnerAt(server, name, home string, folders ...string) *exec.
 	for _, f := range folders {
 		args = append(args, "-folder", f)
 	}
-	_, cmd := x.spawnCmd(t, "runner:"+name, args, env, reRunnerReady)
+	args = append(args, x.runnerArgs...)
+	_, cmd, done := x.spawnProc(t, "runner:"+name, args, env, reRunnerReady)
+	if x.runnerDone == nil {
+		x.runnerDone, x.runnerCmds = map[string]chan struct{}{}, map[string]*exec.Cmd{}
+	}
+	x.runnerDone[name], x.runnerCmds[name] = done, cmd
 	if len(folders) > 0 {
 		x.waitFolders(len(folders))
 	}

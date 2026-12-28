@@ -27,6 +27,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/runner"
@@ -143,6 +144,7 @@ func parse(args []string, home string, stderr io.Writer) (config, bool) {
 		fl.IntVar(capacity, "capacity", 0, "retired in 0.6.11 and ignored: a machine's turns at once is set on its row on control")
 	}
 	var server, runnerName, gatewayMode, labels *string
+	var finishWithin *time.Duration
 	var folderList, hideList folderFlags
 	if c.mode == modeRunner {
 		fl.Var(&hideList, "hide", "a folder on this machine no walled turn may read or write, whole, by its absolute path, such as control's data folder when agentbus server runs on this machine too; repeat it for each one. The runner's own state folder is always hidden; agentbus up hides its data folder from its runner on its own")
@@ -150,6 +152,7 @@ func parse(args []string, home string, stderr io.Writer) (config, bool) {
 		labels = fl.String("labels", "", "words a job can ask for in spec.labels, comma-separated, such as gpu,docker; default agentbus")
 		server = fl.String("server", "", "the server's URL, such as http://192.168.1.10:8787 (required)")
 		runnerName = fl.String("name", "", "the runner's name; default the host name")
+		finishWithin = fl.Duration("finish-within", 0, "on SIGTERM, take no more jobs and let the running ones finish for at most this long, such as 3h, then stop them; a runner with none stops at once, and a second SIGTERM or Ctrl-C stops them now. 0, the default, stops them at once on SIGTERM, as docker stop expects")
 		gatewayMode = fl.String("gateway", gatewayServer, "kept for commands from before 0.5.10; server is the only value. A runner gets its agents' credentials from control, never from this machine")
 	}
 	if c.mode == modeRunner {
@@ -199,6 +202,11 @@ func parse(args []string, home string, stderr io.Writer) (config, bool) {
 			return c, false
 		}
 		c.server, c.runnerName = *server, *runnerName
+		if *finishWithin < 0 {
+			fmt.Fprintf(stderr, "%s: -finish-within must be 0 or more, such as 3h\n", name)
+			return c, false
+		}
+		c.finishWithin = *finishWithin
 		for _, f := range folderList {
 			if !filepath.IsAbs(f) || len(f) > 4096 {
 				fmt.Fprintf(stderr, "%s: -folder must be an absolute path\n", name)

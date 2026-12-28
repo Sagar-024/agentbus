@@ -120,14 +120,26 @@ type Config struct {
 	// (jobs.AttemptStarted.Signin).
 	NoSecrets bool
 
-	// Retire, when it closes, makes the runner take no more jobs: Run returns
-	// once the jobs it runs have ended on their own and been finished. The
-	// built-in runner of agentbus up retires when up is started from another
-	// build, so the next runner is the new one (cmd/agentbus/builtin.go).
-	// When Retire is set, Enroll also stops when control does not answer its
-	// identity check or first report after a restart, since up may be gone
-	// (waitDown).
+	// Retire, when it closes, makes the runner take no more jobs, and
+	// nothing else: the take loops and the housekeeping that is no job's
+	// (the trim, the outbox's drain) end at once, and every job already taken
+	// goes on exactly as on a runner that is not retiring, its start, its
+	// turn and its end, until it ends or ctx does. Run returns once they
+	// have. The built-in runner of agentbus up retires when up is started
+	// from another build, so the next runner is the new one
+	// (cmd/agentbus/builtin.go); a runner started with -finish-within retires
+	// on SIGTERM, so a restart of its service lets its turns finish, and its
+	// limit or a second signal ends ctx (#845).
 	Retire <-chan struct{}
+	// GiveUp is up's built-in runner's only, nil on every other runner: it
+	// closes when control is gone and none of the runner's agents runs, as
+	// when up stopped for good, so the runner leaves instead of waiting for
+	// control for ever. Then a start control has not answered is dropped,
+	// and a turn's end is tried stopTries more times and kept on disk for
+	// the next runner (pending.go). Set, it also makes Enroll stop when
+	// control does not answer its identity check or first report after a
+	// restart (waitDown), since up may be gone.
+	GiveUp <-chan struct{}
 
 	// Storage is the runner's own folder, which it walks and reports by
 	// kind with its disk's free space (storage.go). Nil reports none.
@@ -606,7 +618,7 @@ func (r *Runner) Token() string { return r.token }
 // jobs besides, so an apply never waits behind running turns. A job still
 // running then has its turn stopped and is finished as failed with reason
 // runner_stopped. A runner that retires (Config.Retire) takes no more jobs and
-// returns once its running jobs end on their own.
+// returns once the jobs it took end, as they would have had it not retired.
 func (r *Runner) Run(ctx context.Context) {
 	// What a runner here left mounted, if it did not stop cleanly, is
 	// unmounted first; each session mounts its copy again when it next
@@ -742,16 +754,6 @@ func (r *Runner) AgentName(id string) string {
 	return r.names[id]
 }
 
-// leaving says the runner retires (Config.Retire).
-func (r *Runner) leaving() bool {
-	select {
-	case <-r.cfg.Retire:
-		return true
-	default:
-		return false
-	}
-}
-
 // Agents is how many agents the runner runs now.
 func (r *Runner) Agents() int { return int(r.agents.Load()) }
 
@@ -767,17 +769,8 @@ func (r *Runner) Away() time.Duration { return r.down.away(time.Now()) }
 // before its next take, a turn lane's runs it beside the others.
 // A job taken runs to its end either way; only ctx stops it.
 func (r *Runner) loop(ctx context.Context, lane queue.Lane, do func(queue.Job, queue.Attempt)) {
-	takeCtx, cancel := context.WithCancel(ctx)
+	takeCtx, cancel := r.untilRetired(ctx)
 	defer cancel()
-	if r.cfg.Retire != nil {
-		go func() {
-			select {
-			case <-r.cfg.Retire:
-				cancel()
-			case <-takeCtx.Done():
-			}
-		}()
-	}
 	// failed: the last take got no answer it could use. The next asks
 	// control to answer at once, so the loop hears control is back the
 	// moment it is, not a long poll later (answered, below).
@@ -1748,17 +1741,21 @@ func (r *Runner) work(ctx context.Context, job queue.Job, a queue.Attempt) {
 	}
 	// start is safe to send again: a lost reply is retried until control
 	// answers, by the runner's one rule (await.go). A stale answer means the
-	// job is no longer ours. A runner that stops or leaves drops a start it
-	// could not send: nothing was spent, and control queues the job again
-	// when it starts (queue.RenewLeases), or when its lease runs out, as it
-	// does for a start that does not get through while control answers the
-	// runner's other calls. (Review t_fe36d3855a58fd0f P1: a stopped runner's
-	// start loop must end, never spin.)
+	// job is no longer ours. A runner that retires sends it on as any runner
+	// does: control may have made the attempt running already, and its
+	// answer lost, so a start given up would end the turn runner_lost
+	// unrun (CodeRabbit on #856). A runner that stops, or up's runner that
+	// gives up on control (Config.GiveUp), drops a start it could not send:
+	// nothing was spent, and control queues the job again when it starts
+	// (queue.RenewLeases), or when its lease runs out, as it does for a start
+	// that does not get through while control answers the runner's other
+	// calls. (Review t_fe36d3855a58fd0f P1: a stopped runner's start loop
+	// must end, never spin.)
 	var st jobs.AttemptStarted
 	starting, stopStarting := context.WithCancel(ctx)
 	go func() {
 		select {
-		case <-r.cfg.Retire:
+		case <-r.cfg.GiveUp:
 		case <-starting.Done():
 		}
 		stopStarting()
@@ -3129,19 +3126,25 @@ func mustJSON(v any) json.RawMessage {
 // waitDown waits the take loops' retry (r.down) after a heartbeat of a
 // restart (the identity check or the first report) that control did not
 // answer (status 0) or answered with status, and says false once ctx ended.
-// A runner that is stopping logs no retry. up's built-in runner (Config.Retire)
-// stops at status 0: up may be gone, nothing watches for that before Enroll
-// returns (watchRetire, cmd/agentbus/builtin.go), and an up that still runs
-// starts the next one.
+// A runner that is stopping logs no retry. up's built-in runner
+// (Config.GiveUp set) stops at status 0: up may be gone, nothing watches
+// for that before Enroll returns (watchRetire, cmd/agentbus/builtin.go), and
+// an up that still runs starts the next one. A runner that may retire
+// (Config.Retire) waits, as every other runner does.
 func (r *Runner) waitDown(ctx context.Context, status int) bool {
-	if ctx.Err() != nil || (r.cfg.Retire != nil && status == 0) {
+	if ctx.Err() != nil || (r.cfg.GiveUp != nil && status == 0) {
 		return false
 	}
 	wait, grew := r.down.failed(clock.Now())
 	if grew {
 		r.cfg.Logf("%s", retryLine(r.cfg.Queue, "a heartbeat", status, wait))
 	}
-	return sleep(ctx, wait)
+	select {
+	case <-r.after(wait):
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // sleep waits d, or until ctx ends, and says whether it waited all of d.
