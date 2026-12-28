@@ -1,6 +1,7 @@
 package run
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -152,6 +153,10 @@ func TestCacheConfigOutlivesWhatATurnLeft(t *testing.T) {
 		"a folder in the link's place": func(own string) error {
 			put(filepath.Join(own, "cargo", "config.toml", "in", "f"))
 			return os.Chmod(filepath.Join(own, "cargo", "config.toml", "in"), 0o500)
+		},
+		"a folder nothing opens, with work in it": func(own string) error {
+			put(filepath.Join(own, "cargo", "registry", "in", "f"))
+			return errors.Join(os.Chmod(filepath.Join(own, "cargo", "registry"), 0), os.Chmod(filepath.Join(own, "cargo"), 0))
 		},
 		"a read-only cache": func(own string) error { return os.Chmod(own, 0o500) },
 	} {

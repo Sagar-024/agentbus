@@ -1891,12 +1891,19 @@ func (r *Runner) work(ctx context.Context, job queue.Job, a queue.Attempt) {
 		defer r.agentUse.leave(ag)
 	}
 	// Its use of its agent's cache, which nothing clears until it ends.
+	started := false
 	if key := job.Spec.AgentKey; key != "" {
 		if !r.cacheUse.use(ctx, at.stale, key) {
 			return // as above
 		}
 		defer r.cacheUse.leave(key)
-		defer r.markCacheUsed(key)
+		// A start that was refused is no use of it: a cache that stops its
+		// agent's turns then goes by itself, as an idle one does.
+		defer func() {
+			if started {
+				r.markCacheUsed(key)
+			}
+		}()
 	}
 	// A turn control stamped for a wall this runner cannot build is refused
 	// before its copy is made. This only refuses: whether the turn runs in a
@@ -2019,6 +2026,7 @@ func (r *Runner) work(ctx context.Context, job queue.Job, a queue.Attempt) {
 		at.finish(ctx, queue.Finish{Status: queue.Failed, Reason: queue.ReasonSetup, Result: mustJSON(res)})
 		return
 	}
+	started = true
 	at.session = turn.Session
 	at.event("turn.created", map[string]any{"session": turn.Session, "turn": turn.ID})
 	at.flush(ctx)
