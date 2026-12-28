@@ -249,8 +249,8 @@ while you are logged out.
 `systemctl --user restart agentbus-runner`, after an upgrade say, lets the turns running finish
 first: the runner takes no new turn, the machine stays on the Machines page with its turns, and
 turns sent meanwhile wait for the new runner. `stop` waits the same way. To stop the turns at
-once, run `systemctl --user kill --kill-whom=main -s INT agentbus-runner`. A turn still running
-after 3 hours is stopped. Without `-finish-within`, as in a container, SIGTERM stops the turns at
+once, run `kill -INT $(systemctl --user show -p MainPID --value agentbus-runner)`. A turn still
+running after 3 hours is stopped. Without `-finish-within`, as in a container, SIGTERM stops the turns at
 once.
 
 ## Upgrading
