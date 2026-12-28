@@ -57,7 +57,7 @@ var keptFields = map[string][]string{
 	// Names and paths: of a model, a tool, a harness, a folder, a file, a
 	// setting, a policy entry, a call (method and path, never its query), a
 	// host, and the adapter's unknown shapes (names only, adapter.clean).
-	"names": {"Automation.Name", "Automation.Trigger", "Automation.Step", "Automation.Tool", "Automation.Via", "Automation.Event.Agent", "Automation.Origin.Agent", "Automation.Origin.Automation", "Automation.Origin.Step", "On.Automation", "On.WatchesAgent", "On.WatchesAutomation", "Origin.Automation", "Origin.Step", "Vendor", "Client", "Model", "On.Every", "On.Cron", "On.Timezone", "ToolsOffered", "ToolName", "Rule", "Rules", "Action", "Resource", "KeyPolicy", "Server", "Tools",
+	"names": {"Automation.Name", "Automation.Trigger", "Automation.Step", "Automation.Tool", "Automation.Via", "Automation.Event.Agent", "Automation.Origin.Agent", "Automation.Origin.Automation", "Automation.Origin.Step", "On.Automation", "On.WatchesAgent", "On.WatchesAutomation", "Origin.Automation", "Origin.Step", "Vendor", "Client", "Model", "On.Every", "On.Cron", "On.Timezone", "On.At", "ToolsOffered", "ToolName", "Rule", "Rules", "Action", "Resource", "KeyPolicy", "Server", "Tools",
 		"ToolsHidden.Name", "History.Model", "Call", "Host", "Setting", "Keys", "File", "Harness", "Folder",
 		"KeyEnv", "Folders.Name", "Folders.Folder", "Refused.Path", "Refused.Process", "Refused.Operation", "Changes.Files.Path", "Applied.Files", "Applied.Conflicts.Path",
 		"Applied.Against.Left.Path", "Snapshot.Left.Path", "Updated.Conflicts", "Updated.Unresolved",

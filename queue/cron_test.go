@@ -42,7 +42,7 @@ func TestScheduleTimes(t *testing.T) {
 		{"a skipped midnight", "", "0 0 * * *", "America/Santiago", "2026-09-05T12:00:00Z", "2026-09-06T04:00:00Z"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s, err := scheduleOf(c.every, c.cron, c.zone)
+			s, err := scheduleOf(c.every, c.cron, c.zone, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -62,28 +62,67 @@ func TestScheduleTimes(t *testing.T) {
 	}
 }
 
+func TestAtScheduleTimes(t *testing.T) {
+	from := at(t, "2026-12-26T10:00:00Z")
+	for _, c := range []struct {
+		name, at, want string
+	}{
+		{"UTC", "2027-01-04T10:19:00Z", "2027-01-04T10:19:00Z"},
+		{"positive offset", "2027-01-04T12:19:00+02:00", "2027-01-04T10:19:00Z"},
+		{"negative offset", "2027-01-04T05:19:00-05:00", "2027-01-04T10:19:00Z"},
+		{"fractional seconds", "2027-01-04T10:19:00.5Z", "2027-01-04T10:19:00.5Z"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, err := scheduleOf("", "", "", c.at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			due, ok := s.next(from, from)
+			if !ok || due.Format(time.RFC3339Nano) != c.want {
+				t.Fatalf("due %s %v, want %s", due.Format(time.RFC3339Nano), ok, c.want)
+			}
+			if again, ok := s.next(from, due); ok {
+				t.Errorf("due again at %s", again)
+			}
+		})
+	}
+}
+
 func TestSchedulesRefused(t *testing.T) {
 	for _, c := range []struct {
-		every, cron, zone string
-		want              error
+		every, cron, zone, at string
+		want                  error
 	}{
-		{"", "", "", errEvery}, {"30s", "", "", errEvery}, {"0m", "", "", errEvery}, {"1.5h", "", "", errEvery},
-		{"367d", "", "", errEvery}, {"213504d", "", "", errEvery}, {"999999d", "", "", errEvery}, {"8785h", "", "", errEvery}, {"-1m", "", "", errEvery}, {"30m", "", "UTC", errNoZone},
-		{"", "0 9 * * 1", "", errTimezone}, {"", "0 9 * * 1", "Local", errTimezone}, {"", "0 9 * * 1", "Mars/Base", errTimezone},
-		{"", "0 9 * *", "UTC", errCron}, {"", "60 9 * * *", "UTC", errCron}, {"", "0 9 0 * *", "UTC", errCron},
-		{"", "0 9 * * 5-1", "UTC", errCron}, {"", "*/0 * * * *", "UTC", errCron}, {"", "5/15 * * * *", "UTC", errCron},
-		{"", "0 9 * * MON", "UTC", errCron}, {"", ", * * * *", "UTC", errCron}, {"", "@daily", "UTC", errCron}, {"", "+5 * * * *", "UTC", errCron},
+		{"", "", "", "", errEvery}, {"30s", "", "", "", errEvery}, {"0m", "", "", "", errEvery}, {"1.5h", "", "", "", errEvery},
+		{"367d", "", "", "", errEvery}, {"213504d", "", "", "", errEvery}, {"999999d", "", "", "", errEvery}, {"8785h", "", "", "", errEvery}, {"-1m", "", "", "", errEvery}, {"30m", "", "UTC", "", errNoZone},
+		{"", "0 9 * * 1", "", "", errTimezone}, {"", "0 9 * * 1", "Local", "", errTimezone}, {"", "0 9 * * 1", "Mars/Base", "", errTimezone},
+		{"", "0 9 * *", "UTC", "", errCron}, {"", "60 9 * * *", "UTC", "", errCron}, {"", "0 9 0 * *", "UTC", "", errCron},
+		{"", "0 9 * * 5-1", "UTC", "", errCron}, {"", "*/0 * * * *", "UTC", "", errCron}, {"", "5/15 * * * *", "UTC", "", errCron},
+		{"", "0 9 * * MON", "UTC", "", errCron}, {"", ", * * * *", "UTC", "", errCron}, {"", "@daily", "UTC", "", errCron}, {"", "+5 * * * *", "UTC", "", errCron},
+		{"", "", "", "2027-01-04T10:19:00", errAt}, {"", "", "", "2027-01-04", errAt}, {"", "", "", "2027-01-04 10:19:00Z", errAt},
+		{"", "", "", "2027-02-30T10:19:00Z", errAt}, {"", "", "", "2300-01-01T00:00:00Z", errAt}, {"", "", "", "tomorrow", errAt},
+		{"", "", "", "2027-01-04T10:19:00+02:60", errAt}, {"", "", "", "2027-01-04T10:19:00+24:00", errAt}, {"", "", "", "2027-01-04T10:19:00-24:00", errAt},
+		{"", "", "", "2027-01-04T10:19:00,5Z", errAt}, {"", "", "", "2027-01-04T1:19:00Z", errAt},
+		{"", "", "UTC", "2027-01-04T10:19:00Z", errNoZone},
+		{"1h", "", "", "2027-01-04T10:19:00Z", errOneSched}, {"", "0 9 * * 1", "UTC", "2027-01-04T10:19:00Z", errOneSched},
 	} {
 		var refused *ScheduleError
-		if _, err := scheduleOf(c.every, c.cron, c.zone); !errors.As(err, &refused) || refused.Why != c.want {
-			t.Errorf("%q %q %q: %v, want %v", c.every, c.cron, c.zone, err, c.want)
+		if _, err := scheduleOf(c.every, c.cron, c.zone, c.at); !errors.As(err, &refused) || refused.Why != c.want {
+			t.Errorf("%q %q %q %q: %v, want %v", c.every, c.cron, c.zone, c.at, err, c.want)
 		}
 	}
-	s, err := scheduleOf("", "0 0 30 2 *", "UTC")
+	s, err := scheduleOf("", "0 0 30 2 *", "UTC", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if next, ok := s.next(time.Time{}, at(t, "2026-12-26T10:00:00Z")); ok {
 		t.Errorf("30 February is due %s", next)
+	}
+	now := at(t, "2026-12-26T10:00:00Z")
+	for _, past := range []string{"2026-12-26T09:59:59Z", "2026-12-26T10:00:00Z", "1960-01-01T00:00:00Z"} {
+		var refused *ScheduleError
+		if _, err := (Timer{At: past}).next(now, now); !errors.As(err, &refused) || refused.Why != errAtPast {
+			t.Errorf("past %q: %v, want %v", past, err, errAtPast)
+		}
 	}
 }
