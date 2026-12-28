@@ -986,10 +986,10 @@ type Attempt struct {
 	// the runner alike: nothing decides it again.
 	OwnLogin bool `json:"own_login,omitempty"`
 	// HomeLogin: the attempt's turn, on its tool's own login, runs on the
-	// login in its agent's own home, not the one of the runner's user.
-	// Control alone decides it, from its runner's report, when the attempt
-	// starts (PinLogin, jobs' loginOf), and the runner applies it: it holds
-	// no reading of its own that could say otherwise.
+	// login in its agent's own home, not the one of the runner's user: true
+	// for every such turn of an agent whose home is its own (jobs' loginOf).
+	// This release's runner reads it from the job's agent; one of 0.7.6, of
+	// the same protocol, runs on the person's login without it.
 	HomeLogin bool `json:"home_login,omitempty"`
 }
 

@@ -46,18 +46,6 @@ func (claude) Info() Info {
 		// Claude Code keeps its settings, memory, plugins, transcripts and
 		// .claude.json under CLAUDE_CONFIG_DIR when it is set.
 		ConfigEnv: "CLAUDE_CONFIG_DIR", ConfigDir: ".claude",
-		// The local login (Info.LocalLoginEnv). With CLAUDE_CONFIG_DIR at a
-		// folder of its own, claude 2.1.341
-		// answered "Not logged in": it looks for another Keychain item,
-		// Claude Code-credentials-<8 hex>. With
-		// CLAUDE_SECURESTORAGE_CONFIG_DIR set empty as well it ran a whole
-		// turn on the default login, and made no new Keychain item
-		// (measured 2026-12-17, macOS 13, DESIGN_packages 16.7). On Linux
-		// the login is the file ~/.claude/.credentials.json, which claude may
-		// replace by rename when it renews it, so it is reached by this
-		// variable there too, never by a link (16.7 point 4; not measured on
-		// Linux).
-		LocalLoginEnv: []string{"CLAUDE_SECURESTORAGE_CONFIG_DIR="},
 		// A login of the agent's own (Info.HomeLogin): with
 		// CLAUDE_CONFIG_DIR at the home's config folder, claude keeps its
 		// claude.ai login there, "its own settings, session history, and
@@ -79,8 +67,9 @@ func (claude) Info() Info {
 		// (CLAUDE_CODE_OAUTH_REFRESH_TOKEN, _SCOPES), and a named profile or
 		// federation (ANTHROPIC_PROFILE, ANTHROPIC_FEDERATION_RULE_ID,
 		// ANTHROPIC_ORGANIZATION_ID). Pointed into the home: the Keychain
-		// item's folder (CLAUDE_SECURESTORAGE_CONFIG_DIR, the variable the
-		// local login uses) and the Anthropic profile folder
+		// item's folder (CLAUDE_SECURESTORAGE_CONFIG_DIR: set empty, claude
+		// uses the person's default login, 2.1.341, macOS 13, 2026-12-17)
+		// and the Anthropic profile folder
 		// (ANTHROPIC_CONFIG_DIR, whose active profile can rank above a
 		// claude.ai login), so neither reads the person's.
 		//

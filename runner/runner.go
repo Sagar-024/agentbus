@@ -1769,9 +1769,6 @@ func (r *Runner) work(ctx context.Context, job queue.Job, a queue.Attempt) {
 	}
 	at.mu.Lock()
 	at.token, at.standIn, at.signin, at.a.OwnLogin = st.Token, st.StandIn, st.Signin, st.Attempt.OwnLogin
-	// Which login, as control decided and pinned it (Attempt.HomeLogin):
-	// the runner applies it, never decides it (request).
-	at.a.HomeLogin = st.Attempt.HomeLogin
 	at.settings = st.Settings
 	at.agent = st.Agent
 	if st.AgentNames != nil {
@@ -2143,10 +2140,9 @@ func (r *Runner) request(ctx context.Context, at *attempt) run.Request {
 	// token; a control that sent none is one from before stand-ins, and its
 	// relay would want the turn token, which the agent never gets.
 	// A turn on its tool's own login runs in this machine's real home, with
-	// its login files open to it (run.Request.OwnLogin).
+	// its login files open to it (run.Request.OwnLogin), or, when its agent's
+	// home is its own, on that home's login only (run.Request.AgentHome).
 	req.OwnLogin = at.a.OwnLogin
-	// Which login: control's decision, applied as it is (run.Request.HomeLogin).
-	req.HomeLogin = at.a.HomeLogin
 	if r.cfg.NoSecrets {
 		req.StandIn, req.Signin = at.standIn, at.signin
 		if at.standIn == "" && at.signin == "" && !at.a.OwnLogin {

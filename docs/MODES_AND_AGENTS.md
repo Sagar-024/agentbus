@@ -236,7 +236,9 @@ ends with a sentence that says how to log in. The rest of your setup comes along
 runs in your real home: `CLAUDE.md`, hooks, plugins, skills, and logins such as `gh`, `aws`,
 `ssh` and `gitconfig`.
 
-An agent made with `home: agent` can have a login of its own on a machine. `GET /api/v0/runners`
+An agent made with `home: agent`, on a subscription, runs on a login of its own on each machine. It
+never uses yours. Until its home on a machine is signed in, its turns there end with a sentence that
+names the machine and the line that signs it in. The first turn there makes the home and ends so. `GET /api/v0/runners`
 lists each agent home on each machine under `logins`: its path, whether it is signed in, and
 `line`, the tool's own sign-in line for that home. Run that line on the machine, as you, such as:
 
@@ -251,18 +253,15 @@ they run without, and each `NAME=value` is one they get, so the sign-in keeps th
 turns look: Antigravity stores its login another way when
 it sees an SSH session. The tool keeps the login there and renews it itself. AgentBus never reads, copies or renews it. The
 agent's turns on that machine then use it, and no key or token set in the runner's environment or
-in a settings file. Until then a Claude Code or Codex agent uses your own login there; an Antigravity agent does not run. A turn that starts while you sign
-in may fail; run it again. The agent's home never holds anything of your login, so signing it in
-never touches yours. A Codex turn on your login runs with a Codex folder of its own for that turn,
-removed when it ends: Codex's own files of that turn (its history, logs) are not kept, and the
-next turn continues from AgentBus's record. An Antigravity agent with `home: agent` has no way to
-your login: its turns run on its home's own login, so sign it in on each machine before its turns
-can run. A link to your login that an earlier turn left in its home is removed.
+in a settings file. A machine reports a new sign-in within about a minute: a turn sent before that
+may still end with the line, so send it again. The agent's home never holds anything of your login,
+so signing it in never touches yours. A link to a login in its home is removed.
 
-Once its home has been read signed in, an agent never moves to your login on its own. If the tool
-later reads that login signed out, the agent's turn ends and names the line to sign it in again.
-`home` cannot be changed later: to use your own login again, create another agent and start a new
-session with it. A login stays on the machine where it was signed in.
+If the tool later reads that login signed out, the agent's turn ends and names the line to sign it
+in again. A login stays on the machine where it was signed in. A turn that names no machine can go
+to a machine where the home is not signed in, and then ends with that machine's line: sign the home
+in there too, or name the machine. `home` cannot be changed later: to use your own login, create
+another agent with `home: person` and start a new session with it.
 
 An agent can use an API key instead. Set it once as a secret: an OpenRouter key
 (`model/openrouter`) for any OpenRouter model, or the vendor's own key (`model/anthropic` for Claude

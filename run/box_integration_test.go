@@ -64,10 +64,10 @@ func TestBoxedTurnInTheFolderRunsInWall(t *testing.T) {
 // A harness that keeps its session state in the turn's own temp folder leaves
 // no resume id there: the state went with the turn.
 func TestNoResumeOfStateThatWent(t *testing.T) {
-	if got := resumeOf("ses_1", toolsFolder{}, true); got != "" {
+	if got := resumeOf("ses_1", true); got != "" {
 		t.Errorf("resume %q, want none", got)
 	}
-	if got := resumeOf("ses_1", toolsFolder{}, false); got != "ses_1" {
+	if got := resumeOf("ses_1", false); got != "ses_1" {
 		t.Errorf("resume %q, want ses_1", got)
 	}
 	if !sessionState("opencode") || sessionState("claude") {

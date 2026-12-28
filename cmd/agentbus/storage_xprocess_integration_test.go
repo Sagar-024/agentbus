@@ -156,7 +156,9 @@ func TestXProcStorageReport(t *testing.T) {
 	t.Parallel()
 	x, folder, real, planted := storageSetup(t, "1000000000000")
 	agent := newAgent(t, x, "Keeper", "copy", "agent")
-	code, st := x.startTurnX(map[string]any{"folder": folder, "agent": agent, "prompt": "hi", "mode": "copy"})
+	body := map[string]any{"folder": folder, "agent": agent, "prompt": "hi", "mode": "copy"}
+	x.closeWorkspace(workspaceOf(t, x, signInHome(t, x, "far", agent, body).Session))
+	code, st := x.startTurnX(body)
 	if code/100 != 2 {
 		t.Fatalf("the turn: %d %+v", code, st)
 	}

@@ -96,37 +96,17 @@ func endedTurn(t *testing.T, e *Engine, st *store.Store, req Request) store.Turn
 // #545: a boxed turn on the person's own login can read Claude Code's login
 // and cannot save a renewed one (the wall refuses that on purpose). When its
 // token runs out, the turn says so, and what to do, naming the machine: run
-// the tool once outside the box. An agent with a home of its own gets that
-// home's sign-in line as the way to stop it for good. No sentence says the
-// login is good. AgentBus wrote it, so the error's author is not the turn;
+// the tool once outside the box. No sentence says the login is good. AgentBus wrote it, so the error's author is not the turn;
 // the vendor's line stays in the record's run output.
 func TestBoxedTurnWhoseSignInRanOutSaysWhatToDo(t *testing.T) {
-	const agent = ids.AgentID("a_0123456789abcdef")
-	claude, _ := harness.Get("claude")
-	for _, c := range []struct {
-		name, machine string
-		agentHome     bool
-		want          func(home string) string
-	}{
-		{"named machine", "build-box", false, func(string) string {
-			return "Claude Code could not renew its sign-in from inside the box: a box never writes your own sign-in. Run `claude` once in a terminal on build-box, then send again."
-		}},
-		{"unnamed machine", "", false, func(string) string {
-			return "Claude Code could not renew its sign-in from inside the box: a box never writes your own sign-in. Run `claude` once in a terminal on the machine that runs it, then send again."
-		}},
-		{"agent with its own home", "build-box", true, func(home string) string {
-			return "Claude Code could not renew its sign-in from inside the box: a box never writes your own sign-in. Run `claude` once in a terminal on build-box, then send again." +
-				" To stop this for good, sign this agent's own home in: run this on build-box as you: " + harness.HomeLoginLine(claude.Info(), home)
-		}},
+	for _, c := range []struct{ name, machine, want string }{
+		{"named machine", "build-box", "Claude Code could not renew its sign-in from inside the box: a box never writes your own sign-in. Run `claude` once in a terminal on build-box, then send again."},
+		{"unnamed machine", "", "Claude Code could not renew its sign-in from inside the box: a box never writes your own sign-in. Run `claude` once in a terminal on the machine that runs it, then send again."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e, st := signInEngine(t, expiredClaude, c.machine, passWall, nil)
-			req := Request{Copy: true, OwnLogin: true}
-			if c.agentHome {
-				req.AgentHome, req.AgentID = true, agent
-			}
-			got := endedTurn(t, e, st, req)
-			want := recorded(c.want(filepath.Join(e.cfg.AgentHomes, string(agent))))
+			got := endedTurn(t, e, st, Request{Copy: true, OwnLogin: true})
+			want := recorded(c.want)
 			if got.State != store.RunFailed || got.Error != want {
 				t.Fatalf("state %s, error\n%q\nwant\n%q", got.State, got.Error, want)
 			}
@@ -149,9 +129,9 @@ func TestHomeLoginTurnWhoseSignInRanOutSaysSignedOut(t *testing.T) {
 	for _, boxed := range []bool{true, false} {
 		e, st := signInEngine(t, expiredClaude, "build-box", passWall, nil)
 		home := signedInHome(t, e, agent)
-		got := endedTurn(t, e, st, Request{Copy: boxed, OwnLogin: true, HomeLogin: true, AgentHome: true, AgentID: agent})
+		got := endedTurn(t, e, st, Request{Copy: boxed, OwnLogin: true, AgentHome: true, AgentID: agent})
 		want := recorded("Claude Code is signed out in this agent's own home on build-box. Sign it in again, or, to use your own login there, create another agent with home person and start a new session with it." +
-			" To sign it in, run this on build-box as you: " + harness.HomeLoginLine(claude.Info(), home))
+			" If you have just signed it in, send again in a minute. To sign it in, run this on build-box as you: " + harness.HomeLoginLine(claude.Info(), home))
 		if got.State != store.RunFailed || got.Error != want {
 			t.Fatalf("boxed %v: state %s, error\n%q\nwant\n%q", boxed, got.State, got.Error, want)
 		}
@@ -169,7 +149,6 @@ func TestOtherTurnWhoseSignInRanOutShowsTheVendorsLine(t *testing.T) {
 		req  Request
 	}{
 		{"no box, own login", Request{OwnLogin: true}},
-		{"no box, own login, agent home", Request{OwnLogin: true, AgentHome: true, AgentID: "a_0123456789abcdef"}},
 		{"boxed, a key", Request{Copy: true, Access: "api", StandIn: "abs_standin"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -210,7 +189,7 @@ func TestGuardHomeLoginRenewsInARealWall(t *testing.T) {
 	home := signedInHome(t, e, agent)
 	folder := realDir(t)
 	turn, err := e.Start(Request{Harness: "claude", Folder: folder, Prompt: "hi", Copy: true, Temp: realDir(t),
-		OwnLogin: true, HomeLogin: true, AgentHome: true, AgentID: agent})
+		OwnLogin: true, AgentHome: true, AgentID: agent})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}

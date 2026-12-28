@@ -67,19 +67,6 @@ func (codex) Info() Info {
 		// codex keeps its config.toml, sign-in, sessions and memories
 		// under CODEX_HOME, which must exist.
 		ConfigEnv: "CODEX_HOME", ConfigDir: ".codex",
-		// The local login (Info.LocalLoginLinks): its login is
-		// $CODEX_HOME/auth.json, and a turn of an agent with its own home,
-		// on the person's login, reaches the person's at the default place,
-		// ~/.codex/auth.json, through a link in a CODEX_HOME of the turn's
-		// own, never in the agent's home (run's borrowsLogin). A CODEX_HOME of the person's own is theirs and is not
-		// reached (his rule, 2026-12-17, DESIGN_packages 16.11a). a fresh CODEX_HOME with
-		// auth.json linked ran a whole turn on the person's login, and the
-		// person's file kept its size, time and inode (codex-cli 0.164.0,
-		// 2026-12-17). codex renews it in place, through the link: its file
-		// store opens the path truncate|write|create, mode 0600, with no
-		// temp file and no rename (codex-rs/login/src/auth/storage.rs at
-		// rust-v0.164.0). Re-check on each pinned codex.
-		LocalLoginLinks: []string{".codex/auth.json"},
 		// A login of the agent's own (Info.HomeLogin): $CODEX_HOME/auth.json
 		// in the home's config folder, which codex renews in place. File
 		// storage is pinned on every command line of it,

@@ -501,9 +501,9 @@ type Request struct {
 	Install string
 	// AgentHome: the saved agent's home is its own (agents.HomeAgent): the
 	// turn's harness reads and keeps its config in the agent's home on this
-	// runner (Config.AgentHomes), in every mode and on every login, and
-	// gets the tool's login from the local login (harness.Info.LocalLoginEnv,
-	// LocalLoginLinks). False runs it as before, in the person's config.
+	// runner (Config.AgentHomes), in every mode and on every login. On the
+	// tool's own login (OwnLogin) it runs on the login in that home, or does
+	// not start (setUpAgentHome). False runs it in the person's config.
 	AgentHome bool
 	// Origin, when set, is stored on turn.started: who started the turn
 	// when the person did not.
@@ -544,11 +544,6 @@ type Request struct {
 	// and the wall hides none of the tool's own login files from it. The
 	// data folder stays hidden. A turn on a key keeps today's home and wall.
 	OwnLogin bool
-	// HomeLogin says the turn, on its tool's own login, runs on the login in
-	// its agent's own home (jobs.AttemptStarted's attempt.home_login):
-	// control's decision, which the runner applies as it is and never makes
-	// again (setUpAgentHome). False for every other turn.
-	HomeLogin bool
 	// Signin, when set, is why this turn's agent cannot reach its model now,
 	// such as "Codex isn't logged in on build-box. Run `codex login` there,
 	// or give this agent a key.": the turn is refused with it, after a
@@ -715,7 +710,7 @@ func (e *Engine) Start(req Request) (*Turn, error) {
 	return e.start(turn{harness: req.Harness, folder: req.Folder, continuity: continuity, context: context, newCopy: newCopy, folderRef: req.FolderRef, workspace: req.Workspace, copy: req.Copy, walled: req.Copy || req.Boxed, scratch: req.Scratch, wallNoSockets: req.WallNoSockets, cache: req.Cache, temp: req.Temp, session: id, id: req.Turn,
 		model: model, prompt: req.Prompt, key: req.IdempotencyKey,
 		agentID: req.AgentID, agentName: req.AgentName, agentDescription: req.AgentDescription, install: req.Install, agentHome: req.AgentHome, access: req.Access, keyEnv: req.KeyEnv, origin: req.Origin, askedApart: req.AskedApart, note: req.Note, root: req.Root, depth: req.Depth,
-		token: req.Token, apiURL: req.APIURL, standIn: req.StandIn, ownLogin: req.OwnLogin, homeLogin: req.HomeLogin, signin: req.Signin, recorded: req.Recorded, toolNames: req.ToolNames,
+		token: req.Token, apiURL: req.APIURL, standIn: req.StandIn, ownLogin: req.OwnLogin, signin: req.Signin, recorded: req.Recorded, toolNames: req.ToolNames,
 		settings: req.Settings, rulesErr: req.RulesError})
 }
 
@@ -900,16 +895,10 @@ func (e *Engine) next(req Request) (*Turn, error) {
 		nowAgentHome = agentID
 	}
 	nowSessionHome := (req.Copy || req.Boxed) && wallHome(agent) && !req.AgentHome
-	// A turn on a borrowed login runs in a new login folder of its own
-	// (borrowsLogin), where no vendor resume is: it always gets the earlier
-	// turns as text.
-	borrowing := false
-	if hh, ok := harness.Get(agent); ok {
-		borrowing = borrowsLogin(hh.Info(), req.AgentHome, req.OwnLogin, req.HomeLogin)
-	}
-	// So does a turn whose harness keeps its session state in the turn's own
-	// temp folder (stateGoes): the state is a new one each turn.
-	if continuity == ByResume && c.ResumeID != "" && (borrowing || req.Boxed && !req.Copy && sessionState(agent)) {
+	// A turn whose harness keeps its session state in the turn's own temp
+	// folder (stateGoes) always gets the earlier turns as text: the state is
+	// a new one each turn.
+	if continuity == ByResume && c.ResumeID != "" && req.Boxed && !req.Copy && sessionState(agent) {
 		if continuity, context, err = e.asText(session, len(req.Prompt), ranHead(), lost, newCopy); err != nil {
 			return fail(readFailed(err))
 		}
@@ -963,7 +952,7 @@ func (e *Engine) next(req Request) (*Turn, error) {
 		recoveredFrom: recovered, recoveredWhy: recoveredWhy, continuity: continuity, model: model,
 		prompt: req.Prompt, context: context, key: req.IdempotencyKey,
 		agentID: agentID, agentName: req.AgentName, agentDescription: req.AgentDescription, install: req.Install, agentHome: req.AgentHome, access: access, keyEnv: keyEnv, origin: req.Origin, askedApart: req.AskedApart, note: req.Note, root: req.Root, depth: req.Depth,
-		token: req.Token, apiURL: req.APIURL, standIn: req.StandIn, ownLogin: req.OwnLogin, homeLogin: req.HomeLogin, signin: req.Signin, recorded: req.Recorded, toolNames: req.ToolNames,
+		token: req.Token, apiURL: req.APIURL, standIn: req.StandIn, ownLogin: req.OwnLogin, signin: req.Signin, recorded: req.Recorded, toolNames: req.ToolNames,
 		settings: req.Settings, rulesErr: req.RulesError}
 	// The earlier turns as text say it themselves (headNow), and a turn
 	// with no model has no one to tell.
@@ -1115,7 +1104,6 @@ type turn struct {
 	token, apiURL            string                     // control's token for the turn and its API (Request.Token)
 	standIn                  string                     // the child's model credential (Request.StandIn); "" for its own
 	ownLogin                 bool                       // the turn runs on its tool's own login (Request.OwnLogin)
-	homeLogin                bool                       // on the login in its agent's own home (Request.HomeLogin)
 	signin                   string                     // why control has no credential for the agent now
 	recorded                 func(session string) error // Request.Recorded
 	toolNames                func() ([]string, error)   // Request.ToolNames
@@ -1304,14 +1292,13 @@ func (e *Engine) start(t turn) (*Turn, error) {
 	// A turn of an agent whose home is its own runs its harness in that
 	// home, in every mode and on every login: the harness's switch points
 	// there (ConfigEnv, or HOME for a harness with none), and on the tool's
-	// own login it runs on the home's own login when the runner's probe says
-	// the home is signed in, else on the local login: the person's login at
-	// its default place, reached from the home (setUpAgentHome).
+	// own login it runs on the home's own login or does not start
+	// (setUpAgentHome).
 	// HOME stays as decided above for a harness with a switch of its own,
 	// so git, ssh and the shell work as they do (DESIGN_packages 16.3).
-	agentHome, agentHomeMoved, homeLogin := "", false, false
+	agentHome, agentHomeMoved := "", false
 	// A walled turn's own temp folder (newTurnTemp), its TMPDIR, at a short
-	// path (turntemp.go): made here, since its login folder goes in it too.
+	// path (turntemp.go).
 	// It goes when the turn ends, after the folders in it, or now if the
 	// turn does not start. The shared /tmp and the runner's own temp folder
 	// are not writable in the wall, so there is no fallback to them.
@@ -1333,29 +1320,12 @@ func (e *Engine) start(t turn) (*Turn, error) {
 			t.cache, t.temp = filepath.Join(tmp.path, "cache"), filepath.Join(tmp.path, "state")
 		}
 	}
-	// loginDir is the turn's own login folder (borrowsLogin), removed when
-	// the turn ends, or now if it does not start.
-	var loginDir toolsFolder
-	defer func() {
-		if !started && loginDir.name != "" {
-			loginDir.remove()
-		}
-	}()
 	if t.agentHome && !noModel {
-		// The login folder goes where the turn's own files go: its walled
-		// turn's own temp folder, else the runner's ToolsFiles (toolsAt).
-		loginAt := toolsPlace{base: e.cfg.ToolsFiles}
-		if turnTemp != nil {
-			loginAt = toolsPlace{base: filepath.Dir(turnTemp.path), sub: turnTemp.name, held: turnTemp.open}
-		}
-		set := e.setUpAgentHome(t.agentID, envValue(hostEnv, "HOME"), h, cmd.Env, t.ownLogin, t.homeLogin, perm.HomeFiles, loginAt)
+		set := e.setUpAgentHome(t.agentID, h, cmd.Env, t.ownLogin, perm.HomeFiles)
 		switch {
 		case set.why != "":
 			e.cfg.Logf("run.refused agent=%s reason=agent_home", t.harness)
 			return nil, refuse(http.StatusInternalServerError, set.why)
-		case set.loginWhy != "":
-			e.cfg.Logf("run.refused agent=%s reason=home_login_unheard", t.harness)
-			return nil, refuse(http.StatusBadRequest, set.loginWhy)
 		case set.signInWhy != "":
 			e.cfg.Logf("run.refused agent=%s reason=home_not_signed_in", t.harness)
 			return nil, refuse(http.StatusBadRequest, set.signInWhy)
@@ -1363,18 +1333,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 			e.cfg.Logf("run.refused agent=%s reason=home_files", t.harness)
 			return nil, refuse(http.StatusBadRequest, set.grantsWhy+", so the turn did not start. Fix it on this runner, or change Home files in the cockpit's Settings.")
 		}
-		dir := set.dir
-		cmd.Env, agentHomeMoved, homeLogin, loginDir = set.env, set.moved, set.homeLogin, set.login
-		// The Keychain check is of the person's login, reached through the
-		// home's links; a turn on the home's own login has none, and its
-		// tool keeps that login in a file there (agy, harness.HomeLogin).
-		if agentHomeMoved && t.ownLogin && !homeLogin {
-			if why := e.loginMissing(h.Info(), dir); why != "" {
-				e.cfg.Logf("run.refused agent=%s reason=not_logged_in", t.harness)
-				return nil, refuse(http.StatusBadRequest, why)
-			}
-		}
-		agentHome = dir
+		cmd.Env, agentHomeMoved, agentHome = set.env, set.moved, set.dir
 	}
 	// Where the tool keeps its models cache for this turn: the session's own
 	// home, the agent's, or the real home of a turn on its tool's own login.
@@ -1384,11 +1343,6 @@ func (e *Engine) start(t turn) (*Turn, error) {
 		// The child runs in the turn's folder (cmd.Dir is set from it
 		// later, below), so a relative config folder is under it.
 		modelsDir = modelsPlace(h.Info(), cmd.Env, t.folder, agentHome)
-		// A turn on a borrowed login keeps its tool's files in its own
-		// login folder (borrowsLogin), read before the folder goes.
-		if loginDir.name != "" {
-			modelsDir = loginDir.place(h.Info().ConfigDir)
-		}
 	}
 	// home_files go into a session's own home; a turn in the real home has
 	// the real files. A turn in its agent's own home gets no file in a
@@ -1428,10 +1382,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 	case t.copy:
 		mode = settings.ModeCopy
 	}
-	runnerName := ""
-	if e.cfg.RunnerName != nil {
-		runnerName = e.cfg.RunnerName()
-	}
+	runnerName := e.runnerName()
 	// Its saved agent's name and role come first, then the turn's own facts.
 	hint := joinText(agentText(t.agentName, t.agentDescription), turnText(t.session, placeText(mode, place, runnerName), tools))
 	// Every walled turn is told where its scratch files go: the shared /tmp
@@ -1671,7 +1622,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 	// the wire's arguments, before its own (harness.HomeLogin): codex's file
 	// storage, set where the agent's config cannot change it.
 	all := append([]string{}, l.Args...)
-	if homeLogin {
+	if t.ownLogin && agentHome != "" {
 		all = append(all, harness.HomeCommand(h.Info(), agentHome, nil)...)
 	}
 	all = append(all, args...)
@@ -1775,16 +1726,9 @@ func (e *Engine) start(t turn) (*Turn, error) {
 	holdID := "hold_" + randomHex(8)
 	// Before the child starts, so its first model call finds the agent and
 	// folder, and a store that cannot write starts nothing.
-	// A turn on a borrowed login ran in a login folder of its own, which
-	// goes when it ends (borrowsLogin): it names no agent home, and its
-	// run.ended no resume, so no later turn tries the vendor's resume.
-	runAgentHome := agentHomeID(agentHome, t.agentID)
-	if loginDir.name != "" {
-		runAgentHome = ""
-	}
 	if _, _, err := e.cfg.Store.Append(event.Event{ID: newEventID(), Kind: event.RunStarted,
 		Time: e.cfg.Now().UTC(), Session: t.session, Turn: t.id, Hold: holdID, Harness: t.harness, Folder: t.folder, FolderRef: t.folderRef,
-		AgentID: t.agentID, Access: t.access, KeyEnv: t.keyEnv, Model: t.model, Continuity: runContinuity, OwnLogin: t.ownLogin, SessionHome: inWallHome, AgentHome: runAgentHome, Origin: t.origin}); err != nil {
+		AgentID: t.agentID, Access: t.access, KeyEnv: t.keyEnv, Model: t.model, Continuity: runContinuity, OwnLogin: t.ownLogin, SessionHome: inWallHome, AgentHome: agentHomeID(agentHome, t.agentID), Origin: t.origin}); err != nil {
 		return nil, storeFailed
 	}
 	// run.started is stored, so on any failure below the hold must close,
@@ -2011,7 +1955,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 			// A sign-in that ran out says what to do by how the turn ran
 			// (signInRanOut), in AgentBus's words; else a known failure's
 			// plain words, else the agent's own line.
-			if why = signInRanOut(h.Info(), line, runnerName, t.walled, t.ownLogin, homeLogin, agentHome); why == "" {
+			if why = signInRanOut(h.Info(), line, runnerName, t.walled, t.ownLogin, agentHome); why == "" {
 				if why = h.Info().Plain(line); said && why == line {
 					whose = &event.ErrorOf{Author: event.ErrorTurn} // not the plain words put in its place
 				}
@@ -2046,7 +1990,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 			e.recordRefused(t, walled.Dir, ended, expected)
 		}
 		if _, _, err := e.cfg.Store.Append(event.Event{ID: newEventID(), Kind: event.RunEnded,
-			Time: ended.UTC(), Session: t.session, Turn: t.id, Hold: holdID, ExitCode: &code, ResumeID: resumeOf(ids.ID(), loginDir, stateGoes),
+			Time: ended.UTC(), Session: t.session, Turn: t.id, Hold: holdID, ExitCode: &code, ResumeID: resumeOf(ids.ID(), stateGoes),
 			Unsettled: unsettled, Stopped: stopped, Lingered: lingered && !stopped, ErrorTail: tail, State: state, Error: why, ErrorOf: whose,
 			Output: output, OutputBytes: outputBytes, Resources: ResourcesOf(cmd.ProcessState)}); err != nil {
 			// The session reads open until the next start.
@@ -2065,9 +2009,6 @@ func (e *Engine) start(t turn) (*Turn, error) {
 		}
 		releaseKnown()
 		e.readModels(t.harness, modelsDir)
-		if loginDir.name != "" {
-			loginDir.remove()
-		}
 		e.endTurnTemp(turnTemp)
 		e.runs.release(cmd, t.session)
 		res.end = Ended{ExitCode: code, Stopped: stopped, Unsettled: unsettled}
@@ -2782,11 +2723,10 @@ func resumeElsewhere(clean, personal, nowOwn, lastOwn bool) bool {
 }
 
 // resumeOf is the resume id a run.ended records: id, but none for a turn
-// that ran in a login folder of its own (borrowsLogin), or whose harness kept
-// its session state in the turn's own temp folder (stateGoes), whose resume
-// went with the folder.
-func resumeOf(id string, login toolsFolder, stateGoes bool) string {
-	if login.name != "" || stateGoes {
+// whose harness kept its session state in the turn's own temp folder
+// (stateGoes), whose resume went with the folder.
+func resumeOf(id string, stateGoes bool) string {
+	if stateGoes {
 		return ""
 	}
 	return id
@@ -2803,13 +2743,6 @@ type toolsFolder struct {
 }
 
 func (f toolsFolder) path() string { return filepath.Join(f.base, f.sub, f.name) }
-
-// place is rel in f as a cfgPlace: opened from f's base through its checked
-// sub (openSub), never by f's whole path, since f and its sub are in a
-// folder the turn writes in.
-func (f toolsFolder) place(rel string) cfgPlace {
-	return cfgPlace{top: f.base, sub: f.sub, held: f.held, rel: filepath.Join(f.name, rel)}
-}
 
 // remove takes the folder away, through openSub, never through a link.
 func (f toolsFolder) remove() {
