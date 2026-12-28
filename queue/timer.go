@@ -177,7 +177,7 @@ func (q *Queue) RegisterTimer(team string, t Timer, session, idem string, maker 
 				return err
 			}
 		}
-		below, err := q.runsFor(tx, team, maker.cause())
+		below, err := q.runsFor(tx, team, maker.cause().and(Cause{Turns: []string{t.Key}}))
 		if err != nil {
 			return err
 		}

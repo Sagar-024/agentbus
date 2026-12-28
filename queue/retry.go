@@ -135,7 +135,7 @@ const (
 func supersedeContinues(tx *sql.Tx, team, session, by, runs string, now int64) error {
 	res, _ := json.Marshal(Result{Error: "superseded: not needed, as turn " + by + ", made later in its session, goes on with the work"})
 	if _, err := tx.Exec(`UPDATE jobs SET state = ?, reason = ?, result = ?, updated = ?, ended = ?
-		WHERE team = ? AND session = ? AND kind = ? AND state = ? AND turn != ? AND json_extract(links, '$.retry') IS NOT NULL AND `+carriesOf("jobs.id")+` = ?`,
+		WHERE team = ? AND session = ? AND kind = ? AND state = ? AND turn != ? AND json_extract(links, '$.retry') IS NOT NULL AND `+carriesBut(carryKey, "jobs.id")+` = ?`,
 		Cancelled, ReasonSuperseded, string(res), now, now, team, session, KindTurn, Queued, by, runs); err != nil {
 		return fmt.Errorf("queue: end continues: %w", err)
 	}
@@ -209,13 +209,13 @@ func stopContinue(tx *sql.Tx, team, id, of string, now int64) error {
 // queued jobs only, as endClosedSQL does, and reads a session's turns only for
 // a queued continue: it runs in every sweep and take, in the queue's one
 // writer (TestContinueLookupsUseTheirIndexes). CROSS JOIN keeps that order.
-var endContinuesSQL = `SELECT c.team, c.session, n.turn, ` + carriesOf("c.id") + `
+var endContinuesSQL = `SELECT c.team, c.session, n.turn, ` + carriesBut(carryKey, "c.id") + `
 	FROM teams t CROSS JOIN jobs c INDEXED BY jobs_queue ON c.team = t.id AND c.state = 'queued'
 		AND c.kind = 'turn' AND json_extract(c.links, '$.retry') IS NOT NULL
 	CROSS JOIN jobs n ON n.rowid = (SELECT MAX(m.rowid) FROM jobs m INDEXED BY jobs_session
 		WHERE m.session = c.session AND m.team = c.team AND m.kind = 'turn' AND m.rowid > c.rowid
 			AND (m.ended IS NULL OR EXISTS (SELECT 1 FROM attempts ma WHERE ma.job = m.id))
-			AND ` + carriesOf("m.id") + ` = ` + carriesOf("c.id") + `)`
+			AND ` + carriesBut(carryKey, "m.id") + ` = ` + carriesBut(carryKey, "c.id") + `)`
 
 // goesOnSQL is goesOn's lookup: of the failed turn's session, only the jobs
 // not ended are read, by jobs_session.
@@ -263,7 +263,7 @@ func (q *Queue) continueTurn(tx *sql.Tx, j Job, now time.Time) (string, error) {
 	// its own run of tries).
 	var later int
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM jobs WHERE team = ?1 AND session = ?2 AND kind = ?3 AND id != ?4 AND state IN ('queued','taken','running')
-		AND `+carriesOf("jobs.id")+` = `+carriesOf("?4"), j.Team, session, KindTurn, j.ID).Scan(&later); err != nil {
+		AND `+carriesBut(carryKey, "jobs.id")+` = `+carriesBut(carryKey, "?4"), j.Team, session, KindTurn, j.ID).Scan(&later); err != nil {
 		return "", fmt.Errorf("queue: read session: %w", err)
 	}
 	if later > 0 {
@@ -350,9 +350,15 @@ func (q *Queue) continueTurn(tx *sql.Tx, j Job, now time.Time) (string, error) {
 	if j.Tree != "" {
 		tree = j.Tree
 	}
-	// It carries the key of the turn it continues (keyof.go), a name for the
-	// record, and its agent's, after the hash. With its agent's ended the turn
-	// is not continued: it ends as it would with no tries left (live.go).
+	// It carries the keys of the turn it continues and its agent's. With one of them
+	// ended the turn is not continued: it ends as it would with no tries left (live.go).
+	below, err := q.runsFor(tx, j.Team, links.cause())
+	if errors.Is(err, ErrRunEnded) || errors.Is(err, ErrTreeRevoked) {
+		return ReasonUnreachable, nil
+	} else if err != nil {
+		return "", err
+	}
+	// The key it names is filled in after the hash (keyof.go).
 	if links.KeyID, links.KeyName, err = keyOf(tx, j.Team, links); err != nil {
 		return "", err
 	}
@@ -366,18 +372,12 @@ func (q *Queue) continueTurn(tx *sql.Tx, j Job, now time.Time) (string, error) {
 	} else if err != nil {
 		return "", err
 	}
-	below, err := q.runsFor(tx, j.Team, links.cause())
-	if errors.Is(err, ErrRunEnded) || errors.Is(err, ErrTreeRevoked) {
-		return ReasonUnreachable, nil
-	} else if err != nil {
-		return "", err
-	}
 	sb, _ := json.Marshal(spec)
 	lb, _ := json.Marshal(stored(links))
 	at := nanos(now)
 	id := NewID("job_")
 	// The go-on turn acts for the owner the ended one did.
-	if _, err := makeWork(tx, id, below, `INSERT INTO jobs(id, team, kind, state, request_hash, spec, links, turn, session, created, updated, tree, not_before, owner)
+	if _, err := makeWork(tx, id, below.and(spec.AgentKey), `INSERT INTO jobs(id, team, kind, state, request_hash, spec, links, turn, session, created, updated, tree, not_before, owner)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, j.Team, KindTurn, Queued, hash, string(sb), string(lb), NewID("t_"),
 		session, at, at, tree, nanos(now.Add(p.wait(try))), string(j.Owner)); err != nil {
 		return "", fmt.Errorf("queue: write job: %w", err)

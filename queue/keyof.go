@@ -1,11 +1,12 @@
 package queue
 
-// The key a turn carries (his ruling, 2026-12-10, 0.6.16 recording: "the key
+// The key a turn names (his ruling, 2026-12-10, 0.6.16 recording: "the key
 // and the policy on every turn, carried down the tree"). A turn the person
 // asked for with an API key names that key (links.key_id, from control's
 // table). Every turn below it names the same key: a turn it asked for, a
 // result delivered back, a retry. So spend and audit can be read per key
-// from the turn alone, with no walk of the tree at read time.
+// from the turn alone, with no walk of the tree at read time. It is a name for the
+// record: what a key's end reaches is what the work carries (carries.go).
 //
 // The key is control's, set once when the job is made (createAt, retry.go),
 // never by a caller and never by a runner. It does not change the request's

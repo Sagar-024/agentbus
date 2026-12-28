@@ -104,29 +104,28 @@ func TestATurnNeedsItsAgentsKey(t *testing.T) {
 	}
 }
 
-// A turn that waits acts with its agent's key, so it is refused when a runner
-// would take it once that key has ended: by a revoke of it, of one above it, or
-// by the agent's removal. Its result says so and names no key. The end of the key that asked
-// for it changes nothing.
-func TestAWaitingTurnIsHeldToItsAgentsKeyAtTheTake(t *testing.T) {
+// A turn that waits belongs to its agent's key and to the one that asked for it, so it
+// is refused when a runner would take it once one has ended: by a revoke of it, of one
+// above it, or by the agent's removal. Its result says so and names no key.
+func TestAWaitingTurnIsHeldToItsKeysAtTheTake(t *testing.T) {
 	for _, c := range []struct {
 		name string
-		end  func(*Queue, Key, Key, string) (string, error) // answers the key that ended it, if one did
+		end  func(*Queue, Key, Key, string) error
 	}{
-		{"the key that asked", func(q *Queue, first, _ Key, _ string) (string, error) {
+		{"the key that asked", func(q *Queue, first, _ Key, _ string) error {
 			_, err := q.RevokeKey(DefaultTeam, first.ID)
-			return "", err
+			return err
 		}},
-		{"its agent's key", func(q *Queue, _, _ Key, own string) (string, error) {
+		{"its agent's key", func(q *Queue, _, _ Key, own string) error {
 			_, err := q.RevokeKey(DefaultTeam, own)
-			return own, err
+			return err
 		}},
-		{"the key above its agent's", func(q *Queue, _, maker Key, _ string) (string, error) {
+		{"the key above its agent's", func(q *Queue, _, maker Key, _ string) error {
 			_, err := q.RevokeKey(DefaultTeam, maker.ID)
-			return maker.ID, err
+			return err
 		}},
-		{"its agent removed", func(q *Queue, _, _ Key, own string) (string, error) {
-			return own, q.RemoveAgent("a_waits", agentrow.Change{Keys: []string{"a_waits"}})
+		{"its agent removed", func(q *Queue, _, _ Key, _ string) error {
+			return q.RemoveAgent("a_waits", agentrow.Change{Keys: []string{"a_waits"}})
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -148,16 +147,12 @@ func TestAWaitingTurnIsHeldToItsAgentsKeyAtTheTake(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := runner(t, q, 1)
-			ended, err := c.end(q, first, maker, own)
-			if err != nil {
+			if err := c.end(q, first, maker, own); err != nil {
 				t.Fatal(err)
 			}
 			got, _, ok, _, err := q.Take(r.ID, lease, LaneInteractive)
-			if err != nil || ok != (ended == "") {
-				t.Fatalf("took %s %v (%v), want taken %v", got.ID, ok, err, ended == "")
-			}
-			if ok {
-				return
+			if err != nil || ok {
+				t.Fatalf("took %s %v (%v), want none", got.ID, ok, err)
 			}
 			got = get(t, q, j.ID)
 			if res, _ := ReadResult(got.Result); got.State != Cancelled || got.Reason != ReasonRevoked || res.Refused != keyEnded || res.Status != 403 {

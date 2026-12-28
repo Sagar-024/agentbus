@@ -12,7 +12,7 @@ package jobs
 // turn key (TurnKeys), so control keeps none of them: it works while
 // that attempt is current (taken, not ended, its lease not run out) and the
 // turn's child runs, across a restart of control too. A key revoked meanwhile
-// ends neither: a turn that runs finishes, with its own calls (queue/live.go).
+// ends neither: a turn that runs may finish, but sends nothing more (queue/live.go).
 //
 // The agent's model calls carry a stand-in instead (AttemptStarted.StandIn),
 // never the turn token: the stand-in is what sits in the agent's sign-in, its

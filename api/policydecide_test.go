@@ -749,7 +749,8 @@ func TestARenameIsDecidedOnTheNewName(t *testing.T) {
 }
 
 // GET /api/v0/keys/{id}/made keeps apart what a revoke ends and the work that
-// goes on: the key's turns that wait or run, each on in one group alone. It
+// goes on: the key's turns that run. An on one of them made ends, a timer too. A turn
+// that waits does not start, so it does not go on. It
 // leaves out what the caller may not read, stops nothing, and answers for a
 // revoked key, when a person looks for what to stop.
 func TestWhatAKeyMadeInTwoGroups(t *testing.T) {
@@ -761,7 +762,21 @@ func TestWhatAKeyMadeInTwoGroups(t *testing.T) {
 	s1, s2, s3 := e.newSession(t, t.TempDir(), false), e.newSession(t, t.TempDir(), false), e.newSession(t, t.TempDir(), false)
 	k := keyWith(t, e, token, "leaked", "")
 	t1, t2 := startTurnAs(t, e, k.Key, s1, lead), startTurnAs(t, e, k.Key, s2, lead)
-	other := startTurnOf(t, e, s3, lead)
+	j, err := e.q.JobByTurn(queue.DefaultTeam, t1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.q.Machine(queue.DefaultTeam, j.Spec.Machine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	two := 2
+	if _, err := e.q.SetTurnsAtOnce(queue.DefaultTeam, j.Spec.Machine, &two); err != nil {
+		t.Fatal(err)
+	}
+	pinTurn(t, e, r, t1)
+	pinTurn(t, e, r, t2)
+	other, waits := startTurnOf(t, e, s3, lead), startTurnAs(t, e, k.Key, s3, lead)
 	// An agent the key made ends with it.
 	code, raw := with(t, e, k.Key, "POST", "/api/v0/agents", `{"name":"Below","harness":"claude","access":"subscription","mode":"copy"}`)
 	var below SavedAgent
@@ -773,6 +788,10 @@ func TestWhatAKeyMadeInTwoGroups(t *testing.T) {
 			t.Fatalf("an on: %d %s", code, raw)
 		}
 	}
+	var timer OnView
+	if code, raw := with(t, e, "tok_"+t1, "POST", "/api/v0/ons", `{"every":"1h","key":"`+j.Spec.AgentKey+`","turn":{"agent":"Lead","prompt":"look","session":"`+s1+`"}}`); code != http.StatusCreated || json.Unmarshal([]byte(raw), &timer) != nil {
+		t.Fatalf("a timer: %d %s", code, raw)
+	}
 	read := func(who string) (KeyMade, string) {
 		t.Helper()
 		code, raw := with(t, e, who, "GET", "/api/v0/keys/"+k.ID+"/made", "")
@@ -783,15 +802,16 @@ func TestWhatAKeyMadeInTwoGroups(t *testing.T) {
 		return m, raw
 	}
 	m, raw := read(token)
-	if len(m.GoesOn.Turns) != 2 || m.GoesOn.Turns[0].ID != t1 || m.GoesOn.Turns[1].ID != t2 || m.GoesOn.Turns[0].State != queue.TurnSubmitted || strings.Contains(raw, other) {
+	if len(m.GoesOn.Turns) != 2 || m.GoesOn.Turns[0].ID != t1 || m.GoesOn.Turns[1].ID != t2 || m.GoesOn.Turns[0].State != queue.TurnWorking || strings.Contains(raw, other) || strings.Contains(raw, waits) {
 		t.Errorf("the turns that go on: %s", raw)
 	}
 	if len(m.Ends.Keys) != 0 || len(m.Ends.Agents) != 1 || m.Ends.Agents[0] != (KeyAgent{ID: below.ID, Name: "Below", KeyID: below.KeyID}) {
 		t.Errorf("the keys and agents a revoke ends: %s, want Below alone", raw)
 	}
-	// The key's own on ends with it. Its turn's is Lead's, and goes on.
-	if len(m.Ends.Ons) != 1 || len(m.GoesOn.Ons) != 1 || m.Ends.Ons[0].ID == m.GoesOn.Ons[0].ID || m.GoesOn.Ons[0].Filter.Session != s3 {
-		t.Errorf("the ons: %s, want the key's to end and its turn's to go on", raw)
+	// Its own on ends with it, and so does all its turn made, though the timer asks
+	// with Lead's key.
+	if len(m.Ends.Ons) != 3 || len(m.GoesOn.Ons) != 0 || !strings.Contains(raw, timer.ID) {
+		t.Errorf("the ons: %s, want all three to end", raw)
 	}
 	narrow := keyWith(t, e, token, "not s1", `"policy":{"forbid":[{"action":"read","on":"Session::`+s1+`"}]}`)
 	if m, raw := read(narrow.Key); len(m.GoesOn.Turns) != 1 || m.GoesOn.Turns[0].ID != t2 || len(m.Ends.Ons)+len(m.GoesOn.Ons) != 0 {

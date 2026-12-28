@@ -10,11 +10,11 @@ package api
 //	turn.ended, of a step's turn                  -> automation.step.ended
 //	automation.removed                            -> the removal again, whole
 //	    (endAutomation), which finishes one that control stopped in
-//	key.revoked                                   -> stop the open runs that
-//	    belong to that key or to one below it. Their work was stopped in the write
-//	    that ended the key (queue/carries.go): here the runs are ended, by who did
+//	key.revoked                                   -> end the open runs that
+//	    belong to that key or to one below it, by who ended it. Turns of theirs that
+//	    run are not stopped (queue/live.go)
 //	automation.run.ended                          -> the stop again, whole, if it was
-//	    stopped (stopRun), and an end of the calls it has under way, and, of a run
+//	    stopped by a person or an agent (stopRun), and an end of the calls it has under way, and, of a run
 //	    a step started, that step's automation.step.ended
 //
 // and delivers the result of each ended run to the session whose turn started it,
@@ -612,7 +612,7 @@ func (r *reactor) answer(ctx context.Context, st *runState, s packages.Automatio
 		case err == nil:
 			who = c
 		case errors.Is(err, queue.ErrRunEnded), errors.Is(err, queue.ErrTreeRevoked):
-			return nil // stopped, or about to be, by the end of its key: no call
+			return nil // stopped, or about to end with its key: no call
 		}
 		return err
 	})
@@ -1022,8 +1022,8 @@ func toolWhy(res toolResult) string {
 
 // ended does the stop of a run again, whole, from the record, which finishes one that
 // control stopped in, and cuts off the calls the run has under way. A run that ended
-// any other way leaves what its steps asked for
-// at work, and has no call. Then it ends the step that started the run, if one did.
+// any other way, by the end of its key too, leaves what its steps asked for at work.
+// Then it ends the step that started the run, if one did.
 func (r *reactor) ended(e event.Event) error {
 	r.mu.Lock()
 	for _, cut := range r.under[e.Automation.Run] {
@@ -1035,7 +1035,7 @@ func (r *reactor) ended(e event.Event) error {
 	if err != nil || len(evs) == 0 {
 		return err
 	}
-	if e.State == queue.TurnCanceled {
+	if e.State == queue.TurnCanceled && e.Error != stepKeyEnded {
 		if _, err := r.a.stopRun(evs[0], e.By, ""); err != nil {
 			return err
 		}

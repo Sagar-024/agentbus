@@ -64,8 +64,8 @@ change one, with a line the keys above do not cover. A key may narrow itself,
 never widen itself. A key above it may give back what it took away.
 
 **A turn acts with one key: its agent's.** Whoever asks is checked once, when
-they ask: may their key start that agent. After that the key that asked is a
-name in the record, and nothing decides by it. So a narrow key that may start an
+they ask: may their key start that agent. After that no line of the key that
+asked decides anything. Only its end does (see Revoking a key). So a narrow key that may start an
 agent gets work done that it could not do itself: let it start only agents you
 would trust it with. A reply that comes back, and a retry, are not asked again.
 A trigger asks with its own key each time it fires.
@@ -157,29 +157,39 @@ agent's turn makes, a key or another agent, is below that agent's key. `GET
 **Revoking a key.** `DELETE /api/v0/keys/{id}` works on any key. The key, and
 every key made below it, is refused from its next use, and so is a sign-in code
 it made. An agent whose key ended takes no new turn: one that waited is
-cancelled, and its homes are removed from its machines. A turn of it that runs
-finishes, and its own calls work until it ends. But it can no longer ask for
-work: not for a turn, and not for an apply or another job on your folder.
+cancelled, and its homes are removed from its machines.
 Removing an agent ends its key in the same way. Revoking the root key ends every
 key and every agent.
 
-**A turn acts with its agent's key.** The key that asked for the turn is checked
-once, when it asks. After that it is a name in the record.
+**What a key makes belongs to it.** A turn belongs to its agent's key, and to
+every key of whoever asked for it: the API key, or all the keys of the turn that
+asked. When A asks B and B asks C, C's turn belongs to the keys of A, B and C.
+So do the commands, folder jobs, triggers and runs it makes. A run also belongs
+to the key its automation belongs to, and all below the run to the same. Once one
+of a turn's keys has ended, or a key above it:
 
-**After a leak,** revoke the key. That stops the key. It does not stop what the
-key started:
+- **A turn that runs is not stopped, but sends nothing more through AgentBus:**
+  no call of an integration, no git, no model call on an API key. It may finish
+  and hand in its work.
+- **It starts and makes nothing new:** no turn, no apply or other job on your
+  folder, no key, no agent, no trigger.
+- **A turn that waits does not start.**
 
-- Turns it started go on. Turns that wait still start.
-- What those turns made stays: keys, agents and triggers (`ons`). They are below
-  the agent's key, not the leaked one.
+**After a leak,** revoke the key. What stays is what its turns made before that:
+
+- Keys, agents and automations. They are below the agent's key, not the leaked
+  one. The schedule or event that started such an automation ends all the same;
+  whoever may run it can still call it.
 - Machines it approved and changes its turns made stay too.
 
 To find and stop them:
 
 1. Read `GET /api/v0/keys/{id}/made`, before the revoke or after it. `ends`
    lists the keys, agents and triggers a revoke ends. `goes_on` lists the turns
-   that name the key and still wait or run, with the triggers they set.
-2. Stop each of those turns: `POST /api/v0/turns/{id}/stop`.
+   that name the key and still run.
+2. Stop each of those turns if it should not finish:
+   `POST /api/v0/turns/{id}/stop`. A turn on a tool's own login still reaches its
+   model until then, since those calls go from its own machine.
 3. Look in the record for what its turns made, those that ended too. Read it from
    its start with `GET /api/v0/events?store=ID&after=0`. The store id is in the
    answer to `GET /api/v0/turns`. Each `turn.asked` event names a turn and, as
@@ -499,14 +509,15 @@ make one of them worse is.
 
 - **A key that a turn makes keeps working after the turn ends.** Revoke
   it, or a key above it, or remove the agent.
-- **A revoke does not cut off work the key asked for.** Its turns run, those that
-  wait too, with their model calls and their calls to the API. An event stream
+- **A revoke does not stop a turn that runs.** Nothing it sends through AgentBus
+  goes out any more, but it may finish, it still reads the API, and its model
+  calls on a tool's own login go on from its machine. An event stream
   opened with the key does end: it sends no event recorded after the revoke, and
   closes within 15 seconds.
 - **Agents do not come back when the root key is revoked.** `agentbus open`
   signs you in again below a new root key, and you make your agents again.
-- **A running turn keeps the lines it started with.** A narrower key, or an
-  ended one, reaches the agent's next turn. A turn with no person watching ends
+- **A running turn keeps the lines it started with.** A narrower key reaches the
+  agent's next turn. A turn with no person watching ends
   at its time limit: 180 minutes, or the `timeout_minutes` its request named.
 - **A revoke cannot take back what already left.** A model call already sent
   still gets its reply. A message already handed to a working turn may still

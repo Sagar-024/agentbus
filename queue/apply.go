@@ -489,12 +489,9 @@ func (q *Queue) PreviewBy(team string, wsID ids.WorkspaceID, by *By) (job Job, t
 	}
 	// A preview the API gave up on ended with nobody to read it. Preview jobs
 	// are keyed by the workspace (every session of it shares the one copy).
-	// Check caller liveness and clean up inside the same transaction as the
-	// insert so a revoked caller changes nothing.
+	// Clean up inside the same transaction as the insert, which checks the caller,
+	// so a revoked one changes nothing.
 	job, _, err = q.createAt(team, KindPreview, "", p.spec, p.links, string(wsID), nil, nil, func(tx *sql.Tx) error {
-		if _, err := askLive(tx, team, p.links); err != nil {
-			return err
-		}
 		return dropJobsTx(tx, team, KindPreview, `session = ? AND cancel = 1`, string(wsID))
 	}, nil)
 	return job, turn, applies, err

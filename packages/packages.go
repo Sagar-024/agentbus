@@ -80,7 +80,7 @@ const SourceBuiltin = "builtin"
 // Package is one package. Source is set by control, never by its writer.
 type Package struct {
 	Package     string            `json:"package" doc:"The package's name: a lowercase letter, then up to 63 lowercase letters, digits and underscores. Unique within its kind. The file name in the registry repository, such as agents/founder.yaml."`
-	Kind        string            `json:"kind" doc:"What adding it creates: agent (POST /api/v0/agents) or integration (POST /api/v0/integrations); tool (POST /api/v0/tools); automation (POST /api/v0/automations); policy is a key's or an agent's rules, which nothing reads yet (a later release makes keys from it). program is a kind of a later release, refused by the check today."`
+	Kind        string            `json:"kind" doc:"What adding it creates: agent (POST /api/v0/agents) or integration (POST /api/v0/integrations); tool (POST /api/v0/tools); automation (POST /api/v0/automations); policy is a key's or an agent's rules, which nothing reads yet (a later release makes keys from it)."`
 	Version     int               `json:"version" doc:"A whole number from 1, one up per change of the package."`
 	Title       string            `json:"title" doc:"What a person calls it, such as Founder: 1 to 100 bytes on one line."`
 	Description string            `json:"description" doc:"What the package is for: a first line, then optionally a blank line and more. At most 16 KiB. Lists show the first line."`

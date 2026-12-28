@@ -17,6 +17,7 @@ package queue
 // keeps a key is theirs: AgentBus keeps no key's value.
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -236,7 +237,11 @@ func (q *Queue) CreateKeyBy(team, name string, signIn bool, spec policy.Spec, ma
 		} else if err != nil {
 			return err
 		}
-		if err := live(tx, team, []string{madeBy, maker}); errors.Is(err, ErrTreeRevoked) {
+		by, err := keysOf(tx, team, madeBy)
+		if err != nil {
+			return err
+		}
+		if err := live(tx, team, append(by, madeBy, maker)); errors.Is(err, ErrTreeRevoked) {
 			return fmt.Errorf("%w: %w", ErrMakerRevoked, err) // it holds the key that ended
 		} else if err != nil {
 			return err
@@ -608,8 +613,8 @@ func setLinesTx(tx *sql.Tx, team, id string, spec policy.Spec, actor json.RawMes
 }
 
 // MadeBelow is what a revoke of team's key id would end: the live keys below
-// it, the agents' own among them (id itself too when it is one), oldest first, and the ons it or they
-// registered, themselves or through a turn that acts with one of them.
+// it, the agents' own among them (id itself too when it is one), oldest first, and the
+// ons that belong to it or to one of them.
 func (q *Queue) MadeBelow(team, id string) (keys []Key, ons []On, err error) {
 	all, err := q.Keys(team)
 	if err != nil {
@@ -635,20 +640,19 @@ func (q *Queue) MadeBelow(team, id string) (keys []Key, ons []On, err error) {
 		return nil, nil, err
 	}
 	for _, on := range live {
-		by := on.Maker.Ref()
-		if key := on.AsksWith(); key != "" {
-			by = key // it ends with the key it asks with
-		}
-		if !Listed(on.Event) || by == "" {
+		if !Listed(on.Event) {
 			continue
 		}
-		acts, err := actingKey(q.rd, team, by)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		} else if err != nil {
+		of, err := column(q.rd, `SELECT name FROM carries WHERE id = ? AND kind = 'key'`, on.ID)
+		if err != nil {
 			return nil, nil, err
 		}
-		if in[acts] {
+		if len(of) == 0 { // made before ons carried their keys: what it names
+			if of, err = keysOf(q.rd, team, cmp.Or(on.AsksWith(), on.Maker.Ref())); err != nil {
+				return nil, nil, err
+			}
+		}
+		if slices.ContainsFunc(of, func(key string) bool { return in[key] }) {
 			ons = append(ons, on)
 		}
 	}
@@ -717,10 +721,10 @@ func (q *Queue) RevokeKey(team, id string) (Key, error) {
 // still succeeds, because by is checked first. actor is who asks, as the
 // record's by.
 //
-// A revoke marks the one key, and ends the timers that ask with it or with a key
-// below it (timer.go). It and every key below it are refused from their next use, because their chain reaches it (live.go).
-// What belongs to one of them, all that is below a run of theirs, is stopped in the
-// same write (revokeTx). Other running turns finish.
+// A revoke marks the one key, and ends the ons that belong to it or to a key below it
+// (endKeyOnsTx). It and every key below it are refused from their next use, because
+// their chain reaches it, and so is what work of theirs sends, makes or would start
+// (live.go). No running turn is stopped.
 func (q *Queue) RevokeKeyBy(team, id, by string, actor json.RawMessage) (Key, error) {
 	var k Key
 	err := q.tx(func(tx *sql.Tx) error {
@@ -737,9 +741,9 @@ func (q *Queue) RevokeKeyBy(team, id, by string, actor json.RawMessage) (Key, er
 	return k, err
 }
 
-// revokeTx marks key id revoked, and its key.revoked due, ends the ons that ask with
-// it or with a key below it, and stops the work that belongs to one (carries.go). Its
-// time is read here, under the lock, so of two ends the first is never the later.
+// revokeTx marks key id revoked, and its key.revoked due, and ends the ons that belong
+// to it or to a key below it. Its time is read here, under the lock, so of
+// two ends the first is never the later.
 func (q *Queue) revokeTx(tx *sql.Tx, team, id string, actor json.RawMessage) (Key, error) {
 	now := q.now()
 	k, err := scanKey(tx.QueryRow(`SELECT `+keyCols+` FROM api_keys WHERE id = ? AND team = ? AND revoked IS NULL`, id, team))
@@ -752,14 +756,7 @@ func (q *Queue) revokeTx(tx *sql.Tx, team, id string, actor json.RawMessage) (Ke
 	if _, err := tx.Exec(`UPDATE api_keys SET revoked = ?, revoked_actor = ?, revoked_due = `+nextDue+` WHERE id = ?`, nanos(now), string(actor), id); err != nil {
 		return k, fmt.Errorf("queue: revoke key: %w", err)
 	}
-	if err := endKeyOnsTx(tx, team, id, now); err != nil {
-		return k, err
-	}
-	keys, err := column(tx, keysBelowSQL, id, team)
-	if err != nil {
-		return k, err
-	}
-	return k, stopTx(tx, team, carryKey, keys, OnKeyEnded, now)
+	return k, endKeyOnsTx(tx, team, id, now)
 }
 
 // KeyUsed notes that key id was used at now, to the minute.

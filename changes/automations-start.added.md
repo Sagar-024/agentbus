@@ -6,10 +6,9 @@
   allow is refused. Its result comes back to the session it was added from. A
   start while the last run works is skipped, and an automation never starts for
   work it is on the way to: `on.skipped` says why.
-- **Ending a key stops its automations**, and those of the keys below it: nothing
-  starts them again, and their open runs are stopped. So is a run started with
-  such a key. All the work below such a run is stopped as the key ends, also
-  what a run that has ended left at work. `GET /api/v0/keys/{id}/made` lists them first
+- **Ending a key ends its automations**, and those of the keys below it: nothing
+  starts them again, and their open runs end and start no further step. So does a
+  run started with such a key. A turn of it that runs may finish. `GET /api/v0/keys/{id}/made` lists them first
   (`ends.automations`).
 - **Automations: a step may run another automation.** The step ends when that
   run does, with its outputs, and a stop reaches it.

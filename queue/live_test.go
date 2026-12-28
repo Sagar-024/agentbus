@@ -573,13 +573,13 @@ func TestQueueWritesRefuseRevokedChain(t *testing.T) {
 		}
 	}
 	// The turn that runs under the revoked key finishes, so its own calls
-	// keep working, and it asks for work with its agent's key.
+	// keep working, but it starts nothing new.
 	if err := q.AskUpdate(DefaultTeam, turnJob.Turn); err != nil {
 		t.Errorf("the running turn's AskUpdate: %v, want taken", err)
 	}
 	if _, _, err := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "ask"},
-		Links{Chain: &Chain{Root: turnJob.Session, Depth: 1, By: turnJob.Turn}}); err != nil {
-		t.Errorf("the running turn's ask, made with its agent's key: %v, want made", err)
+		Links{Chain: &Chain{Root: turnJob.Session, Depth: 1, By: turnJob.Turn}}); !errors.Is(err, ErrTreeRevoked) {
+		t.Errorf("the running turn's ask: %v, want refused", err)
 	}
 
 	// Live caller (beside) still cleans up the old ended+cancelled jobs and creates new ones.
@@ -603,7 +603,8 @@ func TestQueueWritesRefuseRevokedChain(t *testing.T) {
 	// A turn asks for a folder job with its agent's key: taken while that key
 	// works, refused once it has ended though the turn runs on, and then nothing
 	// is dropped or made (each kind's old job, ended and cancelled, stays).
-	byTurn := &By{Kind: "agent", Session: turnJob.Session, Turn: turnJob.Turn}
+	asks := treeJob(t, q, Links{KeyID: beside.ID})
+	byTurn := &By{Kind: "agent", Session: asks.Session, Turn: asks.Turn}
 	jobs := []struct {
 		name, kind string
 		ask        func() (Job, error)
@@ -658,12 +659,11 @@ func TestQueueWritesRefuseRevokedChain(t *testing.T) {
 	}
 }
 
-// A held message acts with its agent's key. Once that key ended, its note is
+// A held message belongs to its agent's key and to the one that asked. Once either ended, its note is
 // refused at its next use: the turn that claimed it is not offered it and claims
 // it no more, and when that turn has ended without giving it to its model, the
-// message is not taken: it ends revoked, its note given to nobody. The end of the
-// key that asked changes nothing: the note is offered, and the message taken.
-func TestAHeldNoteIsHeldToTheAgentsKey(t *testing.T) {
+// message is not taken: it ends revoked, its note given to nobody.
+func TestAHeldNoteIsHeldToItsKeys(t *testing.T) {
 	for _, agent := range []bool{false, true} {
 		t.Run(fmt.Sprintf("agent %v", agent), func(t *testing.T) {
 			q, _ := open(t)
@@ -679,28 +679,25 @@ func TestAHeldNoteIsHeldToTheAgentsKey(t *testing.T) {
 				t.Fatalf("notes %+v %v, want the message's", notes, err)
 			}
 			claim(t, q, r, at, notes[0].ID)
-			ends, want := k.ID, 1
+			ends := k.ID
 			if agent {
-				ends, want = held.Spec.AgentKey, 0
+				ends = held.Spec.AgentKey
 			}
 			if _, err := q.RevokeKey(DefaultTeam, ends); err != nil {
 				t.Fatal(err)
 			}
-			if got, err := q.AttemptNotes(r.ID, at.ID, at.Number); err != nil || len(got) != want {
-				t.Errorf("notes offered after the revoke: %+v %v, want %d", got, err, want)
+			if got, err := q.AttemptNotes(r.ID, at.ID, at.Number); err != nil || len(got) != 0 {
+				t.Errorf("notes offered after the revoke: %+v %v, want none", got, err)
 			}
-			if got := claim(t, q, r, at, notes[0].ID); len(got) != want {
-				t.Errorf("notes claimed after the revoke: %v, want %d", got, want)
+			if got := claim(t, q, r, at, notes[0].ID); len(got) != 0 {
+				t.Errorf("notes claimed after the revoke: %v, want none", got)
 			}
 			if _, err := q.End(r.ID, at.ID, at.Number, firstEnd(a, Finish{Status: Finished})); err != nil {
 				t.Fatal(err)
 			}
 			j, _, ok, _, err := q.Take(r.ID, lease, LaneInteractive)
-			if err != nil || ok == agent {
-				t.Fatalf("a take after the turn ended: %s %v %v, want taken %v", j.ID, ok, err, !agent)
-			}
-			if !agent {
-				return
+			if err != nil || ok {
+				t.Fatalf("a take after the turn ended: %s %v %v, want none", j.ID, ok, err)
 			}
 			if j := get(t, q, held.ID); j.State != Cancelled || j.Reason != ReasonRevoked {
 				t.Errorf("the held message: %s %q, want cancelled, revoked", j.State, j.Reason)

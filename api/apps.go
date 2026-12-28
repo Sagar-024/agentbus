@@ -247,7 +247,7 @@ func successFields(rt *route) map[string]bool {
 // why the app is refused, in words for the person.
 func (a *API) checkApp(def toolreg.Tool) string {
 	if def.Run.App == nil {
-		return "an app needs run.app"
+		return "a tool of kind app needs run.app"
 	}
 	for _, s := range def.Run.App.Steps {
 		rt := a.byOp[s.OperationID]
@@ -259,14 +259,14 @@ func (a *API) checkApp(def toolreg.Tool) string {
 		}
 		// App steps capture a complete response and cannot consume a stream.
 		if streams(rt) {
-			return "step " + strconv.Quote(s.StepID) + ": streaming operation " + s.OperationID + " cannot run as an app step"
+			return "step " + strconv.Quote(s.StepID) + ": streaming operation " + s.OperationID + " cannot run as a tool's step"
 		}
 		// The app runtime fills only {id} in a path. An operation with another
 		// path parameter ({call}, {n}) would 404 at run time, so it is refused
 		// at save rather than accepted and always broken (found in review
 		// 2026-11-19). checkTools refuses the same for a single-operation tool.
 		if strings.Contains(rt.path, "{call}") || strings.Contains(rt.path, "{n}") {
-			return "step " + strconv.Quote(s.StepID) + ": operation " + s.OperationID + " has a path an app cannot fill (only {id} is supported)"
+			return "step " + strconv.Quote(s.StepID) + ": operation " + s.OperationID + " has a path a tool cannot fill (only {id} is supported)"
 		}
 		bodyFields := structFields(rt.body)
 		for f := range s.RequestBody {
@@ -321,19 +321,19 @@ func (a *API) runApp(r *http.Request, st servedTool, args map[string]any, callID
 	// names no turn (an API key) is refused here as well as hidden from
 	// the list, so it cannot run one.
 	if g.Turn == "" {
-		return toolFail("this app runs only for an agent's turn; use the AgentBus API directly instead")
+		return toolFail("this tool runs only for an agent's turn; use the AgentBus API directly instead")
 	}
 	caller := g.Session
 	stepOut := map[string]map[string]any{}
 	for _, s := range st.def.Run.App.Steps {
 		rt := a.byOp[s.OperationID]
 		if rt == nil {
-			return toolFail("app " + st.def.Name + ": step " + strconv.Quote(s.StepID) + " names no operation")
+			return toolFail("tool " + st.def.Name + ": step " + strconv.Quote(s.StepID) + " names no operation")
 		}
 		if s.Unless != nil {
 			skip, why := resolveValue(s.Unless, args, caller, stepOut)
 			if why != "" {
-				return toolFail("app " + st.def.Name + " step " + strconv.Quote(s.StepID) + ": unless: " + why)
+				return toolFail("tool " + st.def.Name + " step " + strconv.Quote(s.StepID) + ": unless: " + why)
 			}
 			if v, ok := skip.(string); ok && v != "" {
 				stepOut[s.StepID] = map[string]any{}
@@ -342,7 +342,7 @@ func (a *API) runApp(r *http.Request, st servedTool, args map[string]any, callID
 		}
 		body, params, why := a.resolveStep(s, args, caller, stepOut)
 		if why != "" {
-			return toolFail("app " + st.def.Name + " step " + strconv.Quote(s.StepID) + ": " + why)
+			return toolFail("tool " + st.def.Name + " step " + strconv.Quote(s.StepID) + ": " + why)
 		}
 		// Derive this write step's idempotency key from the tool call, so a
 		// retried app call returns the same turn and the same on (his call,
@@ -354,15 +354,15 @@ func (a *API) runApp(r *http.Request, st servedTool, args map[string]any, callID
 		}
 		code, text, why := a.runStep(r, rt, body, params)
 		if why != "" {
-			return toolFail("app " + st.def.Name + " step " + strconv.Quote(s.StepID) + ": " + why)
+			return toolFail("tool " + st.def.Name + " step " + strconv.Quote(s.StepID) + ": " + why)
 		}
 		if code >= 400 {
-			return toolFail("app " + st.def.Name + " failed at step " + strconv.Quote(s.StepID) +
+			return toolFail("tool " + st.def.Name + " failed at step " + strconv.Quote(s.StepID) +
 				" (" + s.OperationID + "): " + toolStatus(code) + ": " + strings.TrimSpace(text))
 		}
 		outs, why := stepOutputs(s, text)
 		if why != "" {
-			return toolFail("app " + st.def.Name + " step " + strconv.Quote(s.StepID) + ": " + why)
+			return toolFail("tool " + st.def.Name + " step " + strconv.Quote(s.StepID) + ": " + why)
 		}
 		stepOut[s.StepID] = outs
 	}
@@ -374,7 +374,7 @@ func (a *API) runApp(r *http.Request, st servedTool, args map[string]any, callID
 	}
 	out, err := json.Marshal(result)
 	if err != nil {
-		return toolFail("the app's result could not be built")
+		return toolFail("the tool's result could not be built")
 	}
 	return toolResult{Content: []textContent{{"text", string(out)}}}
 }

@@ -110,7 +110,7 @@ type ToolFrom struct {
 // AgentBus API, built from these fields and the call's arguments.
 type Run struct {
 	// Kind is api.
-	Kind string `json:"kind" doc:"api: a call on the AgentBus API. app: several calls in order (app). call: one call whose method, path and body are the call's own inputs. integration: one tool of an integration's server (integration and tool), made from the integrations control keeps; never added through POST /api/v0/tools."`
+	Kind string `json:"kind" doc:"api: a call on the AgentBus API. app: several calls in order. call: one call whose method, path and body are the call's own inputs. integration: one tool of an integration's server (integration and tool), made from the integrations control keeps; never added through POST /api/v0/tools."`
 	// Method and Path are the API request the call makes. Path may hold {id}.
 	Method string `json:"method" doc:"The API method, such as GET or POST. For call: GET for a tool that only reads, else empty."`
 	Path   string `json:"path" doc:"The API path, such as /api/v0/turns/{id}/diff. {id} is filled from id_input."`
@@ -131,7 +131,7 @@ type Run struct {
 	Fields map[string]any `json:"fields,omitempty" doc:"For a tool made from a package (from): the JSON body its call sends, with {inputs.<name>} where an input goes, as path may hold too. A reference that stands alone keeps the input's type, and an absent optional input leaves its field out."`
 	// App is the workflow an app runs; present only when Kind is app. Its
 	// shape is one Arazzo workflow over AgentBus's own openapi.json.
-	App *App `json:"app,omitempty" doc:"The workflow an app runs: an Arazzo workflow over the AgentBus API. Present only when kind is app."`
+	App *App `json:"app,omitempty" doc:"The steps of a tool of kind app: an Arazzo workflow over the AgentBus API. Present only when kind is app."`
 	// Integration and Tool name an integration tool's integration and its
 	// tool at the server; present only when Kind is integration.
 	Integration string `json:"integration,omitempty" doc:"The integration whose server the call goes to. Present only when kind is integration."`
@@ -148,10 +148,10 @@ type Run struct {
 // step names an operation by its operationId alone.
 type App struct {
 	// Steps run in order. A failed step stops the app.
-	Steps []Step `json:"steps" doc:"The workflow's steps, run in order. A step that fails stops the app."`
+	Steps []Step `json:"steps" doc:"The workflow's steps, run in order. A step that fails stops the tool."`
 	// Outputs are the app's own result, each an expression reading a step
 	// output ($steps.<id>.outputs.<name>).
-	Outputs map[string]string `json:"outputs,omitempty" doc:"The app's result: each value reads a step output, $steps.<id>.outputs.<name>."`
+	Outputs map[string]string `json:"outputs,omitempty" doc:"The tool's result: each value reads a step output, $steps.<id>.outputs.<name>."`
 }
 
 // Step is one step of a workflow: an API operation named by its operationId,
@@ -259,7 +259,7 @@ func Check(t *Tool) string {
 func checkAPIRun(t *Tool) string {
 	switch {
 	case t.Run.App != nil:
-		return "an api tool has no app; set run.app only when kind is app"
+		return "a tool of kind api has no run.app; set it only when kind is app"
 	case t.Run.Integration != "" || t.Run.Tool != "" || t.Run.IntegrationKind != "":
 		return "only an integration tool names an integration"
 	case !methods[t.Run.Method]:
@@ -338,11 +338,11 @@ func checkAppRun(t *Tool) string {
 	r := t.Run
 	switch {
 	case r.Method != "" || r.Path != "" || r.IDInput != "" || r.OwnSession || len(r.Query) > 0 || r.Body || r.Integration != "" || r.Tool != "" || r.IntegrationKind != "":
-		return "an app's run uses app, not the api fields (method, path, id_input, own_session, query, body)"
+		return "a tool of kind app uses run.app, not the api fields (method, path, id_input, own_session, query, body)"
 	case r.App == nil || len(r.App.Steps) == 0:
-		return "an app's run needs app.steps: at least one step"
+		return "a tool of kind app needs run.app.steps: at least one step"
 	case len(r.App.Steps) > MaxSteps:
-		return "an app has too many steps"
+		return "a tool has too many steps"
 	}
 	props, _ := t.Inputs["properties"].(map[string]any)
 	seen := map[string]bool{}            // step ids declared so far
@@ -387,7 +387,7 @@ func checkAppRun(t *Tool) string {
 	// The app's own outputs read declared step outputs.
 	for name, expr := range r.App.Outputs {
 		if why := checkStepsExpr(expr, seen, outs); why != "" {
-			return "app output " + quote(name) + ": " + why
+			return "tool output " + quote(name) + ": " + why
 		}
 	}
 	return ""

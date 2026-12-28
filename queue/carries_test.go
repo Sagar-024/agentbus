@@ -481,11 +481,11 @@ func TestAStopEndsFolderWorkNotStarted(t *testing.T) {
 	x.want("the one told to stop as it started", late, Cancelled)
 }
 
-// All the work below a run belongs to the run's keys. The write that ends one, or a
-// key above it, stops that work as a stop of the run does, whether the run still goes
-// on or not, and none is made after it, though the key each acts with lives. A folder
-// job that has begun finishes, and so does a turn below no run whose own key ended.
-func TestTheEndOfAKeyStopsItsWork(t *testing.T) {
+// All the work below a run belongs to the run's keys. Once one, or a key above it, has
+// ended, none of it starts, sends or is made, though the key each acts with lives, and
+// its ons are over. What a runner has started is not told to stop: a turn below a run,
+// one below none whose own key ended, and a folder job.
+func TestTheEndOfAKeyStopsNoRunningWork(t *testing.T) {
 	x := newRunRig(t)
 	x.q.ReadReplyWith(func(_, _ string) (string, error) { return "the answer", nil })
 	key := func(name, by string) Key {
@@ -557,25 +557,32 @@ func TestTheEndOfAKeyStopsItsWork(t *testing.T) {
 	}
 	x.c.add(time.Second)
 	beside := made(folder(other))
-	if ids, err := x.q.KeyWork(DefaultTeam, above.ID); err != nil || len(ids) != 5 {
-		t.Errorf("the end would stop %v: %v", ids, err)
-	}
-
 	if _, err := x.q.RevokeKey(DefaultTeam, above.ID); err != nil {
 		t.Fatal(err)
 	}
 	for what, j := range waits {
+		// What a runner's take asks first.
+		if err := x.q.tx(func(tx *sql.Tx) error { _, err := revokedJob(tx, DefaultTeam, j.ID, x.c.now()); return err }); err != nil {
+			t.Fatal(err)
+		}
 		x.want(what+" that waits", j, Cancelled)
 	}
+	if !starts(takenAt) {
+		t.Error("a folder job taken before the end starts after it")
+	}
 	// The runner asks again, as one does whose answer was lost.
-	if !starts(takenAt) || !starts(atWork) {
-		t.Error("work of the ended key starts, or starts again")
+	if starts(atWork) {
+		t.Error("the turn at work is told to stop as it starts again")
 	}
-	if _, cancel, err := x.q.Heartbeat(r.ID, atWork.ID, atWork.Number, lease); err != nil || !cancel {
-		t.Errorf("the turn at work goes on: %v", err)
+	if _, cancel, err := x.q.Heartbeat(r.ID, atWork.ID, atWork.Number, lease); err != nil || cancel {
+		t.Errorf("the turn at work is told to stop: %v %v", cancel, err)
 	}
-	if err := x.q.Live(DefaultTeam, step.Turn); !errors.Is(err, ErrTurnStopped) {
+	var over *KeyEnded
+	if err := x.q.Live(DefaultTeam, step.Turn); !errors.As(err, &over) || over.ID != above.ID {
 		t.Errorf("it may still send: %v", err)
+	}
+	if err := x.q.Live(DefaultTeam, other.Turn); err != nil {
+		t.Errorf("the other run's turn sends nothing: %v", err)
 	}
 	if starts(begunAt) {
 		t.Error("the folder job that had begun is cut off")
@@ -623,6 +630,9 @@ func TestTheEndOfAKeyStopsItsWork(t *testing.T) {
 	}
 	if _, cancel, err := x.q.Heartbeat(r.ID, ownAt.ID, ownAt.Number, lease); err != nil || cancel {
 		t.Errorf("a turn below no run is told to stop: %v %v", cancel, err)
+	}
+	if err := x.q.Live(DefaultTeam, own.Turn); !errors.Is(err, ErrTreeRevoked) {
+		t.Errorf("it may still send: %v", err)
 	}
 }
 

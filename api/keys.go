@@ -19,10 +19,10 @@ package api
 // it. Making and changing a key also refuse a line the keys above do not
 // cover (policy.Covered), so what a key shows is what it can do.
 //
-// Revoking a key marks it, and ends the timers that ask with it or with a key
-// below it. It and every key made below it are refused from their next use
-// (queue/live.go). Turns that run finish, with the lines they started with, and
-// requests in flight end by themselves.
+// Revoking a key marks it, and ends the timers and automations that belong to it or to
+// a key below it. It and every key made below it are refused from their next use, and
+// what belongs to one of them sends, makes and starts nothing more (queue/live.go).
+// Turns that run may finish, with the lines they started with.
 //
 // The record names the person through the key on what it does, from
 // control's table and never from the request: by on an apply, a discard, an
@@ -33,6 +33,7 @@ package api
 // stay out of all of them.
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -170,7 +171,7 @@ type KeyList struct {
 // KeyMade is GET /api/v0/keys/{id}/made's reply: two groups, kept apart.
 type KeyMade struct {
 	Ends   KeyEnds   `json:"ends" doc:"What a revoke of the key ends: each is refused from its next use. Empty for a key already revoked."`
-	GoesOn KeyGoesOn `json:"goes_on" doc:"The work the record names this key on that is not over, which a revoke does not stop: stop each yourself after a leak. The turns of a run it stops are not here. A key below it has its own: read it by that key's id."`
+	GoesOn KeyGoesOn `json:"goes_on" doc:"The work the record names this key on that is not over, which a revoke does not stop: turns that run. After it they send, start and make nothing more through AgentBus, but may finish: stop one yourself if it should not. A turn that waits is not here: it does not start. For a cockpit sign-in, whose end reaches no work, they go on as they are. A key below it has its own: read it by that key's id."`
 }
 
 // KeyEnds is what a revoke of a key ends.
@@ -178,8 +179,8 @@ type KeyEnds struct {
 	Keys   []KeyView  `json:"keys" doc:"The API keys below it, at any depth, oldest first."`
 	Agents []KeyAgent `json:"agents" doc:"The agents whose own key is it or below it, oldest first: each takes no new turn, and its homes go."`
 	// By name, as the cockpit counts them before it ends a key.
-	Automations []string `json:"automations" doc:"The automations that belong to it or to a key below it, by name: nothing starts one again, and their open runs are stopped."`
-	Ons         []OnView `json:"ons" doc:"The ons it, a key below it, or a turn that acts with one of them registered."`
+	Automations []string `json:"automations" doc:"The automations that belong to it or to a key below it, by name: nothing starts one again, and their open runs end and start no further step."`
+	Ons         []OnView `json:"ons" doc:"The ons it or a key below it registered, and those a turn that belongs to one of them registered."`
 }
 
 // KeyAgent is an agent a revoke of a key ends.
@@ -189,10 +190,10 @@ type KeyAgent struct {
 	KeyID string      `json:"key_id" doc:"Its own key."`
 }
 
-// KeyGoesOn is the work a revoke of a key does not stop.
+// KeyGoesOn is the work a revoke of a key does not stop, though it sends nothing more.
 type KeyGoesOn struct {
-	Turns []OpenTurn `json:"turns" doc:"The turns asked for with the key that run or wait, oldest first. POST /api/v0/turns/{id}/stop stops one."`
-	Ons   []OnView   `json:"ons" doc:"The ons those turns registered, but those in ends. DELETE /api/v0/ons/{id} removes one."`
+	Turns []OpenTurn `json:"turns" doc:"The turns asked for with the key that run, oldest first. POST /api/v0/turns/{id}/stop stops one."`
+	Ons   []OnView   `json:"ons" doc:"The ons those turns registered, but those in ends. Only an on made before 0.7.6 is here, or, for a cockpit sign-in, what its turns registered. DELETE /api/v0/ons/{id} removes one."`
 }
 
 // OpenTurn is a turn that is not over, in short.
@@ -254,7 +255,7 @@ var apiKeyRoutes = []route{
 		idDoc:   "An API key's id (key_ and 16 hex digits), from GET /api/v0/keys.",
 		tag:     "API keys",
 		summary: "List what a key made",
-		doc: "What a revoke of the key would end, and apart from it, what it would not. ends holds the keys and the agents below it, their automations, and the ons they registered. goes_on holds the turns the record names this key on that run or wait, and the ons those turns registered: what to stop yourself after a leak. " +
+		doc: "What a revoke of the key would end, and apart from it, what it would not. ends holds the keys and the agents below it, their automations, and the ons that belong to one of them. goes_on holds the turns the record names this key on that run, which may finish but send nothing more through AgentBus: what to stop yourself if it should not go on. A turn that waits is in neither: it does not start. " +
 			"Reading it stops nothing. It answers for a revoked key too. An item the caller's policy may not read is left out. Decided as getKey on the key.",
 		replies: []reply{ok(200, KeyMade{}, "What it made, in two groups."), fail(404, "No such key."), noKeys, storeFailed},
 		serve:   (*API).getKeyMade},
@@ -276,12 +277,13 @@ var apiKeyRoutes = []route{
 		tag:     "API keys",
 		summary: "Revoke an API key",
 		doc: "Revoke a key: it is refused from its next use, with 401, and so is every key made below it, at any depth (made_by). A sign-in code it made trades for nothing. Revoking an agent's own key ends the agent: it takes no new turn, and its homes are removed from its machines once no turn of it is left. " +
-			"Turns that run finish, and their own calls keep working until they end; stop one with POST /api/v0/turns/{id}/stop. An event stream open with the key, or with one below it, closes before the next event it would send, or at its next ping. " +
-			"A turn acts with its agent's key alone. The key that asked for it was checked when it asked, so revoking that one stops no turn but those of the runs it stops: those it asked for run, and those that wait start. A command (agent shell) is no agent's: it acts with the key that asked for it, so one that waits is cancelled when that key ends. " +
-			"A new turn is refused with 403, which names the ended key to a caller that may read it (getKey), when its agent's key has ended, or the key of the agent whose turn asks. So is a folder job that turn asks for, such as an apply, a discard or a preview. A turn that still waits when its agent's key ends is cancelled, with reason revoked, when a runner would take it. " +
-			"The timers (POST /api/v0/ons with every or cron) that ask with the key, or with one below it, end with it. So do the automations it or they added: nothing starts one again. A run that acts with the key or with one below it, or that is of such an automation, is stopped, as POST /api/v0/automations/runs/{id}/stop stops one; from the moment the key ends all work below such a run is stopped, also below one that has ended. " +
+			"No running turn is stopped by it: a turn that belongs to the key, or to one below it, may finish and hand in its work, and it still reads this API. But from the moment the key ends it sends nothing more out through AgentBus: a call of an integration, git or a model call control relays is refused, and says that a key it needs has ended. A model call on a tool's own login does not pass AgentBus and goes on. Stop such a turn with POST /api/v0/turns/{id}/stop. An event stream open with the key, or with one below it, closes before the next event it would send, or at its next ping. " +
+			"What a key makes belongs to it. A turn acts with its agent's key alone, and belongs to that one and to every key of whoever asked for it: the API key, or all the keys the asking turn belongs to. So when A asks B and B asks C, the end of A's key reaches B's turn and C's, and the end of B's reaches C's alone. A command, a folder job, an on and a run that a turn makes belong to its keys in the same way. A run belongs to the key it acts with and to the one its automation belongs to as well, and all below it to the same. Work made before 0.7.6 belongs to the keys its job names: its agent's and the one it was asked for with. A command (agent shell) is no agent's: it acts with the key that asked for it. " +
+			"A turn that belongs to an ended key makes nothing new: a turn it asks for, a folder job such as an apply, a discard or a preview, an on, a run, a key or an agent is refused with 403, which names the ended key to a caller that may read it (getKey). So is a new turn on an agent whose key has ended. A turn or folder job that still waits is cancelled, with reason revoked, when a runner would take it. " +
+			"A cockpit sign-in is a login for the key above it: what is made or asked for through it belongs to that key, so revoking the sign-in ends none of it. " +
+			"The ons that belong to the key, or to one below it, end with it: timers, watches, and what starts an automation. So do the automations it or they added: nothing starts one again. An automation that a turn added belongs to that turn's agent's key; when only the key that asked for the turn ends, its schedule and event end, and it can still be called. A run that belongs to an ended key ends canceled and starts no further step; its turns that run are held as any other. " +
 			"A key may revoke itself. What was done stays in the record under each key's name, and one key.revoked event says who revoked this key. " +
-			"Any key may be revoked, the one sending this, the last one and the root key included, so a leaked key can always be shut off. The root key is the first one, and made_by leads every other key to it: revoking it ends them all, the agents' too. What stays: the machines it approved, and what its turns did. After a leak, look for what the key did: the record names it on the turns it started and the keys it made, and the service log names it on every call it made. GET /api/v0/keys/{id}/made lists the turns that go on. With every key revoked, run agentbus open on the machine: its sign-in link needs no key. No body is read. " +
+			"Any key may be revoked, the one sending this, the last one and the root key included, so a leaked key can always be shut off. The root key is the first one, and made_by leads every other key to it: revoking it ends them all, the agents' too. What stays: the machines it approved, and what its turns did. After a leak, look for what the key did: the record names it on the turns it started and the keys it made, and the service log names it on every call it made. GET /api/v0/keys/{id}/made lists the turns that run on. With every key revoked, run agentbus open on the machine: its sign-in link needs no key. No body is read. " +
 			"The caller's policy must allow revokeKey on the key, an action at permissions.",
 		replies: []reply{{status: 204, doc: "Revoked.", empty: true}, fail(403, "The caller's policy refuses revokeKey: rule names the line."), fail(404, "No such key, or it is already revoked."),
 			noKeys, storeFailed},
@@ -621,22 +623,19 @@ func (a *API) getKeyMade(w http.ResponseWriter, r *http.Request, id string) {
 			}
 		}
 	}
-	automations, stopped, err := a.automationsOf(c, id, ks)
+	automations, err := a.automationsOf(c, id, ks)
 	if err != nil {
 		a.internal(w)
 		return
 	}
-	turns = slices.DeleteFunc(turns, func(j queue.Job) bool { return stopped[j.ID] })
-	turnOns = slices.DeleteFunc(turnOns, func(on queue.On) bool {
-		return !slices.ContainsFunc(turns, func(j queue.Job) bool { return j.Turn == on.Maker.Turn })
-	})
 	out := KeyMade{Ends: KeyEnds{Agents: agentsBelow, Automations: automations, Ons: views(ons)}, GoesOn: KeyGoesOn{Turns: []OpenTurn{}, Ons: views(turnOns)}}
 	if out.Ends.Keys, err = a.keyViews(below); err != nil {
 		a.internal(w)
 		return
 	}
 	for _, j := range turns {
-		if c.keepsIn("listTurns", turnSession(j)) {
+		// One that waits does not start, so it does not go on.
+		if queue.TurnState(j.State) == queue.TurnWorking && c.keepsIn("listTurns", turnSession(j)) {
 			out.GoesOn.Turns = append(out.GoesOn.Turns, OpenTurn{ID: j.Turn, Session: turnSession(j), Agent: j.Spec.AgentID, State: queue.TurnState(j.State), Asked: j.Created})
 		}
 	}
@@ -644,29 +643,25 @@ func (a *API) getKeyMade(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 // automationsOf are the automations a revoke of key id, with the live keys below
-// it, stops, by name, as c may read them, and the jobs it stops.
-func (a *API) automationsOf(c *caller, id string, below []queue.Key) (names []string, stopped map[string]bool, err error) {
-	names, stopped = []string{}, map[string]bool{}
+// it, ends, by name, as c may read them.
+func (a *API) automationsOf(c *caller, id string, below []queue.Key) ([]string, error) {
+	names := []string{}
 	if a.cfg.Store == nil || a.cfg.Queue == nil || a.keyEnded(id) {
-		return names, stopped, nil
+		return names, nil
 	}
 	in := func(key string) bool {
 		return key == id || slices.ContainsFunc(below, func(k queue.Key) bool { return k.ID == key })
 	}
 	all, err := a.liveAutomations()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	for _, m := range all {
 		if in(m.KeyID) && c.keeps("getAutomation", policy.Named(policy.Automation, m.Name)) {
 			names = append(names, m.Name)
 		}
 	}
-	ids, err := a.cfg.Queue.KeyWork(queue.DefaultTeam, id)
-	for _, id := range ids {
-		stopped[id] = true
-	}
-	return names, stopped, err
+	return names, nil
 }
 
 func (a *API) updateKey(w http.ResponseWriter, r *http.Request, id string) {
@@ -765,8 +760,8 @@ func (a *API) revokeKey(w http.ResponseWriter, r *http.Request, id string) {
 
 // callerRef is r's caller as the queue names it: the turn id for a turn
 // token, else the API key id, else "" when no key or turn sent the request. A
-// turn's own calls work until it ends, so the queue checks no key for one
-// (queue/live.go).
+// turn's own calls work until it ends, but for what sends, starts or makes something,
+// so the queue checks no key for one (queue/live.go).
 func callerRef(r *http.Request) string { return callerOf(r).ref() }
 
 func (c *caller) ref() string {
@@ -779,8 +774,9 @@ func (c *caller) ref() string {
 	return c.KeyID
 }
 
-// live says why c may send nothing more out through AgentBus, or nil: its key was
-// revoked, or its turn stopped (queue.Live). A step of a run has no turn of its
+// live says why c may send nothing more out through AgentBus, or nil: a key it belongs
+// to was revoked, or its turn stopped (queue.Live). A cockpit sign-in is asked as the
+// key it holds. A step of a run has no turn of its
 // own: it is live while each key its run belongs to is, and its run is open.
 func (c *caller) live(a *API) error {
 	if c.step != nil {
@@ -788,7 +784,7 @@ func (c *caller) live(a *API) error {
 			return err
 		}
 	}
-	for _, ref := range append([]string{c.ref()}, c.from.Owners...) {
+	for _, ref := range append([]string{cmp.Or(c.Acts, c.ref())}, c.from.Owners...) {
 		if a.cfg.Keys == nil || ref == "" {
 			continue
 		}
@@ -832,7 +828,7 @@ func writeRevoked(w http.ResponseWriter, err error) bool {
 // and reports whether err was that. It is the one place that says so, for a
 // turn, a key and an agent alike: 401 when it is the caller's own API key,
 // revoked while the request was in flight, else 403 with the key (endedWhy). That is
-// the key of the agent asked for, or of the agent whose turn asks, which finishes
+// the key of the agent asked for, or one that the turn that asks belongs to, which finishes
 // and makes nothing that outlives it, or one the work would belong to.
 func (a *API) writeKeyEnded(w http.ResponseWriter, r *http.Request, err error) bool {
 	if !errors.Is(err, queue.ErrTreeRevoked) && !errors.Is(err, queue.ErrMakerRevoked) {

@@ -17,6 +17,7 @@ import (
 	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/run"
 	"github.com/staysup/agentbus/store"
 )
 
@@ -563,9 +564,10 @@ func TestAStepAsksWithTheAddersKeyAsItIsNow(t *testing.T) {
 	x.want(t, x.nRuns(t, "gap_scan", 2)[1].ID, "working", "working", "waiting")
 }
 
-// A key that ends stops its automations and those of the keys below it: what starts
-// them ends, a call too, and each open run of theirs, or that acts with such a key, is
-// stopped with all below it, also when control stops before the reactor hears of it.
+// A key that ends ends its automations and those of the keys below it: what starts
+// them ends, a call too, and each open run of theirs, or that acts with such a key, ends
+// canceled, and nothing that waits below it starts, also when control stops before the
+// reactor hears of it.
 // The answer for the key said so before. Nothing of another key's is touched.
 func TestAKeysEndStopsItsAutomations(t *testing.T) {
 	t.Parallel()
@@ -582,7 +584,7 @@ func TestAKeysEndStopsItsAutomations(t *testing.T) {
 		x.ends(t, second, "scan", "read", "") // between two steps
 		theirs, stays := x.run(t, maker.Key, "others", `{}`), x.run(t, token, "others", `{}`)
 		below := x.asks(t, x.theTurn(t, waits, "scan").Turn, "Writer").Turn
-		stopped := []string{x.theTurn(t, waits, "scan").Turn, below, x.theTurn(t, second, "file").Turn, x.theTurn(t, theirs, "scan").Turn}
+		theirTurns := []string{x.theTurn(t, waits, "scan").Turn, below, x.theTurn(t, second, "file").Turn, x.theTurn(t, theirs, "scan").Turn}
 
 		id := maker.ID
 		if ends == "the one above" {
@@ -594,7 +596,7 @@ func TestAKeysEndStopsItsAutomations(t *testing.T) {
 			}
 			return m
 		}
-		if m := made(); !slices.Equal(m.Ends.Automations, []string{"gap_scan"}) || len(m.Ends.Ons) != 2 || slices.ContainsFunc(m.GoesOn.Turns, func(o OpenTurn) bool { return slices.Contains(stopped, o.ID) }) {
+		if m := made(); !slices.Equal(m.Ends.Automations, []string{"gap_scan"}) || len(m.Ends.Ons) != 3 || slices.ContainsFunc(m.GoesOn.Turns, func(o OpenTurn) bool { return o.State != queue.TurnWorking }) {
 			t.Errorf("%s: before its end: %+v", ends, m)
 		}
 		if ends == "its own, cut short" {
@@ -611,9 +613,16 @@ func TestAKeysEndStopsItsAutomations(t *testing.T) {
 				t.Errorf("%s: a run of %s: %s, %q", ends, v.Automation, v.State, v.Error)
 			}
 		}
+		x.takesAll(t)
 		open := x.openTurns(t)
-		if slices.ContainsFunc(stopped, func(turn string) bool { return slices.Contains(open, turn) }) || x.view(t, stays).State != "working" || !slices.Contains(open, x.theTurn(t, stays, "scan").Turn) {
-			t.Errorf("%s: open are %v, of %v", ends, open, stopped)
+		if x.view(t, stays).State != "working" || !slices.Contains(open, x.theTurn(t, stays, "scan").Turn) {
+			t.Errorf("%s: open are %v", ends, open)
+		}
+		for _, turn := range theirTurns {
+			// One a runner had is not told to stop; none sends, and none else starts.
+			if j, err := turnJob(t, x.env, turn), x.q.Live(queue.DefaultTeam, turn); !errors.Is(err, queue.ErrTreeRevoked) && !(j.State == queue.Cancelled && errors.Is(err, queue.ErrTurnStopped)) || j.State == queue.Running && j.CancelRequested {
+				t.Errorf("%s: turn %s is %s, told to stop %v, and may send: %v", ends, turn, j.State, j.CancelRequested, err)
+			}
 		}
 		x.finish(t, turnJob(t, x.env, x.session(t, "Writer").Turn), "hi", "")
 		x.goes(t, time.Hour)
@@ -632,6 +641,20 @@ func TestAKeysEndStopsItsAutomations(t *testing.T) {
 		}
 		if m := made(); len(m.Ends.Automations) != 0 {
 			t.Errorf("%s: after its end: %+v", ends, m.Ends)
+		}
+	}
+}
+
+// takesAll has the runner take all it may, as one with room does: what may not start
+// ends there.
+func (x *autoEnv) takesAll(t *testing.T) {
+	t.Helper()
+	for _, lane := range []queue.Lane{queue.LaneInteractive, queue.LaneDelegated} {
+		for ok := true; ok; {
+			var err error
+			if _, _, ok, _, err = x.q.Take(x.runner, time.Minute, lane); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }
@@ -709,7 +732,7 @@ func TestAnEndedKeyStartsNoRun(t *testing.T) {
 
 // A turn of a run a runner holds, and has not started, never starts once a key the run
 // belongs to has ended, though its agent's key lives and the reactor has heard
-// nothing; one that waits below it has ended, and nothing more is made or sent out for
+// nothing; one that waits below it does not start, and nothing more is made or sent out for
 // either. Then the run is stopped, by who ended the key, also when control starts
 // again before the end is in the record.
 func TestNoTurnOfARunStartsOnceItsKeyEnded(t *testing.T) {
@@ -746,7 +769,8 @@ func TestNoTurnOfARunStartsOnceItsKeyEnded(t *testing.T) {
 			if _, cancel, err := x.q.Start(x.runner, a.ID, a.Number, time.Minute); err != nil || !cancel {
 				t.Errorf("%s, restart %v: the turn starts: told to stop %v, %v", of, restart, cancel, err)
 			}
-			if j := turnJob(t, x.env, below.Turn); j.State != queue.Cancelled {
+			x.takesAll(t)
+			if j := turnJob(t, x.env, below.Turn); j.State != queue.Queued && j.State != queue.Cancelled {
 				t.Errorf("%s, restart %v: the one that waits is %s", of, restart, j.State)
 			}
 			if !restart {
@@ -798,8 +822,9 @@ func (x *autoEnv) stoppedByEndOf(t *testing.T, run, who string) {
 }
 
 // A run completes, and what its step asked for goes on: a turn at work and a timer.
-// The end of the automation's key stops both, also when control starts again before
-// it hears of it, and the run's end stays as it was.
+// The end of the automation's key ends the timer, and the turn sends nothing more but
+// is not stopped, also when control starts again before it hears of it. The run's end
+// stays as it was.
 func TestTheEndOfAKeyReachesWhatACompletedRunLeft(t *testing.T) {
 	t.Parallel()
 	for _, restart := range []bool{false, true} {
@@ -820,8 +845,11 @@ func TestTheEndOfAKeyReachesWhatACompletedRunLeft(t *testing.T) {
 		if restart {
 			x.restart(t, nil)
 		}
-		if _, cancel, err := x.q.Heartbeat(x.runner, at.ID, at.Number, time.Minute); err != nil || !cancel {
-			t.Errorf("restart %v: the turn it left goes on: %v", restart, err)
+		if _, cancel, err := x.q.Heartbeat(x.runner, at.ID, at.Number, time.Minute); err != nil || cancel {
+			t.Errorf("restart %v: the turn it left is told to stop: %v", restart, err)
+		}
+		if err := x.q.Live(queue.DefaultTeam, child.Turn); !errors.Is(err, queue.ErrTreeRevoked) {
+			t.Errorf("restart %v: the turn it left may still send: %v", restart, err)
 		}
 		if slices.ContainsFunc(x.list(t), func(on OnView) bool { return on.ID == timer.ID }) {
 			t.Errorf("restart %v: the timer it left goes on", restart)
@@ -854,8 +882,10 @@ func TestARunWaitsForWhoEndedItsKey(t *testing.T) {
 	x := newAutoEnv(t)
 	key := makeKeyWith(t, x, token, `{}`)
 	x.add(t, gapScan)
+	x.finish(t, turnJob(t, x.env, x.session(t, "Writer").Turn), "ready", "") // the runner is there
 	run := x.run(t, key.Key, "gap_scan", `{}`)
 	x.endsKey(t, key.ID)
+	x.takesAll(t)
 	if j := x.theTurn(t, run, "scan"); j.State != queue.Cancelled {
 		t.Errorf("the step's turn is %s", j.State)
 	}
@@ -869,6 +899,105 @@ func TestARunWaitsForWhoEndedItsKey(t *testing.T) {
 	}
 	x.loop(t)
 	x.stoppedByEnd(t, run)
+}
+
+// A run whose key ends is ended, and a turn of it that runs is not told to stop, from
+// the reactor either, and hands in its reply. It sends nothing more.
+func TestAKeysEndStopsNoTurnAtWork(t *testing.T) {
+	t.Parallel()
+	x := newAutoEnv(t)
+	key := makeKeyWith(t, x, token, `{}`)
+	x.add(t, gapScan)
+	run := x.run(t, key.Key, "gap_scan", `{}`)
+	scan := x.theTurn(t, run, "scan")
+	x.finish(t, scan, "", atWork)
+	at := x.held[scan.ID].at
+	x.endsKey(t, key.ID)
+	x.loop(t)
+	x.stoppedByEnd(t, run)
+	if _, cancel, err := x.q.Heartbeat(x.runner, at.ID, at.Number, time.Minute); err != nil || cancel {
+		t.Errorf("its turn is told to stop: %v", err)
+	}
+	if x.api.mayStillSend(&caller{Grant: jobs.TurnGrant(scan)})() != keyEndedWhy {
+		t.Error("its turn may still send")
+	}
+	x.finish(t, scan, "a reply", "")
+	if j := turnJob(t, x.env, scan.Turn); queue.TurnState(j.State) != queue.TurnCompleted {
+		t.Errorf("its turn ended %s", j.State)
+	}
+	x.loop(t)
+	if n := len(x.stepJobs(t, run, "file")); n != 0 {
+		t.Errorf("the next step started %d turns", n)
+	}
+}
+
+// All made through a cockpit sign-in belongs to the key it holds: signing out ends no
+// automation, no timer and no run, refuses nothing they send, and the run goes on.
+func TestSigningOutEndsNothing(t *testing.T) {
+	t.Parallel()
+	x := newAutoEnv(t)
+	held := makeKeyWith(t, x, token, `{}`)
+	const cookie = "abp_the_sign_in"
+	in, _, err := x.q.CreateKey(queue.DefaultTeam, "cockpit, Chrome, Dec 28", true, policy.Spec{}, held.ID, HashOf(cookie), x.at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signIn := run.Grant{KeyID: in.ID, KeyName: in.Name, Acts: held.ID}
+	x.added(t, cookie, startedBy(gapScan, hourly+"\n  call: {}"), nil)
+	timer := x.made(t, cookie, `{"every":"1h","key":"`+held.ID+`","turn":{"agent":"Writer","prompt":"look"}}`)
+	run := x.run(t, cookie, "gap_scan", `{}`)
+	scan := x.theTurn(t, run, "scan")
+	x.finish(t, scan, "", atWork)
+	own := turnJob(t, x.env, startTurnAs(t, x.env, cookie, x.session(t, "Writer").Session, turnJob(t, x.env, x.session(t, "Writer").Turn).Spec.AgentID))
+	if code, raw := with(t, x.env, token, "DELETE", "/api/v0/keys/"+in.ID, ""); code != http.StatusNoContent {
+		t.Fatalf("sign out: %d %s", code, raw)
+	}
+	x.loop(t)
+	for what, c := range map[string]*caller{"the run's turn": {Grant: jobs.TurnGrant(scan)}, "a turn it asked for": {Grant: jobs.TurnGrant(own)}, "its own call under way": {Grant: signIn}} {
+		if why := x.api.mayStillSend(c)(); why != "" {
+			t.Errorf("%s sends nothing: %s", what, why)
+		}
+	}
+	if !slices.ContainsFunc(x.list(t), func(on OnView) bool { return on.ID == timer.ID }) || len(x.facts(t, token, "gap_scan").Ended) != 0 {
+		t.Error("the timer or the automation ended")
+	}
+	x.finish(t, scan, "a reply", "")
+	x.loop(t)
+	x.finish(t, x.theTurn(t, run, "file"), "filed", "")
+	x.loop(t)
+	x.want(t, run, "completed", "completed", "completed")
+}
+
+// A turn a key asked for adds an automation and calls another. Both belong to its agent's
+// key, and what starts the first belongs to the key that asked too. So the end of that
+// one ends the schedule and both open runs, and a person may still call the automation.
+func TestTheKeyThatAskedReachesWhatTheTurnAdded(t *testing.T) {
+	t.Parallel()
+	x := newAutoEnv(t)
+	asks := makeKeyWith(t, x, token, `{}`)
+	adder := x.adder(t)
+	by := turnJob(t, x.env, startTurnAs(t, x.env, asks.Key, adder.Session, turnJob(t, x.env, adder.Turn).Spec.AgentID))
+	x.finish(t, turnJob(t, x.env, adder.Turn), "ready", "")
+	x.finish(t, by, "", atWork)
+	x.added(t, "tok_"+by.Turn, startedBy(gapScan, hourly+"\n  call: {}"), nil)
+	x.goes(t, time.Hour)
+	timed, called := x.nRuns(t, "gap_scan", 1)[0].ID, x.run(t, "tok_"+by.Turn, "gap_scan", `{}`)
+	scan := x.theTurn(t, timed, "scan")
+	x.endsKey(t, asks.ID)
+	if err := x.q.Live(queue.DefaultTeam, scan.Turn); !errors.Is(err, queue.ErrTreeRevoked) {
+		t.Errorf("the timed run's turn may still send: %v", err)
+	}
+	x.loop(t)
+	x.stoppedByEnd(t, timed)
+	x.stoppedByEnd(t, called)
+	x.goes(t, 2*time.Hour)
+	x.nRuns(t, "gap_scan", 2)
+	if ended := x.facts(t, token, "gap_scan").Ended; len(ended) != 1 || ended[0].Start != "schedule" || ended[0].Reason != "key_ended" {
+		t.Errorf("what starts it no more: %+v", ended)
+	}
+	if err := x.q.Live(queue.DefaultTeam, x.theTurn(t, x.run(t, token, "gap_scan", `{}`), "scan").Turn); err != nil {
+		t.Errorf("a run a person calls sends nothing: %v", err)
+	}
 }
 
 // A key ends once the reactor has chosen how its run ends, and before that is written:

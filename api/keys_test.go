@@ -721,10 +721,9 @@ func sessionOf(t *testing.T, e *env, ag SavedAgent) string {
 	return sid
 }
 
-// A turn acts with its agent's key. The end of the key that asked for it changes
-// nothing for it, its asks included. When its agent's key ended it still finishes,
-// and its own calls keep working until it ends, but what it makes that outlives
-// it is refused with 403: a turn, naming the key, a key or an agent.
+// A turn that runs outlives its keys: the one that asked for it, and its agent's. It
+// finishes, and its own calls keep working until it ends, but what it would start or
+// make is refused with 403: a turn, naming the key, a key or an agent.
 func TestARunningTurnOutlivesItsKeys(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
@@ -756,12 +755,6 @@ func TestARunningTurnOutlivesItsKeys(t *testing.T) {
 	ask := func(when, key string) {
 		t.Helper()
 		code, raw := with(t, e, "tok_turn", "POST", "/api/v0/turns", `{"session":"`+sid+`","prompt":"help"}`)
-		if key == "" {
-			if code/100 != 2 {
-				t.Errorf("an ask %s: %d %s, want 2xx", when, code, raw)
-			}
-			return
-		}
 		if code != http.StatusForbidden || !strings.Contains(raw, key) {
 			t.Errorf("an ask %s: %d %s, want 403 naming %s", when, code, raw, key)
 		}
@@ -771,10 +764,9 @@ func TestARunningTurnOutlivesItsKeys(t *testing.T) {
 		t.Fatalf("revoke: %d %s", code, raw)
 	}
 	calls("after its first key was revoked")
-	ask("after the key that asked was revoked", "")
-	// Its agent's key still works, so what it makes is live.
-	if code, raw := with(t, e, "tok_turn", "POST", "/api/v0/keys", `{"name":"made late"}`); code != http.StatusCreated {
-		t.Errorf("a key it makes while its agent's key works: %d %s, want 201", code, raw)
+	ask("after the key that asked was revoked", k.ID)
+	if code, raw := with(t, e, "tok_turn", "POST", "/api/v0/keys", `{"name":"made late"}`); code != http.StatusForbidden || !strings.Contains(raw, k.ID) {
+		t.Errorf("a key it makes after the key that asked was revoked: %d %s, want 403 naming %s", code, raw, k.ID)
 	}
 	if code, raw := with(t, e, token, "DELETE", "/api/v0/agents/"+string(ag.ID), ""); code != http.StatusNoContent {
 		t.Fatalf("remove the agent: %d %s", code, raw)
@@ -793,8 +785,8 @@ func TestARunningTurnOutlivesItsKeys(t *testing.T) {
 	e.q.ReadAppliedWith(e.store.Applied)
 	ref, machine := e.folderRef(t, "/tmp")
 	ws := e.makeWorkspace(t, ref, machine, true)
-	if code, raw := with(t, e, "tok_turn", "POST", "/api/v0/workspaces/"+ws+"/close", ""); code != http.StatusForbidden || !strings.Contains(raw, ag.KeyID) {
-		t.Errorf("a folder job it asks for after its agent was removed: %d %s, want 403 naming %s", code, raw, ag.KeyID)
+	if code, raw := with(t, e, "tok_turn", "POST", "/api/v0/workspaces/"+ws+"/close", ""); code != http.StatusForbidden || !strings.Contains(raw, k.ID) {
+		t.Errorf("a folder job it asks for after its agent was removed: %d %s, want 403 naming %s, which ended first", code, raw, k.ID)
 	}
 	// The person's own next turn on the removed agent says so, and names no key.
 	code, raw := with(t, e, token, "POST", "/api/v0/turns", `{"session":"`+sid+`","prompt":"again"}`)

@@ -175,8 +175,8 @@ func TestXProcAStoppedRunEndsTurnsOnARunner(t *testing.T) {
 
 // The key an automation belongs to ends as control goes down: the queue holds the end,
 // and neither the record nor the reactor has heard of it. Once control is back the
-// turn at work on a runner of its own is told to stop, and the one it asked for, and
-// the run is stopped by who ended the key.
+// run is stopped by who ended the key. The turn at work on a runner of its own is not
+// told to stop, and completes. The one it asked for, which waits behind it, never starts.
 func TestXProcAKeyEndsBeforeControlHearsOfIt(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -219,10 +219,13 @@ func TestXProcAKeyEndsBeforeControlHearsOfIt(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	x.waitTurnEnd(step, "canceled")
-	x.waitTurnEnd(below, "canceled")
 	var r xRun
 	waitFor(t, "the run ends", func() bool { r = x.automationRun(st.Run); return r.State != "working" })
+	if err := os.WriteFile(never, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	x.waitTurnEnd(step, "completed")
+	x.waitTurnEnd(below, "canceled")
 	if r.State != queue.TurnCanceled || r.Error != "a key the run belongs to has ended" || r.Steps[1].State != "waiting" {
 		t.Errorf("the run: %+v", r)
 	}
@@ -507,8 +510,8 @@ func TestXProcWhoRefusedAStepsModelCall(t *testing.T) {
 // An automation an agent's turn adds, across control and a runner process of its own.
 // It belongs to the agent's key: its run acts with that key and is heard once in the
 // turn's session. The agent is removed while the next run's turn is at work, and
-// control is stopped before it can act on that: the run and its turn are stopped, and
-// the next due time starts nothing.
+// control is stopped before it can act on that: the run is stopped, its turn completes,
+// and the next due time starts nothing.
 func TestXProcAnAutomationEndsWithItsAddersKey(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -584,7 +587,10 @@ func TestXProcAnAutomationEndsWithItsAddersKey(t *testing.T) {
 	}
 	x.whileStopped(func() {})
 	waitFor(t, "the run is stopped", func() bool { return x.automationRun(second).State == queue.TurnCanceled })
-	x.waitTurnEnd(turn, "canceled")
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	x.waitTurnEnd(turn, "completed")
 	if v := get(); v.Due != nil || len(v.Ended) != 1 || v.Ended[0].Start != "schedule" || v.Ended[0].Reason != queue.OnKeyEnded {
 		t.Errorf("after the end: %+v", v)
 	}

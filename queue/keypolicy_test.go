@@ -499,8 +499,8 @@ func TestAnOnAsksWithItsOwnKey(t *testing.T) {
 }
 
 // MadeBelow is what a revoke of a key would end: the keys below it at any
-// depth, and the ons they and the turns of an agent that acts with one of them
-// registered. A turn the key only asked for is not one of them.
+// depth, and the ons they, the turns of an agent that acts with one of them, and the
+// turns they asked for registered, a timer that asks with that agent's key among them.
 func TestMadeBelow(t *testing.T) {
 	q, _ := open(t)
 	root := testRoot(t, q)
@@ -523,7 +523,7 @@ func TestMadeBelow(t *testing.T) {
 	for i, c := range []struct {
 		m    Maker
 		ends bool
-	}{{Maker{Key: a.ID}, true}, {Maker{Session: below.Session, Turn: below.Turn}, true}, {Maker{Session: beside.Session, Turn: beside.Turn}, false}, {Maker{Key: other.ID}, false}} {
+	}{{Maker{Key: a.ID}, true}, {Maker{Session: below.Session, Turn: below.Turn}, true}, {Maker{Session: beside.Session, Turn: beside.Turn}, true}, {Maker{Key: other.ID}, false}} {
 		on, err := q.RegisterWatchOn(DefaultTeam, OnTurnCompleted, OnFilter{Session: fmt.Sprintf("s_w%d", i)}, fmt.Sprintf("s_to%d", i), "", "", c.m, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -532,6 +532,11 @@ func TestMadeBelow(t *testing.T) {
 			want[on.ID] = true
 		}
 	}
+	timer, err := q.RegisterTimer(DefaultTeam, Timer{Every: "1h", Key: beside.Spec.AgentKey, Turn: json.RawMessage(`{}`)}, "", "", Maker{Session: beside.Session, Turn: beside.Turn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want[timer.ID] = true
 	names := func(keys []Key) string {
 		var out []string
 		for _, k := range keys {
@@ -564,7 +569,7 @@ func TestMadeBelow(t *testing.T) {
 
 // OpenWork is the turns a key is named on that run or wait, and their ons:
 // none that ended, none of another key, by an index, and for a revoked key
-// too. Reading it stops nothing.
+// too, whose ons have ended. Reading it stops nothing.
 func TestOpenWork(t *testing.T) {
 	q, _ := open(t)
 	r := runner(t, q, 5)
@@ -593,18 +598,18 @@ func TestOpenWork(t *testing.T) {
 	}
 	mine := on(running, 1)
 	on(theirs, 2)
-	check := func(when string) {
+	check := func(when string, live int) {
 		t.Helper()
 		turns, ons, found, err := q.OpenWork(DefaultTeam, key.ID)
-		if err != nil || !found || len(turns) != 2 || turns[0].Turn != running.Turn || turns[1].Turn != waiting.Turn || len(ons) != 1 || ons[0].ID != mine {
+		if err != nil || !found || len(turns) != 2 || turns[0].Turn != running.Turn || turns[1].Turn != waiting.Turn || len(ons) != live || live == 1 && ons[0].ID != mine {
 			t.Fatalf("%s: turns %+v, ons %+v, found %v, %v", when, turns, ons, found, err)
 		}
 	}
-	check("a live key")
+	check("a live key", 1)
 	if _, err := q.RevokeKey(DefaultTeam, key.ID); err != nil {
 		t.Fatal(err)
 	}
-	check("a revoked key")
+	check("a revoked key", 0)
 	if j := get(t, q, running.ID); j.State != Running || j.CancelRequested {
 		t.Errorf("the running turn after the reads: %+v", j)
 	}

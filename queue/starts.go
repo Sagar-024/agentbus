@@ -75,7 +75,7 @@ func (q *Queue) AddAutomation(team string, n NewAutomation, record func() error)
 		if err := live(tx, team, []string{n.Ref, n.Key}); err != nil {
 			return err
 		}
-		below, err := q.runsFor(tx, team, n.Maker.cause())
+		below, err := q.runsFor(tx, team, n.Maker.cause().and(Cause{Turns: []string{n.Key}}))
 		if err != nil {
 			return err
 		}
@@ -256,17 +256,16 @@ func (q *Queue) fireEvent(team, id string, j Job) (started, wait bool, err error
 }
 
 // belowSQL is key ?1 of team ?2 and every key made below it.
-const (
-	belowSQL = `WITH RECURSIVE below(id) AS (
+const belowSQL = `WITH RECURSIVE below(id) AS (
 		SELECT ?1 UNION SELECT k.id FROM below b CROSS JOIN api_keys k ON k.team = ?2 AND k.made_by = b.id) `
-	keysBelowSQL = belowSQL + `SELECT id FROM below`
-)
 
-// endKeyOnsTx ends the ons that ask with key, or with a key made below it, in
-// the write that revokes key: timers, and those whose action is an automation.
+// endKeyOnsTx ends the ons that belong to key, or to a key made below it, in the write
+// that revokes key: those that ask with it, timers and those whose action is an
+// automation, and those below a run of it (carries.go).
 func endKeyOnsTx(tx *sql.Tx, team, key string, now time.Time) error {
-	if _, err := tx.Exec(belowSQL+`UPDATE ons SET off = ?3, off_why = ?4 WHERE team = ?2 AND off IS NULL AND (due IS NOT NULL OR action IS NOT NULL)
-			AND COALESCE(json_extract(action, '$.key'), json_extract(timer, '$.key')) IN (SELECT id FROM below)`, key, team, nanos(now), OnKeyEnded); err != nil {
+	if _, err := tx.Exec(belowSQL+`UPDATE ons SET off = ?3, off_why = ?4 WHERE team = ?2 AND off IS NULL
+			AND ((due IS NOT NULL OR action IS NOT NULL) AND COALESCE(json_extract(action, '$.key'), json_extract(timer, '$.key')) IN (SELECT id FROM below)
+				OR id IN (SELECT c.id FROM below b CROSS JOIN carries c ON c.kind = 'key' AND c.name = b.id))`, key, team, nanos(now), OnKeyEnded); err != nil {
 		return fmt.Errorf("queue: end a key's ons: %w", err)
 	}
 	return nil

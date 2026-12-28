@@ -2,11 +2,10 @@
 
 package main
 
-// A turn that runs when its key is revoked keeps its model calls until it ends,
-// and no longer, across processes: control (agentbus server) and a runner in its
-// own process (DESIGN_policy.md section 5). The turn's stand-in draws the stored
-// vendor key at control's relay after the revoke, as before it, and draws
-// nothing once the turn ended.
+// A turn that runs when the key that asked for it is revoked finishes, and its model
+// calls are refused from then on, across processes: control (agentbus server) and a
+// runner in its own process. The turn's stand-in draws the stored vendor key at
+// control's relay before the revoke, and nothing after it.
 
 import (
 	"encoding/json"
@@ -23,7 +22,7 @@ import (
 	"github.com/staysup/agentbus/queue"
 )
 
-func TestXProcRevokedTurnKeepsItsRelayedKeyUntilItEnds(t *testing.T) {
+func TestXProcRevokedTurnDrawsNoRelayedKey(t *testing.T) {
 	t.Parallel()
 	const (
 		orKey   = "sk-or-v1-CONTROL-KEY-FAKE-REVOKE-0123456789"
@@ -114,8 +113,8 @@ func TestXProcRevokedTurnKeepsItsRelayedKeyUntilItEnds(t *testing.T) {
 	if code, b := x.do("DELETE", "/api/v0/keys/"+child.ID, nil); code/100 != 2 {
 		t.Fatalf("revoke: %d %s", code, b)
 	}
-	if code := relayCall(); code != http.StatusOK || seen() != 3 {
-		t.Errorf("the stand-in after the revoke: %d, %d keyed calls, want 200 and 3", code, seen())
+	if code := relayCall(); code != http.StatusForbidden || seen() != 2 {
+		t.Errorf("the stand-in after the revoke: %d, %d keyed calls, want 403 and 2", code, seen())
 	}
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)

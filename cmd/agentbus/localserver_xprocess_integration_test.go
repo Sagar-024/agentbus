@@ -311,6 +311,17 @@ func TestXProcTheRunnerGoesAwayDuringALocalCall(t *testing.T) {
 // runner asks control before the next request, and the tool is not called.
 func TestXProcAStoppedRunsLocalCallGoesNoFurther(t *testing.T) {
 	t.Parallel()
+	localCallGoesNoFurther(t, false)
+}
+
+// So it is once the run's key has ended, and the turn completes.
+func TestXProcAnEndedKeysLocalCallGoesNoFurther(t *testing.T) {
+	t.Parallel()
+	localCallGoesNoFurther(t, true)
+}
+
+func localCallGoesNoFurther(t *testing.T, keyEnds bool) {
+	t.Helper()
 	f, d := deskFixture(t)
 	x := f.x
 	saveAgentOf(t, x, "Copier", "copy")
@@ -331,7 +342,11 @@ steps:
 	if code, raw := x.post("/api/v0/automations", map[string]any{"file": file}); code != 201 {
 		t.Fatalf("add: %d %s", code, raw)
 	}
-	code, raw := x.post("/api/v0/automations/at_desk/runs", map[string]any{})
+	var owner struct{ ID, Key string }
+	if code, raw := x.post("/api/v0/keys", map[string]any{"name": "owner"}); code != 201 || json.Unmarshal(raw, &owner) != nil {
+		t.Fatalf("make a key: %d", code)
+	}
+	code, raw := doAs(t, x, owner.Key, "POST", "/api/v0/automations/at_desk/runs", map[string]any{})
 	var st struct{ Run string }
 	if code != 202 || json.Unmarshal(raw, &st) != nil {
 		t.Fatalf("run: %d %s", code, raw)
@@ -354,14 +369,23 @@ steps:
 	}()
 	testwait.Recv(t, "the runner's initialize", d.came)
 	was := d.calls.Load()
-	if code, raw := x.post("/api/v0/automations/runs/"+st.Run+"/stop", nil); code != 200 {
+	if keyEnds {
+		if code, raw := x.do("DELETE", "/api/v0/keys/"+owner.ID, nil); code != 204 {
+			t.Fatalf("end the key: %d %s", code, raw)
+		}
+	} else if code, raw := x.post("/api/v0/automations/runs/"+st.Run+"/stop", nil); code != 200 {
 		t.Fatalf("stop: %d %s", code, raw)
 	}
 	close(hold)
 	if text := testwait.Recv(t, "the call's end", done); strings.Contains(text, "DESK-ANSWER") {
 		t.Errorf("the call: %s", text)
 	}
-	x.waitTurnEnd(x.automationRun(st.Run).Steps[0].Turn, "canceled")
+	if keyEnds {
+		os.WriteFile(f.release, nil, 0o600)
+		x.waitTurnEnd(x.automationRun(st.Run).Steps[0].Turn, "completed")
+	} else {
+		x.waitTurnEnd(x.automationRun(st.Run).Steps[0].Turn, "canceled")
+	}
 	if n := d.calls.Load(); n != was {
 		t.Errorf("%d tools were called after the stop", n-was)
 	}

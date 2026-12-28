@@ -99,7 +99,11 @@ func (q *Queue) Agents() ([]agentrow.Row, error) {
 func (q *Queue) AddAgent(id string, data json.RawMessage, spec policy.Spec, c agentrow.Change) (key string, err error) {
 	now := q.now()
 	err = q.tx(func(tx *sql.Tx) error {
-		if err := live(tx, DefaultTeam, []string{c.Ref}); err != nil {
+		by, err := keysOf(tx, DefaultTeam, c.Ref)
+		if err != nil {
+			return err
+		}
+		if err := live(tx, DefaultTeam, append(by, c.Ref)); err != nil {
 			return err
 		}
 		maker, err := actingKey(tx, DefaultTeam, c.Ref)

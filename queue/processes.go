@@ -131,9 +131,6 @@ func (q *Queue) AskProcessesBy(team, machine, turn string, by *By) (Job, error) 
 	// cancelled, and stays until that caller drops it.
 	links := Links{ApplyBy: by}
 	job, _, err := q.createAt(team, KindProcesses, "", Spec{Machine: machine, ProcessesOf: turn}, links, "", nil, nil, func(tx *sql.Tx) error {
-		if _, err := askLive(tx, team, links); err != nil {
-			return err
-		}
 		return dropJobsTx(tx, team, KindProcesses, `cancel = ?`, 1)
 	}, nil)
 	return job, err

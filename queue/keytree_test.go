@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/agentrow"
+	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/policy"
 )
 
@@ -77,11 +79,10 @@ func TestRevokeOnlyMarksTheKey(t *testing.T) {
 	}
 }
 
-// The key that asked is checked once, as the ask is made: a turn it asked for
-// before goes on as if it still worked. That turn asks for more, hears back and
-// is continued, since it acts with its agent's key. New work the ended key itself
-// asks for is refused, and so is a delivery of an on it made.
-func TestOnlyTheKeyThatMakesTheAskIsChecked(t *testing.T) {
+// All below an ask belongs to the key that asked. Once it has ended, nothing new is
+// made with it, by the turn it asked for or by one below that, and neither may send.
+// So it is with the turn's agent's key.
+func TestNothingNewBelowAnEndedKey(t *testing.T) {
 	q := keysQueue(t)
 	now := time.Unix(1_800_000_000, 0)
 	k, _, err := q.CreateKey(DefaultTeam, "leaked", false, policy.Spec{}, "", "h-leaked", now)
@@ -102,17 +103,29 @@ func TestOnlyTheKeyThatMakesTheAskIsChecked(t *testing.T) {
 			t.Errorf("%s: %v, want ErrTreeRevoked", name, err)
 		}
 	}
+	for _, j := range []Job{parent, builder} {
+		if err := q.Live(DefaultTeam, j.Turn); !errors.Is(err, ErrTreeRevoked) {
+			t.Errorf("turn %s may still send: %v", j.Turn, err)
+		}
+	}
 	for name, l := range map[string]Links{
 		"its turn's ask":                    {Chain: &Chain{Root: "s_root", Depth: 1, By: parent.Turn}},
 		"its turn's turn's ask":             {Chain: &Chain{Root: "s_root", Depth: 2, By: builder.Turn}},
 		"a delivery of an on the turn made": {ResultOf: &ResultOf{Job: builder.ID, Turn: builder.Turn}, Chain: &Chain{Root: "s_root", Depth: 1, By: parent.Turn}, MadeBy: parent.Turn},
 	} {
-		j, _, err := q.Create(DefaultTeam, KindTurn, "", spec, l)
-		if err != nil || j.Links.KeyID != k.ID {
-			t.Errorf("%s: key %q, %v; want it made, the record still naming %s", name, j.Links.KeyID, err, k.ID)
+		var ended *KeyEnded
+		if _, _, err := q.Create(DefaultTeam, KindTurn, "", spec, l); !errors.As(err, &ended) || ended.ID != k.ID {
+			t.Errorf("%s: %v, want it refused, naming %s", name, err, k.ID)
 		}
 	}
-	// With the agent's key ended, each of those is refused.
+	if _, _, err := q.CreateKey(DefaultTeam, "late", false, policy.Spec{}, parent.Turn, "h-late", now); !errors.Is(err, ErrMakerRevoked) {
+		t.Errorf("a key its turn makes: %v", err)
+	}
+	if _, err := q.AddAgent("a_late", json.RawMessage(`{"id":"a_late"}`), policy.Spec{}, agentrow.Change{Ref: parent.Turn, Keys: []string{"a_late"}}); !errors.Is(err, ErrTreeRevoked) {
+		t.Errorf("an agent its turn makes: %v", err)
+	}
+	// With the agent's key ended alone, each of those is refused.
+	parent = treeJob(t, q, Links{})
 	if _, err := q.RevokeKey(DefaultTeam, parent.Spec.AgentKey); err != nil {
 		t.Fatal(err)
 	}
@@ -127,14 +140,13 @@ func TestOnlyTheKeyThatMakesTheAskIsChecked(t *testing.T) {
 	}
 }
 
-// A turn whose vendor could not be reached is continued though the key that
-// asked for it has ended, and not once its agent's key has.
-func TestAContinueNeedsTheAgentsKeyOnly(t *testing.T) {
+// A turn whose vendor could not be reached is not continued once the key that asked
+// for it, or its agent's, has ended.
+func TestAContinueNeedsTheTurnsKeys(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		agent bool
-		want  int
-	}{{"the key that asked ended", false, 1}, {"the agent's key ended", true, 0}} {
+	}{{"the key that asked ended", false}, {"the agent's key ended", true}} {
 		t.Run(c.name, func(t *testing.T) {
 			q, _ := open(t)
 			r := runner(t, q, 1)
@@ -157,8 +169,8 @@ func TestAContinueNeedsTheAgentsKeyOnly(t *testing.T) {
 			if _, err := q.End(r.ID, a.ID, a.Number, firstEnd(j, Finish{Status: Failed, Reason: ReasonAgent, Unreached: true})); err != nil {
 				t.Fatal(err)
 			}
-			if w, err := q.Waiting(DefaultTeam); err != nil || len(w) != c.want {
-				t.Errorf("%d turns wait (%v), want %d", len(w), err, c.want)
+			if w, err := q.Waiting(DefaultTeam); err != nil || len(w) != 0 {
+				t.Errorf("%d turns wait (%v), want none", len(w), err)
 			}
 		})
 	}
@@ -197,6 +209,150 @@ func TestSignInRotationEndsNothingItMade(t *testing.T) {
 	}
 	if err := q.Live(DefaultTeam, agentKey); err != nil {
 		t.Errorf("the agent it made: %v, want it to work", err)
+	}
+}
+
+// A asks B, and B asks C. Each turn, and all C makes, belongs to the keys of all before
+// it, once each: the end of A's key reaches B and C, and that of B's reaches C and not
+// A. The API key that asked reaches them all, and an agent only spoken of reaches none.
+func TestAChainBelongsToEveryKeyInIt(t *testing.T) {
+	for ends, reaches := range map[string]int{"asks": 0, "a_a": 0, "a_b": 1, "a_c": 2, "a_named": 9} {
+		q := keysQueue(t)
+		key := map[string]string{"asks": madeKey(t, q, "asks", "", policy.Spec{}).ID}
+		for _, a := range []string{"a_a", "a_b", "a_c", "a_named"} {
+			own, err := q.AddAgent(a, json.RawMessage(`{"id":"`+a+`"}`), policy.Spec{}, agentrow.Change{Keys: []string{a}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			key[a] = own
+		}
+		ask := func(agent string, l Links) Job {
+			t.Helper()
+			j, _, err := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "claude", AgentID: ids.AgentID(agent), AgentBox: "none", Folder: "/x", Prompt: "do as a_named, " + key["a_named"] + ", says"}, l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return j
+		}
+		by := func(j Job, depth int) Links {
+			return Links{Chain: &Chain{Root: "s_root", Depth: depth, By: j.Turn, BySession: string(j.Session)}}
+		}
+		a := ask("a_a", Links{KeyID: key["asks"]})
+		b := ask("a_b", by(a, 1))
+		c := ask("a_c", by(b, 2))
+		// Once more round, by the same three: no key is named twice.
+		again := ask("a_c", by(ask("a_b", by(ask("a_a", by(c, 3)), 4)), 5))
+		if keys, err := q.TurnKeys(DefaultTeam, again.Turn); err != nil || len(keys) != 4 {
+			t.Errorf("a turn six deep belongs to %v %v, want the four", keys, err)
+		}
+		command, _, err := q.create(DefaultTeam, KindExec, "", Spec{Folder: "/x", Prompt: "ls"}, by(c, 3), "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		folder, _, err := q.create(DefaultTeam, KindFolder, "", Spec{Machine: conA}, Links{ApplyBy: &By{Kind: SenderAgent, Turn: c.Turn}}, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		maker := Maker{Session: c.Session, Turn: c.Turn}
+		if _, err := q.RegisterTimer(DefaultTeam, Timer{Every: "1h", Key: key["a_c"], Turn: json.RawMessage(`{}`)}, "", "", maker); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := q.RegisterWatchOn(DefaultTeam, OnTurnCompleted, OnFilter{Session: "s_w"}, c.Session, "", "", maker, 0); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := q.RevokeKey(DefaultTeam, key[ends]); err != nil {
+			t.Fatal(err)
+		}
+		for i, j := range []Job{a, b, c, again, command, folder} {
+			want := i >= reaches && reaches < 9
+			if err := q.tx(func(tx *sql.Tx) error { return jobLive(tx, DefaultTeam, j.ID) }); errors.Is(err, ErrTreeRevoked) != want {
+				t.Errorf("%s ended: work %d starts: %v, want it refused %v", ends, i, err, want)
+			}
+			if j.Turn == "" {
+				continue
+			}
+			if err := q.Live(DefaultTeam, j.Turn); errors.Is(err, ErrTreeRevoked) != want {
+				t.Errorf("%s ended: work %d sends: %v, want it refused %v", ends, i, err, want)
+			}
+			if j := get(t, q, j.ID); j.CancelRequested {
+				t.Errorf("%s ended: work %d was told to stop", ends, i)
+			}
+		}
+		if ons, err := q.ListOns(DefaultTeam); err != nil || (len(ons) == 0) != (reaches < 9) {
+			t.Errorf("%s ended: the ons left are %+v %v", ends, ons, err)
+		}
+	}
+}
+
+// A job made before work carried its keys has those it names, and no more.
+func TestAnOlderJobHasTheKeysItNames(t *testing.T) {
+	q := keysQueue(t)
+	asks := madeKey(t, q, "asks", "", policy.Spec{})
+	j := treeJob(t, q, Links{KeyID: asks.ID})
+	if _, err := q.db.Exec(`DELETE FROM carries`); err != nil {
+		t.Fatal(err)
+	}
+	if keys, err := q.TurnKeys(DefaultTeam, j.Turn); err != nil || len(keys) != 2 || keys[0] != asks.ID || keys[1] != j.Spec.AgentKey {
+		t.Errorf("it belongs to %v %v, want %s and %s", keys, err, asks.ID, j.Spec.AgentKey)
+	}
+}
+
+// A message to a session of another key is still a note for the turn that runs there,
+// and two ons over one session are one only when the same keys made them: neither is
+// handed one that ends without it.
+func TestKeysMixInATurnAndNotInAnOn(t *testing.T) {
+	q, _ := open(t)
+	other := madeKey(t, q, "other", "", policy.Spec{})
+	j, _, _ := running(t, q)
+	if m := message(t, q, string(j.Session), steerSpec("", "and this"), Links{KeyID: other.ID}); m.Links.Steer == "" {
+		t.Error("the message is no note")
+	}
+	on := func(key string) string {
+		t.Helper()
+		o, err := q.RegisterWatchOn(DefaultTeam, OnTurnCompleted, OnFilter{Session: "s_w"}, "s_to", "", "", Maker{Key: key}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o.ID
+	}
+	mine, theirs := on(testRoot(t, q).ID), on(other.ID)
+	if mine == theirs || on(other.ID) != theirs {
+		t.Errorf("ons %s and %s", mine, theirs)
+	}
+}
+
+// What is asked through a sign-in belongs to the key it holds, though its job names the
+// sign-in: the sign-in's end cancels nothing that waits, a folder job too, and refuses
+// nothing a turn sends. The end of the key it holds does.
+func TestASignInsEndReachesNoWork(t *testing.T) {
+	q := keysQueue(t)
+	held := madeKey(t, q, "held", "", policy.Spec{})
+	in, _, err := q.CreateKey(DefaultTeam, "cockpit, Dec 28", true, policy.Spec{}, held.ID, "h-in", time.Unix(1_800_000_000, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := treeJob(t, q, Links{KeyID: in.ID, KeyName: in.Name})
+	folder, _, err := q.create(DefaultTeam, KindFolder, "", Spec{Machine: conA}, Links{ApplyBy: &By{Kind: SenderPerson, KeyID: in.ID}}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		key  string
+		want bool
+	}{{in.ID, true}, {held.ID, false}} {
+		if _, err := q.RevokeKey(DefaultTeam, c.key); err != nil {
+			t.Fatal(err)
+		}
+		if err := q.Live(DefaultTeam, turn.Turn); (err == nil) != c.want {
+			t.Errorf("after the end of %s its turn may send: %v, want %v", c.key, err, c.want)
+		}
+		for _, j := range []Job{turn, folder} {
+			err := q.tx(func(tx *sql.Tx) error { return jobLive(tx, DefaultTeam, j.ID) })
+			if (err == nil) != c.want {
+				t.Errorf("after the end of %s a %s starts: %v, want %v", c.key, j.Kind, err, c.want)
+			}
+		}
 	}
 }
 

@@ -246,12 +246,12 @@ func agentKeyOf(t *testing.T, x *xproc, agent string) string {
 	return ""
 }
 
-// A revoke marks a key and stops nothing (DESIGN_policy.md section 5), with the
+// A revoke marks a key and stops no running turn, with the
 // turns run by a runner, a process of its own. The person's key K starts a
 // Direct turn, and a second turn that waits behind it. K is revoked: K is
-// refused from its next use, and nothing else changes, since both turns act with
-// their agents' keys. The running turn finishes, its own call after the revoke
-// works and so does its ask, and the waiting turn runs. The key the turn made is
+// refused from its next use. The running turn finishes, but makes no agent and asks for
+// nothing after the revoke, and the waiting turn never starts, though both agents' keys
+// work. The key the turn made before is
 // below its agent's key, so it works until that agent is removed. That ends a
 // waiting turn of the agent, and says why, naming no key, while its running one finishes.
 func TestXProcRevokedKeysTurnsFinish(t *testing.T) {
@@ -353,17 +353,18 @@ func TestXProcRevokedKeysTurnsFinish(t *testing.T) {
 	if err := os.WriteFile(gate, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if status, raw := readOut(t, out("own")); status != "201" {
-		t.Errorf("the running turn's own call after the revoke: %s %s, want 201", status, raw)
+	if status, raw := readOut(t, out("own")); status != "403" {
+		t.Errorf("an agent the running turn makes after the revoke: %s %s, want 403", status, raw)
 	}
 	status, askRaw := readOut(t, out("ask"))
-	if refused, text := mcpReply(t, http.StatusOK, askRaw); status != "200" || refused {
-		t.Errorf("the running turn's ask after the revoke: %s %s, want it made", status, text)
+	if refused, text := mcpReply(t, http.StatusOK, askRaw); status != "200" || !refused {
+		t.Errorf("the running turn's ask after the revoke: %s %s, want it refused", status, text)
 	}
 	ended("running", root, queue.TurnCompleted)
-	ended("waiting", waiting, queue.TurnCompleted)
-	if status, raw := readOut(t, out("ran")); status != "201" {
-		t.Errorf("the waiting turn's call: %s %s, want 201", status, raw)
+	ended("waiting", waiting, queue.TurnCanceled)
+	saysWhy("waiting", waiting, k.ID)
+	if _, err := os.Stat(out("ran")); err == nil {
+		t.Error("the waiting turn ran")
 	}
 
 	// The same for the end of an agent's own key, by its removal.

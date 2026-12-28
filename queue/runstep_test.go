@@ -192,11 +192,11 @@ func TestStopReadsUseTheirIndexes(t *testing.T) {
 		args  []any
 		want  string
 	}{
-		{openWorkSQL, []any{carryRun, `["ar_x"]`, DefaultTeam}, "carries_name (kind=? AND name=?)"},
-		{stopOnsSQL, []any{1, OnRunStopped, carryRun, `["ar_x"]`, DefaultTeam}, "carries_name (kind=? AND name=?)"},
+		{openWorkSQL, []any{`["ar_x"]`, DefaultTeam}, "carries_name (kind=? AND name=?)"},
+		{stopOnsSQL, []any{1, OnRunStopped, `["ar_x"]`, DefaultTeam}, "carries_name (kind=? AND name=?)"},
 		{turnCarriesSQL, []any{"t_x", DefaultTeam}, "jobs_turn (turn=?)"},
 		{noteHeldSQL, []any{DefaultTeam, "job_x"}, "notes_held (team=? AND job=?)"},
-		{turnStoppedSQL, []any{"t_x", DefaultTeam}, "jobs_turn (turn=?)"},
+		{jobKeysSQL + `turn = ? AND team = ?`, []any{"t_x", DefaultTeam}, "jobs_turn (turn=?)"},
 		{onCarriesSQL, []any{"on_x", DefaultTeam}, "SEARCH c USING PRIMARY KEY (id=?)"},
 	} {
 		rows, err := q.db.Query("EXPLAIN QUERY PLAN "+c.query, c.args...)

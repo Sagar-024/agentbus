@@ -268,8 +268,8 @@ func waitingNotes(tx *sql.Tx, team, session string) (int, error) {
 // (the Steer* words), or "" for a session with none.
 func addSteer(tx *sql.Tx, team, session, turn, id string, below carried, spec Spec, links Links, now int64) (string, error) {
 	var busy bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs WHERE team = ? AND session = ? AND kind = ? AND ended IS NULL AND id != ? AND `+carriesOf("jobs.id")+` = ?)`,
-		team, session, KindTurn, id, below.key()).Scan(&busy); err != nil {
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs WHERE team = ? AND session = ? AND kind = ? AND ended IS NULL AND id != ? AND `+carriesBut(carryKey, "jobs.id")+` = ?)`,
+		team, session, KindTurn, id, below.but(carryKey)).Scan(&busy); err != nil {
 		return "", fmt.Errorf("queue: read session: %w", err)
 	}
 	if !busy {
@@ -418,7 +418,7 @@ func noteLive(tx *sql.Tx, to Job, job string) (bool, error) {
 		return false, err
 	}
 	var same bool
-	if err := tx.QueryRow(`SELECT `+carriesOf("?1")+` = `+carriesOf("?2"), job, to.ID).Scan(&same); err != nil {
+	if err := tx.QueryRow(`SELECT `+carriesBut(carryKey, "?1")+` = `+carriesBut(carryKey, "?2"), job, to.ID).Scan(&same); err != nil {
 		return false, fmt.Errorf("queue: read runs: %w", err)
 	}
 	return same, nil

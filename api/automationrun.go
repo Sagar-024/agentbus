@@ -128,19 +128,25 @@ func (a *API) runKeys(runs []string) ([]string, error) {
 	return keys, err
 }
 
-// keysOf are the run of's own: the one it acts with, and the one its automation
-// belongs to.
+// keysOf are the run of's own: the one it acts with, the one its automation belongs
+// to, and those of the turn that called for it, or added the automation that started by
+// itself.
 func (a *API) keysOf(of *event.Automation) ([]string, error) {
+	keys := []string{of.KeyID}
 	added, err := a.cfg.Store.EventsByID(automationAddedID(of.ID))
-	if err != nil || len(added) == 0 {
-		return []string{of.KeyID}, err
+	if err == nil && len(added) > 0 {
+		keys = append(keys, added[0].Automation.KeyID)
 	}
-	return []string{of.KeyID, added[0].Automation.KeyID}, nil
+	if err != nil || of.Turn == "" {
+		return keys, err
+	}
+	turns, err := a.cfg.Queue.TurnKeys(queue.DefaultTeam, of.Turn)
+	return append(keys, turns...), err
 }
 
-// stopIfKeyEnded ends the run of once a key it belongs to has ended. over says that
-// one has: its work is stopped already (queue/carries.go), and nothing else ends the
-// run (endRun).
+// stopIfKeyEnded ends the run of, in the record, once a key it belongs to has ended:
+// the question every way out asks (queue.Live), of a run. over says that one has, and
+// nothing else ends the run (endRun). A turn of it that runs is not stopped.
 func (a *API) stopIfKeyEnded(of *event.Automation) (over bool, err error) {
 	keys, err := a.runKeys(append([]string{of.Run}, of.Runs...))
 	if err == nil {
@@ -262,7 +268,7 @@ func (a *API) stopWrote(held bool) error {
 // stopRun stops the run that start began, by by, asked by ref. One stopped before is
 // stopped again as it was then, by who did: so the reactor finishes a stop that control
 // stopped in. One that ended by itself stays so, and stopped is false; so it is of one
-// that waits for its key's end, whose work is stopped already.
+// that waits for its key's end. What such a run left at work is stopped all the same.
 func (a *API) stopRun(start event.Event, by *event.By, ref string) (stopped bool, err error) {
 	run := start.Automation.Run
 	err = a.stopRuns(ref, "", "the run was stopped", func() (_, runs []event.Event, _ *event.By, err error) {
@@ -698,7 +704,7 @@ var automationRoutes = []route{
 			"with gives inputs as it is added: a run takes one from its call, else from with, else its default.\n\n" +
 			"on says what starts it, one or more: call; schedule, {every: 30m} or {cron, timezone}; and event, {event: turn.completed, filter: {agent, session, origin: {automation}}}, whose {event.turn}, {event.session} and {event.agent} its steps may read. " +
 			"A schedule and an event are ons, made with it (GET /api/v0/ons shows them) and gone with it. Each starts a run with the inputs of with, so with must give every required one. A due time control was away for is skipped (missed), and so is a start while the run that on started before has not ended (overlap), and an event of work the automation is itself on the way to (circle): on.skipped says so. " +
-			"The automation belongs to your key, and such a run acts with it, as that key is when each step starts. So your key must allow what its steps ask: startTurn on each agent, each integration at the level of its tools, and the action of each other call; and registerOn. One it refuses is 403, and nothing is made. To give it less than your key has, add it with a narrower key (POST /api/v0/keys). When your key ends, or one above it, so does all of it: nothing starts it again (ended_starts, key_ended), and its open runs are stopped. " +
+			"The automation belongs to your key, and such a run acts with it, as that key is when each step starts. So your key must allow what its steps ask: startTurn on each agent, each integration at the level of its tools, and the action of each other call; and registerOn. One it refuses is 403, and nothing is made. To give it less than your key has, add it with a narrower key (POST /api/v0/keys). When your key ends, or one above it, so does all of it: nothing starts it again (ended_starts, key_ended), and its open runs end and start no further step. " +
 			"So such a file writes out each agent and automation its steps name, and what it uses is added first. Added by a turn, its runs reach no further than that turn, and each result comes back to that turn's session, as the answer to an ask does. Added with an API key, a result is delivered to nobody: read the run. " +
 			"For a step that goes on in one session in every run, so that its agent remembers, open the session once (POST /api/v0/sessions with that agent, and from a turn with report none, else you hear each of its turns), have the step give ask_agent session: \"{inputs.<name>}\", and add the automation with that id as the input. It is an ask in that session like any other: its turn waits behind an earlier one there.\n\n" +
 			"The check refuses, by field and saying how to fix it: a step with no id or two with one, a tool that is not there, an input the tool does not have or lacks, needs that name no step or go in a circle, a reference to a step this one does not need, an agent not in needs.agents, an integration not in needs.integrations, and more than 20 steps. " +
@@ -753,7 +759,7 @@ var automationRoutes = []route{
 		idDoc: "The automation's name.",
 		tag:   "Automations", summary: "Run an automation",
 		doc: "Start a run. The reply names it at once. Each step starts once the steps it needs have ended completed, so steps that do not need each other run side by side.\n\n" +
-			"A step's call is made with your key, as that key is when the step starts: an API key's own, or the key of the agent whose turn asks. (A run a schedule or an event starts acts with the key that added the automation.) So a step does nothing you could not do by hand, and a run is stopped when that key ends, or the one the automation belongs to. " +
+			"A step's call is made with your key, as that key is when the step starts: an API key's own, or the key of the agent whose turn asks. (A run a schedule or an event starts acts with the key that added the automation.) So a step does nothing you could not do by hand, and a run ends when that key does, or the one the automation belongs to. " +
 			"A run a turn starts reaches no further than that turn: a step's session opens below the turn's own, where an ask of it would, and from a copy no step works in the folder as it is or asks an agent that runs with no box.\n\n" +
 			"A step whose call starts a turn ends when that turn ends, with its last reply, or, for a command, its output: the last 16 KiB, with a line that says so when it wrote more. One that starts a run of another automation ends when that run does, with its outputs by name, and result the one named result; stopping this run stops that one, and no automation is started so for work it is on the way to (409, circle: the step fails). Any other ends with its call's answer. A result over 32 KiB is cut, with a line that says so. Where a step's result goes into a prompt it is marked and fenced as that step's, never the person's words; an integration's answer is marked as an outside service's. " +
 			"A step that calls an integration's tool needs use on that integration, at the tool's level, and is recorded as any such call (integration.requested, with the step in origin). " +

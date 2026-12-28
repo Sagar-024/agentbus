@@ -492,10 +492,8 @@ type Spec struct {
 	// (run.Request.AgentHome); empty or "person" runs it as before.
 	AgentHome string `json:"agent_home,omitempty"`
 	// AgentKey is the id of the key the turn acts with: its agent's
-	// (agents.go), the one key checked when it is taken, given a note or
-	// continued. Links.KeyID, the key that asked first in its tree, is only a
-	// name for the record. Filled by the one write that makes the job
-	// (createAt), never by a caller, and not part of the request's hash. Never
+	// (agents.go), and one of those it belongs to (jobKeys). Filled by the one
+	// write that makes the job (createAt), never by a caller, and not part of the request's hash. Never
 	// a value: an agent's key has none.
 	AgentKey string `json:"agent_key,omitempty"`
 	// AgentName: the name of the saved agent the turn runs on, as a policy's
@@ -2116,14 +2114,8 @@ func (q *Queue) createAt(team, kind, key string, spec Spec, links Links, session
 			session = NewID("") // the new session its first turn opens
 		}
 		tree := treeOf(kind, links, session)
-		// New work is made only with live keys (live.go): the key that makes
-		// this ask, and the one its own agent acts with, which the job
-		// carries. The first key of the tree is not one of them. A command acts
-		// with the key of the turn that handed it over.
-		asker, err := askLive(tx, team, links)
-		if err != nil {
-			return err
-		}
+		// New work is made only with live keys: those of who asks (runsFor), and
+		// the one it acts with itself, which it carries too.
 		// What a turn asks of the box, and the wall that follows from it, are
 		// control's to decide (box.go), never a caller's.
 		switch {
@@ -2139,16 +2131,22 @@ func (q *Queue) createAt(team, kind, key string, spec Spec, links Links, session
 				return err
 			}
 		case kind == KindExec:
-			spec.AgentKey = asker
+			// A command acts with the key of the turn that handed it over.
+			if spec.AgentKey, err = keyOfTurn(tx, team, askerTurn(links)); err != nil {
+				return err
+			}
 		}
 		spec.Wall = WallOf(kind, spec)
 		if err := live(tx, team, []string{spec.AgentKey}); err != nil {
 			return err
 		}
+		if spec.AgentKey != "" {
+			below = below.and(spec.AgentKey)
+		}
 		if c := links.Chain; c != nil && c.By != "" && c.Depth < 1 {
 			return ErrBadState // asked work is at least one level below the person's turn
 		}
-		// The key is carried down the tree (keyof.go): after the hash, so
+		// The key that asked first is named down the tree (keyof.go): after the hash, so
 		// it never changes what a retry of the request matches.
 		if links.KeyID, links.KeyName, err = keyOf(tx, team, links); err != nil {
 			return err
@@ -2195,7 +2193,7 @@ func (q *Queue) createAt(team, kind, key string, spec Spec, links Links, session
 		// Before addSteer: a session with only a waiting continue is idle once
 		// that ends, so the message is a turn, not a note for it (retry.go).
 		if kind == KindTurn && session != "" {
-			if err := supersedeContinues(tx, team, session, turn.(string), below.key(), now); err != nil {
+			if err := supersedeContinues(tx, team, session, turn.(string), below.but(carryKey), now); err != nil {
 				return err
 			}
 		}
@@ -2895,8 +2893,8 @@ func takeArgs(runnerID, team string, now time.Time) []any {
 	return []any{runnerID, team, nanos(now.Add(-RunnerFresh)), nanos(now.Add(-RunnerFresh)), nanos(now)}
 }
 
-// revokedJob ends queued job id as cancelled, reason revoked, when the key it
-// acts with has ended (jobLive), and says so.
+// revokedJob ends queued job id as cancelled, reason revoked, when a key it
+// belongs to has ended (jobLive), and says so.
 func revokedJob(tx *sql.Tx, team, id string, now time.Time) (bool, error) {
 	err := jobLive(tx, team, id)
 	if err == nil {
@@ -3257,18 +3255,19 @@ func (q *Queue) Start(runnerID, attemptID string, number int, lease time.Duratio
 		}
 		if a.State == Taken {
 			// The turn keeps the lines it starts with (live.go), and its box is
-			// decided by those same lines (box.go), before it is running. One
+			// decided by those same lines (box.go), before it is running. Work
 			// whose key ended since it was taken does not run.
-			keyLive := true
-			if j.Kind == KindTurn {
-				var chain []policy.Link
-				if chain, keyLive, err = pinLines(tx, j, a.ID); err != nil {
+			ended := jobLive(tx, j.Team, j.ID)
+			if ended != nil && !errors.Is(ended, ErrTreeRevoked) {
+				return ended
+			}
+			if ended == nil && j.Kind == KindTurn {
+				chain, err := pinLines(tx, j, a.ID)
+				if err != nil {
 					return err
 				}
-				if keyLive {
-					if d := decideBox(j, chain); !d.Allow {
-						return refuseBox(tx, a, j, d, now)
-					}
+				if d := decideBox(j, chain); !d.Allow {
+					return refuseBox(tx, a, j, d, now)
 				}
 			}
 			if _, err := tx.Exec(`UPDATE attempts SET state = ?, started = ?, lease_until = ? WHERE id = ?`,
@@ -3281,7 +3280,7 @@ func (q *Queue) Start(runnerID, attemptID string, number int, lease time.Duratio
 			if _, err := tx.Exec(`UPDATE jobs SET state = ?, updated = ? WHERE id = ?`, Running, nanos(now), j.ID); err != nil {
 				return fmt.Errorf("queue: write job: %w", err)
 			}
-			if !keyLive {
+			if ended != nil {
 				if _, err := tx.Exec(`UPDATE jobs SET cancel = 1 WHERE id = ?`, j.ID); err != nil {
 					return fmt.Errorf("queue: write job: %w", err)
 				}
@@ -4020,7 +4019,7 @@ func (q *Queue) CancelBy(team, id, by string) (Job, error) {
 }
 
 // noteHeldSQL says whether a working turn holds the note of a job, by the index of
-// those that are held: the end of a key asks it of every job it stops.
+// those that are held: a stop asks it of every job it reaches.
 const noteHeldSQL = `SELECT EXISTS(SELECT 1 FROM notes WHERE team = ? AND job = ? AND claimed IS NOT NULL AND delivered IS NULL)`
 
 // cancelTx is Cancel inside tx, at now: a queued job ends cancelled, a taken

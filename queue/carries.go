@@ -1,18 +1,18 @@
 package queue
 
-// What work belongs to: the runs of automations it is below, and the keys those
-// runs belong to. A job and an on carry them from the moment they are made, taken
+// What work belongs to: the runs of automations it is below, and keys. A job and an on carry them from the moment they are made, taken
 // from what caused them, and nothing changes them after: as a process is born into
 // its parent's cgroup, and a Temporal child workflow keeps its parent and its root.
-// So to stop a run, or all that belongs to a key, is to stop what carries it, found
+// So to stop a run is to stop what carries it, found
 // by an index (stopTx), and work asked for after that is refused by what it would
 // carry itself. Nothing walks from one job to the next.
 //
-// A run belongs to the key it acts with and to the one its automation belongs to,
-// and all below it to the same. The write that ends a key stops what carries it, or
-// a key below it (revokeTx): from there a job goes by its cancel mark, as any that
-// was stopped. Work that is below no run carries no key, and a turn of it finishes
-// when its agent's key ends (live.go).
+// What a key makes belongs to it. So all work carries the key it acts with, and every
+// key that what caused it belongs to: the API key that asked, or each key of the asking
+// turn, its agent's among them, each once however deep the chain. A run belongs to the
+// key it acts with, to the one its automation belongs to and to those of the turn that
+// called for it or added the automation, and all below it to the same. The end of a key
+// stops nothing that runs (live.go).
 //
 // One function says what new work carries (runsFor), and one writes it with the
 // work (makeWork). Every INSERT of a job or an on goes through makeWork, and
@@ -22,8 +22,8 @@ package queue
 // later, and a Cause is made in api/authority.go alone, its runs with their keys
 // (TestAllWorkCarriesItsRuns).
 //
-// Work of different runs never mixes in one turn. A message is a note only for a
-// turn that carries the same (addSteer, noteLive), and a waiting continue is
+// Work of different runs never mixes in one turn; of different keys it may. A message
+// is a note only for a turn below the same runs (addSteer, noteLive), and a waiting continue is
 // gone on with only by a later turn that does (retry.go). It holds for the
 // person's message to a turn of a run too: it would end with the run, unheard,
 // and the step's result would be the person's as well as the file's.
@@ -65,11 +65,11 @@ CREATE INDEX IF NOT EXISTS carries_name ON carries(kind, name);
 
 // Cause is what caused new work: turns, ons, and the runs a step of one is asked
 // in, with their via and Owners, the keys they belong to. After are turns it only follows:
-// it takes their via alone. A turn that is none ("", or an API key's id) adds
+// it takes their via alone. In Turns an API key's id stands for that key, and "" for
 // nothing.
 type Cause struct{ Turns, Ons, Runs, Via, Owners, After []string }
 
-func (m Maker) cause() Cause { return m.from.and(Cause{Turns: []string{m.Turn}}) }
+func (m Maker) cause() Cause { return m.from.and(Cause{Turns: []string{m.Turn, m.Key}}) }
 
 // and is c and d.
 func (c Cause) and(d Cause) Cause {
@@ -80,7 +80,7 @@ func (c Cause) and(d Cause) Cause {
 // cause is all that caused work with links l. The turn whose result it hears
 // (ResultOf) it only follows: a session that watches a run's is not below it.
 func (l Links) cause() Cause {
-	c := Cause{Turns: []string{l.AskedBy(), l.MadeBy}}.and(l.From)
+	c := Cause{Turns: []string{l.AskedBy(), l.MadeBy, l.KeyID}}.and(l.From)
 	if l.ResultOf != nil {
 		c.After = append(c.After, l.ResultOf.Turn)
 	}
@@ -97,7 +97,7 @@ func (l Links) cause() Cause {
 		c.Ons = append(c.Ons, l.Because.On)
 	}
 	if by := l.ApplyBy; by != nil {
-		c = c.and(by.from).and(Cause{Turns: []string{by.Turn}})
+		c = c.and(by.from).and(Cause{Turns: []string{by.Turn, by.KeyID}})
 	}
 	return c
 }
@@ -127,33 +127,42 @@ func (c carried) of(kind string) (names []string) {
 	return names
 }
 
-// runsKey is the runs as one word, as runsOf reads them.
-func (c carried) runsKey() string { return strings.Join(c.of(carryRun), " ") }
+// and is c with key, the one the work acts with.
+func (c carried) and(key string) carried {
+	c.all = append(slices.Clone(c.all), carry{carryKey, key})
+	return c.sorted()
+}
 
-// key is all of it as one word, as carriesOf reads it.
-func (c carried) key() string {
-	words := make([]string, len(c.all))
-	for i, x := range c.all {
-		words[i] = x.kind + ":" + x.name
+func (c carried) sorted() carried {
+	slices.SortFunc(c.all, func(a, b carry) int {
+		return cmp.Or(strings.Compare(a.kind, b.kind), strings.Compare(a.name, b.name))
+	})
+	c.all = slices.Compact(c.all)
+	return c
+}
+
+// but is all of it but what is of kind, as one word, as carriesBut reads it.
+func (c carried) but(kind string) string {
+	var words []string
+	for _, x := range c.all {
+		if x.kind != kind {
+			words = append(words, x.kind+":"+x.name)
+		}
 	}
 	return strings.Join(words, " ")
 }
 
-// carriesOf is all the work whose id is the SQL id carries, as one word: two
-// jobs that differ in it never mix in one turn.
-func carriesOf(id string) string {
-	return `COALESCE((SELECT group_concat(kind || ':' || name, ' ' ORDER BY kind, name) FROM carries WHERE id = ` + id + `), '')`
-}
-
-// runsOf is the runs of the work whose id is the SQL id, as one word.
-func runsOf(id string) string {
-	return `COALESCE((SELECT group_concat(name, ' ' ORDER BY name) FROM carries WHERE id = ` + id + ` AND kind = 'run'), '')`
+// carriesBut is what the work whose id is the SQL id carries but what is of kind, as
+// one word: two jobs that differ in it but for their keys never mix in one turn, and
+// two ons that do but for their via are never one.
+func carriesBut(kind, id string) string {
+	return `COALESCE((SELECT group_concat(kind || ':' || name, ' ' ORDER BY kind, name) FROM carries WHERE id = ` + id + ` AND kind != '` + kind + `'), '')`
 }
 
 // runsFor is what work caused by c carries, or ErrRunEnded when one of its runs
-// was stopped, or a KeyEnded when one of its keys has ended. It is asked in the
-// write that makes the work, and a run is stopped and a key ended under the same
-// lock, so of the two one is always first: the work is refused, or stopTx finds it.
+// was stopped, or a KeyEnded when a key it belongs to has ended: the one check of who
+// asks. It is asked in the write that makes the work, and a run is stopped under the
+// same lock, so of the two one is always first: the work is refused, or stopTx finds it.
 func (q *Queue) runsFor(db reader, team string, c Cause) (carried, error) {
 	out := carried{read: true}
 	for kind, names := range map[string][]string{carryRun: c.Runs, carryVia: c.Via, carryKey: c.Owners} {
@@ -167,7 +176,7 @@ func (q *Queue) runsFor(db reader, team string, c Cause) (carried, error) {
 		after bool
 	}{{turnCarriesSQL, c.Turns, false}, {onCarriesSQL, c.Ons, false}, {turnCarriesSQL, c.After, true}} {
 		for _, ref := range by.refs {
-			if ref == "" {
+			if ref == "" || isKey(ref) {
 				continue
 			}
 			rows, err := db.Query(by.query, ref, team)
@@ -189,10 +198,20 @@ func (q *Queue) runsFor(db reader, team string, c Cause) (carried, error) {
 			}
 		}
 	}
-	slices.SortFunc(out.all, func(a, b carry) int {
-		return cmp.Or(strings.Compare(a.kind, b.kind), strings.Compare(a.name, b.name))
-	})
-	out.all = slices.Compact(out.all)
+	var asked []string // a sign-in too, which may ask only while it lasts
+	for _, ref := range c.Turns {
+		keys, err := keysOf(db, team, ref)
+		if err != nil {
+			return carried{}, err
+		}
+		if isKey(ref) {
+			asked = append(asked, ref)
+		}
+		for _, key := range keys {
+			out.all = append(out.all, carry{carryKey, key})
+		}
+	}
+	out = out.sorted()
 	for _, run := range out.of(carryRun) {
 		if q.runStopped == nil {
 			break
@@ -203,7 +222,7 @@ func (q *Queue) runsFor(db reader, team string, c Cause) (carried, error) {
 			return carried{}, ErrRunEnded
 		}
 	}
-	if err := live(db, team, out.of(carryKey)); err != nil {
+	if err := live(db, team, append(asked, out.of(carryKey)...)); err != nil {
 		return carried{}, err
 	}
 	return out, nil
@@ -274,23 +293,24 @@ func (q *Queue) Stop(team, ref, automation string, record func() (runs []string,
 		if err != nil {
 			return err
 		}
-		return stopTx(tx, team, carryRun, runs, OnRunStopped, q.now())
+		return stopTx(tx, team, runs, q.now())
 	})
 }
 
-// stopTx stops what carries one of names, of kind, in the write that ends them: its
-// ons fire no more, for why; its jobs that wait end, one a runner has taken and not
+// stopTx stops what carries one of runs, in the write that stops them: its
+// ons fire no more; its jobs that wait end, one a runner has taken and not
 // started never starts its work (Start says so), and its turns and commands at work
 // are told to stop. Whether the run it is below still goes on is not asked.
 //
 // Other work a runner has started, such as an apply, finishes: cut off in the
 // middle it could leave the person's folder half written.
-func stopTx(tx *sql.Tx, team, kind string, names []string, why string, at time.Time) error {
-	now, list := nanos(at), jsonList(names)
-	if _, err := tx.Exec(stopOnsSQL, now, why, kind, list, team); err != nil {
+func stopTx(tx *sql.Tx, team string, runs []string, at time.Time) error {
+	b, _ := json.Marshal(runs) // strings
+	now, list := nanos(at), string(b)
+	if _, err := tx.Exec(stopOnsSQL, now, OnRunStopped, list, team); err != nil {
 		return fmt.Errorf("queue: end the ons of work: %w", err)
 	}
-	ids, err := column(tx, openWorkSQL, kind, list, team)
+	ids, err := column(tx, openWorkSQL, list, team)
 	if err != nil {
 		return err
 	}
@@ -309,25 +329,11 @@ func stopTx(tx *sql.Tx, team, kind string, names []string, why string, at time.T
 }
 
 const (
-	stopOnsSQL = `UPDATE ons SET off = ?, off_why = ? WHERE id IN (SELECT id FROM carries WHERE kind = ? AND name IN (SELECT value FROM json_each(?))) AND +team = ? AND off IS NULL`
+	stopOnsSQL = `UPDATE ons SET off = ?, off_why = ? WHERE id IN (SELECT id FROM carries WHERE kind = 'run' AND name IN (SELECT value FROM json_each(?))) AND +team = ? AND off IS NULL`
 	// openWorkSQL is the open jobs stopTx reaches, oldest first.
-	openWorkSQL = `SELECT j.id FROM jobs j WHERE j.id IN (SELECT id FROM carries WHERE kind = ? AND name IN (SELECT value FROM json_each(?))) AND +j.team = ?
+	openWorkSQL = `SELECT j.id FROM jobs j WHERE j.id IN (SELECT id FROM carries WHERE kind = 'run' AND name IN (SELECT value FROM json_each(?))) AND +j.team = ?
 		AND (j.state IN ('queued', 'taken') OR j.state = 'running' AND j.kind IN ('turn', 'exec')) ORDER BY j.rowid`
 )
-
-func jsonList(names []string) string {
-	b, _ := json.Marshal(names) // strings
-	return string(b)
-}
-
-// KeyWork are the ids of the jobs the end of key id would stop now (revokeTx).
-func (q *Queue) KeyWork(team, id string) ([]string, error) {
-	keys, err := column(q.rd, keysBelowSQL, id, team)
-	if err != nil {
-		return nil, err
-	}
-	return column(q.rd, openWorkSQL, carryKey, jsonList(keys), team)
-}
 
 // column is the one text column query reads.
 func column(db reader, query string, args ...any) (out []string, err error) {

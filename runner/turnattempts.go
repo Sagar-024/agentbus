@@ -76,10 +76,10 @@ func (r *Runner) CallOwner(session, turn, token string) (own, known bool) {
 // credential, not a stand-in.
 //
 // Control is not asked here. Such a call never passes it, so one made after the turn
-// was stopped, by a person or by the end of a key its work belongs to, and before
-// this runner hears of it at its next heartbeat, still goes to the vendor: what a
-// stop has not reached may keep running on its runner. Nothing of it goes out
-// through AgentBus, which asks first (queue.Live).
+// was stopped, and before this runner hears of it at its next heartbeat, still goes to
+// the vendor, and so does each one made after a key the turn belongs to ended, which
+// stops no turn. Nothing of it goes out through AgentBus, which asks first
+// (queue.Live).
 func (r *Runner) OwnLoginTurn(session, turn string) (harnessName, account string, ok bool) {
 	if turn == "" {
 		return "", "", false
