@@ -189,6 +189,9 @@ type API struct {
 	// changes at once cannot publish a snapshot that misses one of them
 	// (tools_registry.go).
 	toolsMu sync.Mutex
+	// toolsAgain bounds the reads of an integration's tools that calls of a
+	// tool it does not serve make (integrations.go, readAgain).
+	toolsAgain toolsAgain
 	// routes is the route table by "METHOD path", so a tool's run resolves to
 	// the route it makes without the route table's initializer referring to
 	// itself (tools_registry.go).

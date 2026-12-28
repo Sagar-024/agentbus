@@ -980,7 +980,18 @@ func (a *API) serveTool(ctx context.Context, who *caller, c filledCall) (text st
 		return "", because(event.WhyNotFound, "the integration "+c.service+" is not added here; POST /api/v0/integrations adds it")
 	}
 	name := integration.ToolName(rec.Name, c.tool)
+	r, err := http.NewRequestWithContext(context.WithValue(ctx, callerKey{}, who), http.MethodPost, "/", http.NoBody)
+	if err != nil {
+		return "", because(event.WhyFailed, "the call could not be made")
+	}
 	tool, served := rec.ServedTool(name)
+	if !served && a.readAgain(r, name) {
+		// Its package offers it, and the service lists it now (readAgain).
+		if now, kept := a.cfg.Integrations.Get(c.service); kept {
+			rec = now
+			tool, served = rec.ServedTool(name)
+		}
+	}
 	if !served {
 		res, known, err := a.unserved(who, name)
 		switch {
@@ -995,10 +1006,6 @@ func (a *API) serveTool(ctx context.Context, who *caller, c filledCall) (text st
 		if _, bad := inputValues(schema, c.with); bad != "" {
 			return "", because(event.WhyRefused, c.service+"/"+c.tool+": "+bad)
 		}
-	}
-	r, err := http.NewRequestWithContext(context.WithValue(ctx, callerKey{}, who), http.MethodPost, "/", http.NoBody)
-	if err != nil {
-		return "", because(event.WhyFailed, "the call could not be made")
 	}
 	res := a.runIntegration(r, servedTool{def: toolreg.Tool{Name: name, Run: toolreg.Run{Integration: rec.Name}}}, c.with)
 	switch {

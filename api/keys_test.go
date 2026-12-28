@@ -1691,8 +1691,12 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 			"\n  http:\n    endpoint: " + service.URL + "\n    auth: bearer\n    paths:\n      - {name: set_label, method: POST, match: \"repos/*/*/labels\", kind: tool:send}\n" +
 			"  git:\n    endpoint: " + service.URL + "\n    user: x-access-token\n"
 	}
+	// tooled has an MCP server and no secret set: its tools are read again by
+	// nothing, and the read answers that it is not ready.
+	docs["tooled"] = "package: tooled\nkind: integration\nversion: 1\ntitle: T\ndescription: Made up.\nneeds: {secret: {how: Make one.}}\nspec:\n  name: tooled" +
+		"\n  mcp:\n    endpoint: " + service.URL + "/mcp\n    tools: {get_me: tool:read}\n"
 	bundle(t, e, docs)
-	for _, n := range []string{"seeddel", "routes"} {
+	for _, n := range []string{"seeddel", "routes", "tooled"} {
 		rec, _ := e.api.cfg.Packages.Integration(n)
 		if err := ints.Add(integration.Caller{}, rec, nil); err != nil {
 			t.Fatal(err)
@@ -1915,6 +1919,7 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 		"DELETE /api/v0/tools/{id}":                       {path: "/api/v0/tools/seed_del_tool"},
 		"POST /api/v0/integrations":                       {path: "/api/v0/integrations", body: `{"from":{"package":"added"}}`},
 		"DELETE /api/v0/integrations/{id}":                {path: "/api/v0/integrations/seeddel"},
+		"POST /api/v0/integrations/{id}/tools":            {path: "/api/v0/integrations/tooled/tools"},
 		"POST /api/v0/integrations/{id}/http/{path}":      {path: "/api/v0/integrations/routes/http/repos/o/r/labels", body: `{}`},
 		"POST /api/v0/integrations/{id}/git/{path}":       {path: "/api/v0/integrations/routes/git/o/r.git/git-upload-pack", body: `0000`, hdrs: map[string]string{"Content-Type": "application/x-git-upload-pack-request"}},
 		"POST /api/v0/runners/pending/{id}/approve":       {path: "/api/v0/runners/pending/" + loginApprove.ID + "/approve", body: `{"code":"BCDF-GHJK"}`},
