@@ -252,7 +252,7 @@ const notReady = "it is not ready; the person can see why in AgentBus"
 
 // unchecked is an integration whose service has given no answer, in the
 // record, to a call with the secret it now takes.
-const unchecked = "it has not been checked yet: the record holds no answer of its service to a call with what it uses now; to check it, set its secret again, or, if it takes none, remove it and add it again"
+const unchecked = "it has not been checked yet: the record holds no answer of its service to a call with what it uses now; to check it, read its tools again (POST /api/v0/integrations/{id}/tools)"
 
 // keptState says whether rec, kept, is ready, as c may know it.
 func (a *API) keptState(c *caller, rec integration.Record) (IntegrationState, error) {
