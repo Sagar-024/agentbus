@@ -2108,6 +2108,11 @@ func (r *Runner) request(ctx context.Context, at *attempt) run.Request {
 		// the history (run.Request.Note).
 		Note: at.localNote}
 	req.WallNoSockets, req.Scratch = at.wallNoSockets, string(sp.Scratch)
+	// A boxed scratch's wall lifts srt's guard of git's names (queue's
+	// scratchBoxed): the folder of scratches says where the scratch is plain.
+	if sp.ScratchBoxed {
+		req.BoxedScratch = r.cfg.Scratch
+	}
 	if !r.copyTurn(at) {
 		// In the folder as it is: in the box too, unless control's job says none.
 		req.Boxed = r.boxed(at)
@@ -2981,6 +2986,9 @@ func (r *Runner) remount(at *attempt, folder string) *queue.Result {
 func (r *Runner) useFolder(at *attempt) *queue.Result {
 	if at.folder == "" {
 		return nil // no folder: the engine still runs the turn, or refuses it
+	}
+	if !r.boxed(at) && r.inScratch(at.folder) {
+		return &queue.Result{Refused: scratchAsFolder, Status: http.StatusForbidden}
 	}
 	return r.remount(at, at.folder)
 }

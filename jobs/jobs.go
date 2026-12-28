@@ -270,13 +270,20 @@ const (
 // an apply could miss work or bring older content back. 23: a turn of an agent
 // whose home is its own never runs on the person's login (run's setUpAgentHome,
 // #852). One of 22 lends it, and reads a home that links the person's login file
-// as signed in, so control takes no runner before 23 (MinProtocol).
-const ProtocolVersion = 23
+// as signed in, so control took no runner before 23. 24: a job
+// of a boxed scratch (queue.Spec.ScratchBoxed) runs in the box whatever it asks,
+// a person's command too, in a wall started in its own folder, which lifts
+// srt's guard of git's names from the scratch (run.Request.BoxedScratch). One
+// of 23 would run that command with no box, and a turn with no box in a scratch
+// named as a folder, which control cannot tell from any folder (runner's
+// inScratch), so control takes no runner before 24 (MinProtocol). No release
+// spoke 23.
+const ProtocolVersion = 24
 
 // MinProtocol is the oldest runner protocol control gives work. An older runner is
 // refused at its take and its sign-in, and its row says to update AgentBus there
 // (refuseProtocol). What it took before control was updated it may still end.
-const MinProtocol = 23
+const MinProtocol = 24
 
 // speaks says control takes a runner of protocol p.
 func speaks(p int) bool { return p >= MinProtocol && p <= ProtocolVersion }

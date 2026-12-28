@@ -465,8 +465,19 @@ type Spec struct {
 	// Workspace is then that session's id, so the turns that share a scratch
 	// share a line and a machine as a workspace's turns do (scratch.go).
 	Scratch ids.SessionID `json:"scratch,omitempty"`
-	Prompt  string        `json:"prompt"`
-	Model   string        `json:"model,omitempty"`
+	// ScratchOwn, on a job in a scratch: its session was asked for with
+	// scratch own (event.Event.ScratchOwn). Control fills it from the record,
+	// never a caller; only the first start in the scratch reads it, to mark
+	// the scratch (scratchBoxed).
+	ScratchOwn bool `json:"scratch_own,omitempty"`
+	// ScratchBoxed: the job works in a boxed scratch (scratchBoxed), read
+	// with the job every time, never stored. Everything in such a scratch
+	// runs in the box (NoBox), what cannot is refused at its start
+	// (refuseScratchBoxed), and its runner starts the wall in the wall's own
+	// folder, so git works there (run.Request.BoxedScratch).
+	ScratchBoxed bool   `json:"scratch_boxed,omitempty"`
+	Prompt       string `json:"prompt"`
+	Model        string `json:"model,omitempty"`
 	// ModelFromAgent: Model came from the saved agent, not the request. It
 	// is never stored; it only keeps the request's hash what was asked.
 	ModelFromAgent bool `json:"-"`
@@ -671,7 +682,7 @@ func (spec Spec) asked() Spec {
 	a.Made, a.RecordSeq = false, 0
 	// Workspace is derived from the session by the control plane, so it is not
 	// part of what the caller asked: a retry matches whatever the workspace is.
-	a.Workspace, a.Scratch = "", ""
+	a.Workspace, a.Scratch, a.ScratchOwn, a.ScratchBoxed = "", "", false, false
 	// A turn that waited for its workspace was asked with no folders: its
 	// folders are the workspace's, filled in once it is made (awaits.go).
 	if a.Awaits != "" {
@@ -2455,7 +2466,7 @@ func (q *Queue) TurnOfKey(team string, k Asked) (job Job, found bool, err error)
 // turn, with no verdict in core). They stay in an older DB, unreferenced.
 var jobCols = `id, team, kind, state, COALESCE(idem_key, ''), spec, links, COALESCE(attempt, ''), COALESCE(turn, ''), cancel, reason, result, COALESCE(session, ''), created, updated, ended, COALESCE(tree, ''),
 	COALESCE((SELECT b.session FROM jobs b WHERE b.team = jobs.team AND b.turn = json_extract(jobs.links, '$.chain.by') LIMIT 1), ''), not_before, COALESCE(end_seq, 0), COALESCE(owner, ''),
-	EXISTS(SELECT 1 FROM attempts ta WHERE ta.job = jobs.id), ` + scratchMachine
+	EXISTS(SELECT 1 FROM attempts ta WHERE ta.job = jobs.id), ` + scratchMachine + `, ` + scratchBoxed("jobs")
 
 // stored is l as a job keeps it. Who asked is kept once, as the asking turn
 // (Chain.By); the session that turn ran in is its own job's, read back with
@@ -2478,14 +2489,17 @@ func scanJob(s scanner) (Job, error) {
 	var created, updated int64
 	var ended, notBefore sql.NullInt64
 	var bySession, scratchOn string
+	var boxed bool
 	if err := s.Scan(&j.ID, &j.Team, &j.Kind, &j.State, &j.IdempotencyKey, &spec, &links, &j.Attempt, &j.Turn, &j.CancelRequested,
-		&j.Reason, &result, &j.Session, &created, &updated, &ended, &j.Tree, &bySession, &notBefore, &j.EndSeq, &j.Owner, &j.Taken, &scratchOn); err != nil {
+		&j.Reason, &result, &j.Session, &created, &updated, &ended, &j.Tree, &bySession, &notBefore, &j.EndSeq, &j.Owner, &j.Taken, &scratchOn, &boxed); err != nil {
 		return j, err
 	}
 	_ = json.Unmarshal([]byte(spec), &j.Spec)
 	if scratchOn != "" {
 		j.Spec.Machine = scratchOn
 	}
+	// The scratch's mark, read every time, never the stored spec's.
+	j.Spec.ScratchBoxed = boxed
 	// The wall is worked out on every job read (WallOf), never the stored
 	// stamp, so every runner is handed it: one queued before control stamped
 	// it (a build before 0.6.9) too, and an older runner then refuses it rather
@@ -3288,6 +3302,10 @@ func (q *Queue) Start(runnerID, attemptID string, number int, lease time.Duratio
 			ended := jobLive(tx, j.Team, j.ID)
 			if ended != nil && !errors.Is(ended, ErrTreeRevoked) {
 				return ended
+			}
+			// What cannot run in a boxed scratch's box never starts there.
+			if why := scratchRefusal(j.Kind, j.Spec); ended == nil && why != "" {
+				return refuseStart(tx, a, j, why, now)
 			}
 			if ended == nil && j.Kind == KindTurn {
 				chain, err := pinLines(tx, j, a.ID)

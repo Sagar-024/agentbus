@@ -25,6 +25,13 @@ The reply names the new session and its first turn.
 - **An agent it asks works in the same scratch,** one turn at a time, unless the
   ask sends `scratch` `own`: then it gets an empty scratch of its own, on the
   asker's machine. A turn with no folder cannot ask for work on a folder.
+- **Git works in a scratch of its own.** When the first agent of a `scratch`
+  `own` runs in the box, everything that runs in that scratch from then on runs
+  in the box, your own commands too, and git works there as in any folder:
+  clone, config, hooks, commit. An agent saved with `"box": "none"`, or changed
+  to it, is refused there; ask it with `scratch` `own` for a scratch of its own.
+  Every other scratch, and your folder, keep the wall's guard of `.git/hooks`
+  and `.git/config`.
 - **The scratch is not storage.** It is removed once every session that works in
   it is archived.
 - **The runner must be 0.7.5 or later.** Until one is, the turn waits.

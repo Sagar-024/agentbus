@@ -478,8 +478,16 @@ type Spec struct {
 	Level string
 	// Dir is the folder the turn works in, its copy. srt anchors its
 	// mandatory denies there (.git/hooks, .git/config and the like), so the
-	// wall's command must start in it.
+	// wall's command must start in it, but with Lift.
 	Dir string
+	// Lift, for a boxed scratch, is the runner's folder of scratches: Dir is
+	// a scratch in it. The wall is then started in its own folder (Command's
+	// dir), which is on no write list and hidden, so srt anchors its guard of
+	// git's names there, and the starter changes into Dir (InArg, Start). The
+	// settings are the same bytes. Command builds no wall unless Dir's real
+	// path is its plain path, a folder of Lift's own (ErrScratchPath).
+	// Empty, the wall is as it always was.
+	Lift string
 	// Keep are the folders the turn writes besides Dir, whole: its private
 	// temp folder, its agent's cache, and the session's own home when
 	// the turn runs in one. Never the person's home.
@@ -534,6 +542,27 @@ var errFiles = errors.New("wall: the wall's own files could not be written")
 // errWay is why a wall is not built: a folder of AgentBus's own on the way to
 // a folder the turn uses could not be read, or is a link. Fixed wording.
 var errWay = errors.New("wall: a folder on the way to the turn's own folders could not be checked")
+
+// ErrScratchPath is why the wall of a boxed scratch is not built: the
+// scratch's real path is not its plain path under the folder of scratches
+// (Spec.Lift), so a link on the way could lead it to a folder of the
+// person's. Fixed wording.
+var ErrScratchPath = errors.New("wall: the scratch's real path is not its plain path in the runner's folder of scratches (a link is on the way), so no wall was built for it")
+
+// liftable says dir, the scratch, is a folder of root's own whose real path is
+// its plain path: lifting srt's guard of git's names there opens nothing of
+// the person's (#849: a link above the scratch).
+func liftable(root, dir string) bool {
+	if !filepath.IsAbs(root) || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || filepath.Dir(dir) != filepath.Clean(root) {
+		return false
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil || real != dir {
+		return false
+	}
+	fi, err := os.Lstat(dir)
+	return err == nil && fi.IsDir()
+}
 
 // ErrInData is why a wall is not built: a folder the turn uses is in
 // AgentBus's data folder, which the wall hides whole. Fixed wording.
@@ -899,9 +928,9 @@ func (s Spec) Settings() (map[string]any, error) {
 // and the SHA-256 of the settings in hex. No process in the wall writes dir,
 // or the folder of the tools bundle its node and srt are from (Root): the
 // allow-list holds neither, and Check says so of the bytes srt is handed.
-// Start the command in s.Dir. The caller removes dir when the command has
-// ended; on macOS the launcher leaves the wall's refused writes in it
-// (Refusals).
+// Start the command in s.Dir; with s.Lift, in dir, and the starter changes
+// into s.Dir (InArg, Start). The caller removes dir when the command has ended; on
+// macOS the launcher leaves the wall's refused writes in it (Refusals).
 func (w Wall) Command(dir string, s Spec, argv []string) ([]string, string, error) {
 	if !Builds(s.Level) {
 		return nil, "", errors.New("wall: this build cannot build a " + s.Level + " wall")
@@ -912,6 +941,10 @@ func (w Wall) Command(dir string, s Spec, argv []string) ([]string, string, erro
 	// The starter is this program (Start).
 	if selfErr != nil || !filepath.IsAbs(self) {
 		return nil, "", errFiles
+	}
+	// No wall, and so no command, for a scratch a link leads elsewhere.
+	if s.Lift != "" && !liftable(s.Lift, s.Dir) {
+		return nil, "", ErrScratchPath
 	}
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return nil, "", errFiles
@@ -947,7 +980,11 @@ func (w Wall) Command(dir string, s Spec, argv []string) ([]string, string, erro
 		return nil, "", errFiles
 	}
 	sum := sha256.Sum256(b)
-	return append([]string{w.Node, launch, w.Lib, settings, self, "--"}, argv...), hex.EncodeToString(sum[:]), nil
+	line := []string{w.Node, launch, w.Lib, settings, self}
+	if s.Lift != "" {
+		line = append(line, InArg, s.Dir)
+	}
+	return append(append(line, "--"), argv...), hex.EncodeToString(sum[:]), nil
 }
 
 func noStart() string {

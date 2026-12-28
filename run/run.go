@@ -464,6 +464,13 @@ type Request struct {
 	// temp folder and goes when it ends (Temp is not read). False with Copy false is a turn with no wall: the runner says
 	// so only for a job control says has none.
 	Boxed bool
+	// BoxedScratch, for a turn in a boxed scratch (queue.Spec.ScratchBoxed),
+	// is the runner's folder of scratches, which Folder is one of; empty for
+	// every other turn. Its wall lifts srt's guard of git's names from the
+	// scratch (Wall.Lift): the wall starts in its own folder, and its starter
+	// changes into Folder. A Folder that is not plain under it (a link on the
+	// way) gets no wall, and the turn does not start.
+	BoxedScratch string
 	// WallNoSockets is the shape of a walled turn's wall: Unix sockets closed
 	// (wall.Result.NoSockets). The runner takes it from the one reading of
 	// its wall probe that allowed the turn, and the engine hands it to what
@@ -710,7 +717,7 @@ func (e *Engine) Start(req Request) (*Turn, error) {
 			newCopy = "" // the text says it
 		}
 	}
-	return e.start(turn{harness: req.Harness, folder: req.Folder, continuity: continuity, context: context, newCopy: newCopy, folderRef: req.FolderRef, workspace: req.Workspace, copy: req.Copy, walled: req.Copy || req.Boxed, scratch: req.Scratch, wallNoSockets: req.WallNoSockets, cache: req.Cache, temp: req.Temp, session: id, id: req.Turn,
+	return e.start(turn{harness: req.Harness, folder: req.Folder, continuity: continuity, context: context, newCopy: newCopy, folderRef: req.FolderRef, workspace: req.Workspace, copy: req.Copy, walled: req.Copy || req.Boxed, boxedScratch: req.BoxedScratch, scratch: req.Scratch, wallNoSockets: req.WallNoSockets, cache: req.Cache, temp: req.Temp, session: id, id: req.Turn,
 		model: model, prompt: req.Prompt, key: req.IdempotencyKey,
 		agentID: req.AgentID, agentName: req.AgentName, agentDescription: req.AgentDescription, install: req.Install, agentHome: req.AgentHome, access: req.Access, keyEnv: req.KeyEnv, origin: req.Origin, askedApart: req.AskedApart, note: req.Note, root: req.Root, depth: req.Depth,
 		token: req.Token, apiURL: req.APIURL, standIn: req.StandIn, ownLogin: req.OwnLogin, signin: req.Signin, recorded: req.Recorded, toolNames: req.ToolNames,
@@ -951,7 +958,7 @@ func (e *Engine) next(req Request) (*Turn, error) {
 		return fail(refuse(http.StatusBadRequest, "folder is not this session's folder "+strconv.Quote(c.Folder)+
 			"; leave folder out to use the session's"))
 	}
-	t := turn{next: true, harness: agent, folder: c.Folder, folderRef: c.FolderRef, workspace: req.Workspace, copy: req.Copy, walled: req.Copy || req.Boxed, scratch: req.Scratch, wallNoSockets: req.WallNoSockets, cache: req.Cache, temp: req.Temp, session: session, id: req.Turn, resumeID: c.ResumeID, replayFrom: from,
+	t := turn{next: true, harness: agent, folder: c.Folder, folderRef: c.FolderRef, workspace: req.Workspace, copy: req.Copy, walled: req.Copy || req.Boxed, boxedScratch: req.BoxedScratch, scratch: req.Scratch, wallNoSockets: req.WallNoSockets, cache: req.Cache, temp: req.Temp, session: session, id: req.Turn, resumeID: c.ResumeID, replayFrom: from,
 		recoveredFrom: recovered, recoveredWhy: recoveredWhy, continuity: continuity, model: model,
 		prompt: req.Prompt, context: context, key: req.IdempotencyKey,
 		agentID: agentID, agentName: req.AgentName, agentDescription: req.AgentDescription, install: req.Install, agentHome: req.AgentHome, access: access, keyEnv: keyEnv, origin: req.Origin, askedApart: req.AskedApart, note: req.Note, root: req.Root, depth: req.Depth,
@@ -1076,6 +1083,7 @@ type turn struct {
 	copy                     bool   // the folder is a copy (Copy mode)
 	scratch                  string // the session whose scratch the folder is (Request.Scratch)
 	walled                   bool   // every process of it runs in a wall (Config.Wall): copy, or Request.Boxed
+	boxedScratch             string // the folder of scratches, for a turn in a boxed scratch (Request.BoxedScratch)
 	wallNoSockets            bool   // its wall closes Unix sockets (Request.WallNoSockets)
 	cache                    string // its agent's cache folder (Request.Cache)
 	temp                     string // Copy mode: the workspace's folder of session state folders (Request.Temp)
@@ -1562,7 +1570,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 			e.cfg.Logf("run.state_made session=%s turn=%s path=%q", t.session, t.id, rel)
 		}
 		walled = &Wall{Level: WallCopy, Folder: t.folder, Keep: keep, Own: own, Data: data, Hide: hide, NoSockets: t.wallNoSockets,
-			State: state, Home: envValue(cmd.Env, "HOME")}
+			State: state, Home: envValue(cmd.Env, "HOME"), Lift: t.boxedScratch}
 		// In the wall the harness's own sandbox and its permission checks are
 		// off (harness.Turn.InWall): the wall is the limit.
 		spec.InWall = true
@@ -1653,7 +1661,10 @@ func (e *Engine) start(t turn) (*Turn, error) {
 	cmd.Args = append([]string{l.Path}, all...)
 	cmd.Dir = t.folder
 	// The harness starts inside the wall: the launcher runs it there, in the
-	// copy, where srt anchors its own denies (.git/hooks, .git/config).
+	// copy, where srt anchors its own denies (.git/hooks, .git/config). In a
+	// boxed scratch (Wall.Lift) the launcher starts in the wall's own folder,
+	// so srt anchors them there, where nothing is written, and the wall's
+	// starter changes into the scratch.
 	// A turn with no wall says so: its level is direct, so the record tells
 	// it from one stored before levels were recorded.
 	wallRec := &event.Wall{Level: WallDirect}
@@ -1690,6 +1701,9 @@ func (e *Engine) start(t turn) (*Turn, error) {
 			cmd.Env = e.cfg.WallEnv(cmd.Env)
 		}
 		cmd.Path, cmd.Args, cmd.Err = args[0], args, nil
+		if walled.Lift != "" {
+			cmd.Dir = walled.Dir
+		}
 		// No path goes on the record: it reaches control (event.Wall).
 		wallRec = &event.Wall{Level: walled.Level, Engine: WallEngine, Settings: sum}
 	}
@@ -2132,12 +2146,14 @@ func turnSpec(hint, resumeID, model string, w Writes, prompt string) harness.Tur
 // runner's state folder, and on a laptop control's data folder); Hide the files no process reads; NoSockets the shape, as the
 // runner's probe found it must be when it allowed the turn
 // (Request.WallNoSockets). What it writes is Folder, Keep and State, and
-// nothing else (wall.Spec.Writable).
+// nothing else (wall.Spec.Writable). Lift, for a turn in a boxed scratch, is
+// the folder of scratches Folder is plain under (Request.BoxedScratch): the
+// command line then starts in Dir (wall.Spec.Lift).
 type Wall struct {
-	Level, Dir, Folder, Home    string
-	Keep, Own, Data, Read, Hide []string
-	State                       []harness.StatePath
-	NoSockets                   bool
+	Level, Dir, Folder, Home, Lift string
+	Keep, Own, Data, Read, Hide    []string
+	State                          []harness.StatePath
+	NoSockets                      bool
 }
 
 // wallPath is path with the machine's folders (Config.WallPath) just ahead

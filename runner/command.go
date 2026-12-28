@@ -50,6 +50,9 @@ func (r *Runner) execWork(ctx context.Context, at *attempt) (f queue.Finish, ok 
 		dir = s.Dir
 	default:
 		dir = r.workspaceDir(*w)
+		if r.inScratch(dir) { // it runs with no box
+			return refuse(scratchAsFolder)
+		}
 		if res := r.remount(at, dir); res != nil {
 			return refuse(res.Refused)
 		}

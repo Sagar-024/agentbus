@@ -60,7 +60,7 @@ func realSrt(t *testing.T) (func(Wall, []string) ([]string, string, error), func
 			t.Errorf("the wall is from %q, want a bundle in %q", found.Root, walltest.Root())
 		}
 		return found.Command(w.Dir, wall.Spec{Level: w.Level, Dir: w.Folder, Keep: w.Keep, State: rootedState(w.State), Home: w.Home,
-			Own: w.Own, Data: w.Data, Read: w.Read, Hide: w.Hide, NoSockets: w.NoSockets}, argv)
+			Own: w.Own, Data: w.Data, Read: w.Read, Hide: w.Hide, NoSockets: w.NoSockets, Lift: w.Lift}, argv)
 	}
 	return build, wall.Environ
 }

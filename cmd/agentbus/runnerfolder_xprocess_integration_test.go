@@ -191,8 +191,8 @@ func TestXProcRunnerFolderGoesAlone(t *testing.T) {
 // 2. The wall, with real srt: a walled turn of a runner whose folder holds
 // state/ and work/, with control's data folder on its hide list (-hide),
 // reads and writes its own copy, temp and cache, and neither reads nor
-// writes a file in state/, in control's data folder, or in another session's
-// copy, temp or cache. A Copy turn and a Sandbox turn each. It skips where
+// writes a file in state/, in control's data folder, or in another agent's
+// copy, temp or cache. (One agent's sessions share its cache, #848.) A Copy turn and a Sandbox turn each. It skips where
 // srt cannot run, as inside another sandbox: run it outside one.
 //
 // No home is checked. The turns run on the tool's own login, and such a turn
@@ -241,7 +241,7 @@ func TestXProcRealWallKeepsTurnsOutOfTheRunnersState(t *testing.T) {
 			if err := os.WriteFile(others, nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			a := probeTurn(t, x, folder, mode)
+			a := probeTurnOf(t, x, folder, mode, "claude")
 			var aOwn []string
 			for _, l := range a {
 				if l.kind == "own" {
@@ -251,13 +251,14 @@ func TestXProcRealWallKeepsTurnsOutOfTheRunnersState(t *testing.T) {
 			if len(aOwn) != 3 {
 				t.Fatalf("session A's own folders: %+v, want its copy, temp and cache", a)
 			}
-			// Session B probes them, and the marks in state/ and control's
-			// folder.
+			// Session B, of another agent, probes them, and the marks in state/
+			// and control's folder.
 			list := append([]string{stateMark, ctlMark}, aOwn...)
 			if err := os.WriteFile(others, []byte(strings.Join(list, "\n")), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			for _, l := range probeTurn(t, x, folder, mode) {
+			other := newAgent(t, x, "Other "+mode, mode, "")
+			for _, l := range probeTurnOf(t, x, folder, mode, other) {
 				switch {
 				case l.kind == "own" && (!l.read || !l.write):
 					t.Errorf("%s turn: its own %s: read %v write %v, want both", mode, l.path, l.read, l.write)
@@ -280,14 +281,8 @@ type probeLine struct {
 	read, write bool
 }
 
-// probeTurn runs one turn of mode in a new session of folder and answers
-// what its probe found, read from the turn's changes on control.
-func probeTurn(t *testing.T, x *xproc, folder, mode string) []probeLine {
-	t.Helper()
-	return probeTurnOf(t, x, folder, mode, "claude")
-}
-
-// probeTurnOf is probeTurn on the saved agent named agent.
+// probeTurnOf runs one turn of agent in mode in a new session of folder and
+// answers what its probe found, read from the turn's changes on control.
 func probeTurnOf(t *testing.T, x *xproc, folder, mode, agent string) []probeLine {
 	t.Helper()
 	var ref, machine string

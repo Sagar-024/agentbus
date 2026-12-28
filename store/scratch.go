@@ -43,17 +43,19 @@ func (s *Store) ScratchAt(place ids.WorkspaceID) (owner ids.SessionID, ok bool, 
 	return ids.SessionID(place), !recorded, nil
 }
 
-// ScratchMachine is the machine owner's scratch was put on as its session was
-// made (session.created's machine), "" when it was left to the runner that takes
-// its first turn (queue/scratch.go).
-func (s *Store) ScratchMachine(owner ids.SessionID) (string, error) {
+// ScratchMade is what owner's session.created says of its scratch: the machine
+// it was put on as the session was made, "" when it was left to the runner that
+// takes its first turn (queue/scratch.go), and whether it was asked for with
+// scratch own (event.Event.ScratchOwn).
+func (s *Store) ScratchMade(owner ids.SessionID) (machine string, own bool, err error) {
 	var m sql.NullString
-	err := s.r.QueryRow(`SELECT json_extract(data, '$.machine') FROM events WHERE kind = ? AND session = ? ORDER BY seq LIMIT 1`,
-		string(event.SessionCreated), string(owner)).Scan(&m)
+	var o sql.NullBool
+	err = s.r.QueryRow(`SELECT json_extract(data, '$.machine'), json_extract(data, '$.scratch_own') FROM events WHERE kind = ? AND session = ? ORDER BY seq LIMIT 1`,
+		string(event.SessionCreated), string(owner)).Scan(&m, &o)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("store: read scratch machine: %w", err)
+		return "", false, fmt.Errorf("store: read scratch: %w", err)
 	}
-	return m.String, nil
+	return m.String, o.Bool, nil
 }
 
 // UnderCopy says session, or one whose turn opened it, heard from again or not, or

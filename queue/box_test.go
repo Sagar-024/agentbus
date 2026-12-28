@@ -249,22 +249,32 @@ func TestACommandDoesNoMoreThanItsCallersKey(t *testing.T) {
 	}
 }
 
-// The take reads the wall in SQL, by the same rule as WallOf.
+// The take reads the wall in SQL, by the same rule as WallOf. A scratch's
+// mark is the job's own until its row is made (scratchBoxed): a turn in a
+// scratch asked for with scratch own, whose agent does not ask for no box.
 func TestWallOfInSQL(t *testing.T) {
 	q, _ := open(t)
 	for _, kind := range []string{KindTurn, KindPutAway} {
-		for _, place := range []Spec{{Folder: "/x"}, {Folder: "/x", Isolate: true}, {RepoRef: "fld_0123456789abcdef"}} {
+		for _, place := range []Spec{{Folder: "/x"}, {Folder: "/x", Isolate: true}, {RepoRef: "fld_0123456789abcdef"},
+			{Scratch: "s_1", Workspace: "s_1"}, {Scratch: "s_1", Workspace: "s_1", ScratchOwn: true}} {
 			for _, box := range []string{"", "none", "None", "other"} {
 				sp := place
 				sp.AgentBox = box
 				b, _ := json.Marshal(sp)
 				var wall string
-				var inPlace bool
-				if err := q.db.QueryRow(`SELECT `+wallOf+`, `+boxInPlace+` FROM (SELECT ? AS kind, ? AS spec) j`, kind, string(b)).Scan(&wall, &inPlace); err != nil {
+				var inPlace, boxed bool
+				if err := q.db.QueryRow(`SELECT `+wallOf+`, `+boxInPlace+`, `+scratchBoxed("j")+` FROM (SELECT ? AS kind, ? AS spec, '' AS session, ? AS team) j`,
+					kind, string(b), DefaultTeam).Scan(&wall, &inPlace, &boxed); err != nil {
 					t.Fatal(err)
 				}
+				if want := kind == KindTurn && sp.ScratchOwn && box != "none"; boxed != want {
+					t.Errorf("%s %s: SQL says boxed %v, want %v", kind, b, boxed, want)
+				}
+				sp.ScratchBoxed = boxed
 				want := WallOf(kind, sp)
-				if wall != want || inPlace != (want != "" && TurnMode(kind, sp) == ModeDirect) {
+				// In place is in the box and in no copy: a scratch is no copy.
+				inCopy := sp.Isolate || sp.Repo != "" || sp.RepoRef != ""
+				if wall != want || inPlace != (want != "" && !inCopy) {
 					t.Errorf("%s %s: SQL says wall %q, in place %v; WallOf says %q", kind, b, wall, inPlace, want)
 				}
 			}

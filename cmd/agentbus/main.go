@@ -1893,7 +1893,11 @@ func (s *service) deliverTo(session string) (queue.DeliverTo, bool, error) {
 	if err == nil && !ok {
 		var owner ids.SessionID
 		if owner, ok, err = s.store.ScratchAt(ws); err == nil && ok {
-			return queue.DeliverTo{Workspace: string(ws), Scratch: owner}, true, nil
+			machine, own, err := s.store.ScratchMade(owner)
+			if err != nil {
+				return queue.DeliverTo{}, false, err
+			}
+			return queue.DeliverTo{Workspace: string(ws), Scratch: owner, Machine: machine, ScratchOwn: own}, true, nil
 		}
 	}
 	if err != nil || !ok {
@@ -2113,7 +2117,7 @@ func copyWall(look func(string) (string, error)) func(engine.Wall, []string) ([]
 // wallSpec is the wall of a turn, as the engine describes it: the one place
 // both the wall (copyWall) and its allow-list (wallWritable) read it from.
 func wallSpec(w engine.Wall) wall.Spec {
-	return wall.Spec{Level: w.Level, Dir: w.Folder, Keep: w.Keep, State: wallState(w.State), Home: w.Home, Own: w.Own, Data: w.Data, Read: w.Read, Hide: w.Hide, NoSockets: w.NoSockets}
+	return wall.Spec{Level: w.Level, Dir: w.Folder, Keep: w.Keep, State: wallState(w.State), Home: w.Home, Own: w.Own, Data: w.Data, Read: w.Read, Hide: w.Hide, NoSockets: w.NoSockets, Lift: w.Lift}
 }
 
 // wallWritable is what the wall of a turn lets it write (wall.Spec.Writable),
@@ -2135,6 +2139,9 @@ func wallRefused(dir string) ([]engine.WallRefusal, bool) {
 // uses inside a folder the wall hides whole (the runner's folder set inside
 // control's data folder) is told apart.
 func wallError(err error) error {
+	if errors.Is(err, wall.ErrScratchPath) {
+		return errors.New("the session's scratch folder is not where it should be on this machine (a link is on the way to it), so no wall was built and the turn did not start")
+	}
 	if errors.Is(err, wall.ErrInData) {
 		return errors.New("a folder this turn uses is inside a folder every walled turn is kept out of, the runner's state folder or control's data folder: set AGENTBUS_RUNNER_HOME to a folder outside AGENTBUS_HOME")
 	}
