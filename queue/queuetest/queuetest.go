@@ -38,12 +38,12 @@ func Open(path string, now func() time.Time, owner ids.OwnerID, agents ...string
 }
 
 // General saves an agent of each harness with a login of its own, whose id and
-// name are the harness's, so a test may name one: with no mode, so it works in any
-// workspace, and in the box of whoever asks it. No install has such an agent.
+// name are the harness's, so a test may name one: Direct, so it works in the
+// workspace it is pointed at, and in the box of whoever asks it. No install has such an agent.
 func General(q *queue.Queue, owner ids.OwnerID) error {
 	for _, h := range []string{"claude", "codex", "agy"} {
 		data := `{"id":"` + h + `","name":"` + h + `","owner":{"kind":"person","id":"` + string(owner) + `"},"harness":"` + h +
-			`","access":"subscription","mode":"","box":"asker","home":"person"}`
+			`","access":"subscription","mode":"direct","box":"asker","home":"person"}`
 		if _, err := q.AddAgent(h, json.RawMessage(data), policy.Spec{}, agentrow.Change{Keys: []string{h}}); err != nil {
 			return err
 		}

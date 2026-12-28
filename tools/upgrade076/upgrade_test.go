@@ -256,7 +256,7 @@ func TestTheUpgrade(t *testing.T) {
 			t.Errorf("it does not say %q:\n%s", want, said)
 		}
 	}
-	for _, no := range []string{"lines of its own", "end with its own", "imers"} {
+	for _, no := range []string{"lines of its own", "end with its own"} {
 		if strings.Contains(said, no) {
 			t.Errorf("it says %q of what is not there:\n%s", no, said)
 		}

@@ -174,13 +174,12 @@ func TestSessionFromFolderConcurrentKey(t *testing.T) {
 	}
 }
 
-// Without saved agents, an agent named by its harness has no mode, and
-// gets the default mode's workspace: a copy.
-func TestSessionFromFolderNoModeIsCopy(t *testing.T) {
+// A command has no mode, and gets the default mode's workspace: a copy.
+func TestSessionFromFolderOfACommandIsCopy(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	ref, machine := e.folderRef(t, t.TempDir())
-	code, sc, raw := folderSession(t, e, fmt.Sprintf(`{"agent":"claude","folder_ref":%q,"machine":%q}`, ref, machine))
+	code, sc, raw := folderSession(t, e, fmt.Sprintf(`{"agent":"shell","folder_ref":%q,"machine":%q}`, ref, machine))
 	if code != http.StatusCreated {
 		t.Fatalf("%d %s", code, raw)
 	}
