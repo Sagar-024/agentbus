@@ -70,6 +70,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/staysup/agentbus/clock"
 	"github.com/staysup/agentbus/jobs"
 )
 
@@ -194,7 +195,7 @@ func (at *attempt) await(ctx context.Context, kind waitKind, try func(context.Co
 			return awaitHeard
 		}
 		if r.retiring() {
-			r.down.unheard(time.Now())
+			r.down.unheard(clock.Now())
 		}
 		if v == unusable {
 			bad.n++
