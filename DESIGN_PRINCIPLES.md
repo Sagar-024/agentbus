@@ -28,6 +28,14 @@ leaves the box: model calls, tools, delivery.
 6. **People and their agents manage work, never machinery.** Where an agent runs
    (the box) and how its work is delivered are adapters the owner chooses;
    AgentBus records which ones each run used.
+32. **No silent fallbacks.** When something work needs is missing (a sign-in, a
+    key, a tool, a machine), the work stops and says what is missing and how to
+    fix it. It never quietly uses something else in its place. A fallback hides
+    the error and the edge. Failing closed is not a fallback: hiding everything
+    after a secret's name when unsure, or keeping the box on, is safe and can
+    be seen. Nor is a default that is written down and shown. Taking a fallback
+    out is a fix, not a new limit (principle 28): the work it carried never ran
+    as asked.
 7. **Nothing leaves the box with your authority except through an edge that
    checks it and records it.** Model calls pass the gateway, tools the tools
    edge, results delivery (a pull request, a push, a post, or Apply to a
