@@ -4,7 +4,10 @@
 // the vendor unchanged, headers included, so the agent's own sign-in is used.
 // Two exceptions: Accept-Encoding is dropped so the vendor replies in a form
 // the gateway can read, and a Rewriter, when set, may change the body of a
-// run's model request (own replay: the earlier turn's history in front). Every reply comes back unchanged and streams
+// run's model request (own replay: the earlier turn's history in front). What
+// else differs on the wire (header names' case, their order, Host, hop-by-hop
+// headers), each with its reason, is wireDiffs in wire_test.go, which fails
+// on any other difference for every harness. Every reply comes back unchanged and streams
 // as it arrives. A copy of each
 // model call is read by the vendor's adapter and turned into events, after the
 // reply has been handed on, so events never slow the agent down.
@@ -186,6 +189,12 @@ func New(upstream *url.URL, a adapter.Adapter, sink event.Sink) *Gateway {
 	// decompresses the reply, so the agent would get different bytes.
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DisableCompression = true
+	// HTTP/1.1, the version every harness speaks to the gateway: Go's
+	// transport would speak HTTP/2 to an https vendor, so the vendor got
+	// another protocol than the harness sent (wire_test.go). Claude Code
+	// speaks HTTP/1.1 to api.anthropic.com itself.
+	transport.Protocols = new(http.Protocols)
+	transport.Protocols.SetHTTP1(true)
 
 	g.proxy = &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {

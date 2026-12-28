@@ -183,7 +183,10 @@ differs per harness lives in `harness/`, one file each, and the rest of the code
    in `planned` instead, as opencode did before it could run.
 3. Add its cases to `cmd/agentbus/launch_integration_test.go`, run it with `-update-launch`, and
    read the diff of `testdata/launch.golden` line by line. Existing lines must not change.
-4. Own replay needs a history format in `replay/`. Without one, leave `Info.Replay` empty: its
+4. Add `gateway/testdata/wire/<name>.http`: the request line and headers it really sends, captured
+   against a local stand-in (never the vendor), every value invented, with its version and date.
+   The gateway's wire test fails without it.
+5. Own replay needs a history format in `replay/`. Without one, leave `Info.Replay` empty: its
    sessions continue by the vendor's resume. The gateway refuses a harness's tool that an AgentBus
    tool replaces (`Info.Replacements`, `gateway/guard.go`) by API format, so check that it sees the
    new harness's calls.
