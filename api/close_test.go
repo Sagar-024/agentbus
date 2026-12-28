@@ -26,7 +26,7 @@ func TestCloseQueuesWhileTheRecordSaysClosed(t *testing.T) {
 	// it. It enrolls first, and the folder is reported on its row: an enroll
 	// does not take a machine whose runner is live.
 	r := e.req(t, "POST", "/api/v0/runner/register", strings.NewReader(
-		`{"name":"r","capacity":1,"protocol":22,"capabilities":{"machine":"`+e.fr.Machine()+`"}}`))
+		`{"name":"r","capacity":1,"protocol":23,"capabilities":{"machine":"`+e.fr.Machine()+`"}}`))
 	r.Header.Set("Authorization", "Bearer "+enrollTok)
 	if resp, raw := do(t, r); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("register: %d %s", resp.StatusCode, raw)

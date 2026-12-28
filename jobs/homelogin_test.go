@@ -86,7 +86,7 @@ func TestPlanTurnOnTheHomesOwnLogin(t *testing.T) {
 				t.Fatalf("take: %d", code)
 			}
 			var started AttemptStarted
-			if code := send(t, srv, e.Token, "POST", "/api/v0/runner/attempts/"+taken.Attempt.ID+"/start", AttemptCall{Number: 1}, &started); code != 200 {
+			if code := send(t, srv, e.Token, "POST", "/api/v0/runner/attempts/"+taken.Attempt.ID+"/start", AttemptCall{Number: 1, Protocol: ProtocolVersion}, &started); code != 200 {
 				t.Fatalf("start: %d", code)
 			}
 			if started.Signin != c.want {
@@ -140,7 +140,7 @@ func TestPlanTurnHomeLoginNeedsItsOwnProbe(t *testing.T) {
 		t.Fatalf("take: %d", code)
 	}
 	var started AttemptStarted
-	if code := send(t, srv, e.Token, "POST", "/api/v0/runner/attempts/"+taken.Attempt.ID+"/start", AttemptCall{Number: 1}, &started); code != 200 {
+	if code := send(t, srv, e.Token, "POST", "/api/v0/runner/attempts/"+taken.Attempt.ID+"/start", AttemptCall{Number: 1, Protocol: ProtocolVersion}, &started); code != 200 {
 		t.Fatalf("start: %d", code)
 	}
 	if started.Signin != "" || !started.Attempt.HomeLogin {
@@ -190,7 +190,7 @@ func TestPlanTurnLoginDecidedOnceByControl(t *testing.T) {
 	start := func() AttemptStarted {
 		t.Helper()
 		var started AttemptStarted
-		if code := send(t, srv, e.Token, "POST", "/api/v0/runner/attempts/"+taken.Attempt.ID+"/start", AttemptCall{Number: 1}, &started); code != 200 {
+		if code := send(t, srv, e.Token, "POST", "/api/v0/runner/attempts/"+taken.Attempt.ID+"/start", AttemptCall{Number: 1, Protocol: ProtocolVersion}, &started); code != 200 {
 			t.Fatalf("start: %d", code)
 		}
 		return started
@@ -233,7 +233,7 @@ func TestStartRetryKeepsTheWholeLoginChoice(t *testing.T) {
 	start := func() AttemptStarted {
 		t.Helper()
 		var st AttemptStarted
-		if code := send(t, srv, e.Token, "POST", "/api/v0/runner/attempts/"+taken.Attempt.ID+"/start", AttemptCall{Number: 1}, &st); code != 200 {
+		if code := send(t, srv, e.Token, "POST", "/api/v0/runner/attempts/"+taken.Attempt.ID+"/start", AttemptCall{Number: 1, Protocol: ProtocolVersion}, &st); code != 200 {
 			t.Fatalf("start: %d", code)
 		}
 		return st
@@ -247,5 +247,39 @@ func TestStartRetryKeepsTheWholeLoginChoice(t *testing.T) {
 	if again.Signin != first.Signin || again.Attempt.HomeLogin != first.Attempt.HomeLogin || again.Attempt.OwnLogin != first.Attempt.OwnLogin {
 		t.Fatalf("a start sent again: signin %q, home %v; want the first start's %q, %v",
 			again.Signin, again.Attempt.HomeLogin, first.Signin, first.Attempt.HomeLogin)
+	}
+}
+
+// A runner that took a turn before control was updated may still speak the
+// protocol before (22), which lent the person's login to an agent whose home is
+// its own. It starts none of those, however its report reads the home, and a
+// turn on the person's own login starts there as before.
+func TestAnOlderRunnerStartsNoTurnInAnAgentsHome(t *testing.T) {
+	const agent = ids.AgentID("a_00000000000000aa")
+	for _, c := range []struct{ home, want string }{
+		{queue.HomeAgent, OlderLends("r")},
+		{"", ""},
+	} {
+		srv, q := newServerQ(t)
+		e := enroll(t, srv, 1)
+		body, _ := json.Marshal(RunnerBeat{Protocol: ProtocolVersion, Capacity: 1, Probed: true, HomesProbed: true, Generation: 1,
+			Capabilities: &queue.Capabilities{OS: "linux", Machine: testConnector,
+				Logins: []queue.HomeLogin{{Agent: agent, Harness: "codex", Login: harness.LoginYes, Own: true}},
+				CLIs:   []harness.Report{{Name: "codex", Installed: true, Login: harness.LoginYes}}}})
+		if code, b := raw(t, srv.URL, e.Token, "/api/v0/runner/heartbeat", string(body)); code != 200 {
+			t.Fatalf("report: %d %s", code, b)
+		}
+		makeJob(t, q, queue.Spec{Harness: "codex", AgentID: agent, AgentBox: "none", AgentHome: c.home, Folder: "/x", Prompt: "hi"})
+		var taken TakenWork
+		if code := send(t, srv, e.Token, "POST", "/api/v0/runner/take", TakeRequest{Protocol: ProtocolVersion, Lane: queue.LaneInteractive}, &taken); code != 200 {
+			t.Fatalf("take: %d", code)
+		}
+		var started AttemptStarted
+		if code := send(t, srv, e.Token, "POST", "/api/v0/runner/attempts/"+taken.Attempt.ID+"/start", AttemptCall{Number: 1, Protocol: 22}, &started); code != 200 {
+			t.Fatalf("start: %d", code)
+		}
+		if started.Signin != c.want {
+			t.Fatalf("home %s: signin %q, want %q", c.home, started.Signin, c.want)
+		}
 	}
 }

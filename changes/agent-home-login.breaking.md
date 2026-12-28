@@ -4,3 +4,6 @@
   and say which line to run on which machine. The first turn on a new machine
   ends that way too. Its sessions go on once the home is signed in. Agents on
   a key and agents with `home: person` need nothing.
+- **Update every runner with AgentBus itself.** A runner of 0.7.6 or older gets
+  no work from 0.7.7, since it can still lend your sign-in to such an agent. Its
+  row on the Machines page says to update it.
