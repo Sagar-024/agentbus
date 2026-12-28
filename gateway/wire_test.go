@@ -22,6 +22,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"math/big"
@@ -43,6 +44,8 @@ import (
 	"github.com/staysup/agentbus/adapter/chatcompletions"
 	"github.com/staysup/agentbus/adapter/gemini"
 	"github.com/staysup/agentbus/adapter/openai"
+	"github.com/staysup/agentbus/clock"
+	"github.com/staysup/agentbus/credentials"
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/harness"
 	"github.com/staysup/agentbus/testwait"
@@ -184,7 +187,7 @@ func wireThrough(t *testing.T, way wireWay, info harness.Info, fx wireFixture, c
 	t.Helper()
 	a := wireAdapters[fx.format]
 	var tlsConf *tls.Config
-	if way == wayOwnTLS {
+	if way == wayOwnTLS || way == wayRelayVendor {
 		tlsConf = &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"h2", "http/1.1"}}
 	}
 	end := newRawEnd(t, tlsConf)
@@ -215,19 +218,32 @@ func wireThrough(t *testing.T, way wireWay, info harness.Info, fx wireFixture, c
 		sendWire(t, srv, fx.req, "/s/s1/t/t_key/p/x")
 		return testwait.Recv(t, "the relay's request", end.got), "/relay/x"
 	default:
-		// Control's relay, as jobs/relay.go serves it: the call's credential
-		// is put on by Send, as credentials.Call does, on a copy it sends.
+		// Control's relay, as jobs/relay.go serves it: the secret store puts
+		// the key on a copy of the call and its own Sender sends it, to a
+		// vendor over TLS that offers HTTP/2 too.
 		relay := New(mustURL(t, end.url), a, &event.Memory{})
-		name, value := wireKeyHeader(info)
-		via := &http.Transport{DisableCompression: true}
-		t.Cleanup(via.CloseIdleConnections)
-		send := func(req *http.Request) (*http.Response, error) {
-			out := req.Clone(req.Context())
-			for _, h := range credentialHeaders {
-				out.Header.Del(h)
-			}
-			out.Header.Set(name, value)
-			return via.RoundTrip(out)
+		store := &credentials.Files{Dir: filepath.Join(t.TempDir(), "secrets"), Record: func(credentials.Change) error { return nil }, Now: clock.Now}
+		secret, err := credentials.ParseName("model/wire")
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := credentials.NewValue([]byte(wireControlKey))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Set(secret, key, credentials.Write{Expect: credentials.Expect{Any: true}}); err != nil {
+			t.Fatal(err)
+		}
+		header := ""
+		if info.APIKey != nil {
+			header = info.APIKey.Header
+		}
+		via := credentials.NewSender(credentials.SenderOptions{DisableCompression: true,
+			RootsPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]})})
+		host := mustURL(t, end.url).Host
+		send := func(req *http.Request) (resp *http.Response, err error) {
+			err = store.Use(secret, credentials.Call{Req: req, Host: host, Header: header, Via: via, Reply: &resp})
+			return resp, err
 		}
 		relaySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			relay.ServeRelayed(w, r, Relayed{Session: "s1", Turn: "t_key", Exchange: r.Header.Get(ExchangeHeader),

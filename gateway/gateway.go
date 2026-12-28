@@ -204,6 +204,9 @@ func New(upstream *url.URL, a adapter.Adapter, sink event.Sink) *Gateway {
 		transport.TLSClientConfig = new(tls.Config)
 	}
 	transport.TLSClientConfig.NextProtos = []string{"http/1.1"}
+	// Each call has a connection to itself while it runs, so as many idle ones
+	// are kept to a host as in all, in place of Go's two.
+	transport.MaxIdleConnsPerHost = transport.MaxIdleConns
 
 	g.proxy = &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
