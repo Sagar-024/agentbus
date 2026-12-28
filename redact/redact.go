@@ -384,15 +384,30 @@ func rest(s string, i int) (int, int) {
 	return i, len(s)
 }
 
-// emptyValue says the text from i is an empty string of JSON, the value of the
-// quoted name before it, and that the value ends there: "NAME":"" and then a comma
-// or a brace. Such a name gives no secret, so what follows it is told by the other
+// emptyValue says the text from i is an empty string of compact JSON, the value of
+// the quoted name before it, and that the value ends there: {"NAME":"" or ,"NAME":""
+// and then a comma or a brace, with no white space. Any other text hides the rest. Such a name gives no secret, so what follows it is told by the other
 // names and shapes. A text with a \u escape after it hides the rest all the same: a
 // name may be spelled with one, and no name is read through it. AgentBus's own line that signs an agent's home in to claude
 // holds such names, and is copied and run (harness.HomeLoginLine).
 func emptyValue(s string, i int) bool {
 	v, ok := strings.CutPrefix(s[i:], `""`)
-	return ok && strings.HasSuffix(s[:i], `":`) && (strings.HasPrefix(v, ",") || strings.HasPrefix(v, "}")) && !strings.Contains(v, `\u`)
+	return ok && jsonNameEnd(s[:i]) && (strings.HasPrefix(v, ",") || strings.HasPrefix(v, "}")) && !strings.Contains(v, `\u`)
+}
+
+// jsonNameEnd says s ends with a whole name of compact JSON and its colon: a brace
+// or a comma, then the name in quotes, of letters, digits, _ and - alone.
+func jsonNameEnd(s string) bool {
+	s, ok := strings.CutSuffix(s, `":`)
+	if !ok {
+		return false
+	}
+	q := strings.LastIndexByte(s, '"')
+	if q < 1 || s[q-1] != '{' && s[q-1] != ',' {
+		return false
+	}
+	name := s[q+1:]
+	return name != "" && strings.Trim(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") == ""
 }
 
 var pemLine = regexp.MustCompile(`-----(BEGIN|END) ([A-Z0-9 ]+)-----`)
