@@ -6,9 +6,9 @@
   API key's ask is unchanged.
 - **The agents AgentBus ships are Direct.** Claude, Codex, Antigravity,
   OpenCode, Builder, Reviewer, Designer, Steward and Gap Scout no longer ask for
-  Copy, and their texts no longer speak of a copy or an apply. The general four
-  keep the limits a Copy agent had: their keys forbid `permissions` and
+  Copy. One you add now edits the folder you start it on at once. The general
+  four keep the limits a Copy agent had: their keys forbid `permissions` and
   `applyWorkspace`. An agent you already saved keeps its mode and its key.
 - **Builder hands its work over as a pull request.** It pushes a branch and
-  opens a pull request through the GitHub integration, and never merges. Its
-  key now allows write on `Integration::github`, and only there.
+  opens a pull request through the GitHub integration, and never merges. Its key
+  now allows write on `Integration::github`, and only there.

@@ -105,7 +105,7 @@ limits below), so they do not get the role either.
 - **Copy.** The agent works in its own copy, and Apply brings its changes into your
   folder. Several sessions can work on the same code at once. The box guards the
   folder from its writes, with the gaps in [SECURITY.md](../SECURITY.md#limits-of-the-wall).
-  Copy and Apply are planned to leave in 0.7.8. No agent AgentBus ships is a Copy agent any more;
+  Copy and Apply are planned to leave in 0.7.7. No agent AgentBus ships is a Copy agent any more;
   one you saved as Copy works as before. A new Copy agent's key gets two lines: `forbid permissions` and `forbid applyWorkspace`. So
   it cannot change saved agents, keys, secrets or machines, and it cannot apply. The reply to
   `POST /api/v0/agents` shows them in `policy`. Send your own `policy`, or use a package that has one,

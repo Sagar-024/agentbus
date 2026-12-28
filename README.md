@@ -120,7 +120,7 @@ the mode when you make the agent, and you can change it later.
   in. Several agents can work on the same code at once without stepping on each
   other.
 
-**Copy and Apply are being retired.** They are planned to leave in 0.7.8. From
+**Copy and Apply are being retired.** They are planned to leave in 0.7.7. From
 then on an agent that needs a place of its own works in scratch and opens a pull
 request. In 0.7.6 both still work as described here.
 
@@ -136,7 +136,7 @@ you trust fully.
 
 ## Review and Apply
 
-This is for Copy sessions, and leaves with Copy, planned for 0.7.8. A Copy session holds its
+This is for Copy sessions, and leaves with Copy, planned for 0.7.7. A Copy session holds its
 changes for you. Open the session, read what each turn changed,
 and press **Review** to have another model check it. Then **Apply** writes the changes into your
 folder, or **Discard** drops them.
