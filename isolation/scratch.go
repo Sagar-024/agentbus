@@ -10,7 +10,8 @@ import (
 // A session's scratch is a folder of its own under the runner's work folder,
 // beside the copies, for a session with no working folder. It is no space: it
 // has no source, no checkpoints and nothing to apply. It is made on first use
-// and goes with the last open session that works in it.
+// and goes with the last open session that works in it. Whether one that is not
+// there was made before is the runner's to know (runner/scratch.go).
 
 // ErrNotScratch: what is at a scratch's name is not a folder this package made.
 var ErrNotScratch = errors.New("isolation: the scratch folder's place holds something else")

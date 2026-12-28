@@ -40,7 +40,7 @@ to send: `on`, the runner's name, or `folder_ref`, a folder's `ref`, in place of
 
 Work that needs no folder: leave `folder` out. The session then works in a scratch folder on the first free
 runner that has the agent's harness, and stays there. The scratch is removed once every session that works
-in it is archived.
+in it is archived. If it is missing before that, the next turn fails and its reason says what to do.
 
 To go on in that
 session, send `session` and `prompt`, with no agent and no folder:

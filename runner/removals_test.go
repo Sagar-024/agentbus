@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -363,5 +364,152 @@ func TestARefusedTurnLeavesNoEmptyScratch(t *testing.T) {
 	r.dropEmptyScratch(at)
 	if !isThere(file) {
 		t.Error("the refused turn removed the file")
+	}
+}
+
+// scratchTurnOf is a turn of session in owner's scratch, made at the record's
+// place seq.
+func scratchTurnOf(session, owner string, seq int64) queue.Job {
+	return queue.Job{Kind: queue.KindTurn, Session: session, Spec: queue.Spec{Workspace: ids.WorkspaceID(owner), Scratch: ids.SessionID(owner), RecordSeq: seq}}
+}
+
+// scratchRunner is a runner that makes scratches, as r after a restart too.
+func scratchRunner(t *testing.T) (r, restarted *Runner) {
+	t.Helper()
+	r, root := storageRunner(t)
+	r.cfg.Scratch = filepath.Join(root, "work", "scratch")
+	return r, &Runner{cfg: r.cfg}
+}
+
+// A scratch that is gone, though no archive removed it, is not made again: the
+// turn is refused, says the files are gone and what to do, for every session
+// that works in it, each time, and after a restart. Put back, the turn runs.
+func TestAScratchThatIsGoneIsSaid(t *testing.T) {
+	const child = "s_fedcba9876543210"
+	for name, take := range map[string]func(r *Runner) string{
+		"the scratch":           func(r *Runner) string { return filepath.Join(r.cfg.Scratch, rmSession) },
+		"every scratch":         func(r *Runner) string { return r.cfg.Scratch },
+		"the whole work folder": func(r *Runner) string { return filepath.Dir(r.cfg.Scratch) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, restarted := scratchRunner(t)
+			dir := filepath.Join(r.cfg.Scratch, rmSession)
+			if res := r.useScratch(tried(r, scratchTurnOf(rmSession, rmSession, 5))); res != nil {
+				t.Fatalf("a first turn: %+v", res)
+			}
+			writeN(t, filepath.Join(dir, "f"), 10)
+			away := filepath.Join(t.TempDir(), "away")
+			if err := os.Rename(take(r), away); err != nil {
+				t.Fatal(err)
+			}
+			for i, session := range []string{rmSession, rmSession, child} {
+				for _, on := range []*Runner{r, restarted} {
+					at := tried(on, scratchTurnOf(session, rmSession, int64(6+i)))
+					res := on.useScratch(at)
+					if res == nil || res.Refused != scratchGone || res.Status != http.StatusGone {
+						t.Fatalf("a turn of %s: %+v, want it refused", session, res)
+					}
+					on.dropEmptyScratch(at) // as its end does (finish)
+					if isThere(dir) {
+						t.Fatal("an empty scratch was made in its place")
+					}
+				}
+			}
+			if err := os.Rename(away, take(r)); err != nil {
+				t.Fatal(err)
+			}
+			if res := r.useScratch(tried(r, scratchTurnOf(rmSession, rmSession, 9))); res != nil || !isThere(filepath.Join(dir, "f")) {
+				t.Errorf("the scratch put back: %+v", res)
+			}
+		})
+	}
+}
+
+// Every way a scratch can rightly not be there: its turn makes it and runs.
+func TestAScratchNotMadeYetIsMade(t *testing.T) {
+	const child = "s_fedcba9876543210"
+	run := func(t *testing.T, r *Runner, job queue.Job) *attempt {
+		t.Helper()
+		if err := r.markRan(job); err != nil {
+			t.Fatal(err)
+		}
+		at := tried(r, job)
+		if res := r.useScratch(at); res != nil || !isThere(filepath.Join(r.cfg.Scratch, rmSession)) {
+			t.Fatalf("the turn at %d is refused: %+v", job.Spec.RecordSeq, res)
+		}
+		return at
+	}
+	archive := func(t *testing.T, r *Runner, seq int64) {
+		t.Helper()
+		job := removeJob(seq, queue.Removal{Session: child, Workspace: rmSession, Scratch: rmSession})
+		job.Workspace = nil
+		if f, _ := r.removeWork(context.Background(), tried(r, job)); f.Status != queue.Finished {
+			t.Fatalf("the archive: %+v", f)
+		}
+	}
+	first, dir := scratchTurnOf(rmSession, rmSession, 5), func(r *Runner) string { return filepath.Join(r.cfg.Scratch, rmSession) }
+	t.Run("a first turn that ended before it was made", func(t *testing.T) {
+		r, restarted := scratchRunner(t)
+		if err := r.markRan(first); err != nil {
+			t.Fatal(err)
+		}
+		run(t, restarted, scratchTurnOf(rmSession, rmSession, 6))
+	})
+	t.Run("a first turn whose scratch could not be made", func(t *testing.T) {
+		r, _ := scratchRunner(t)
+		writeN(t, dir(r), 1)
+		if res := r.useScratch(tried(r, first)); res == nil || res.Refused != scratchNotOurs {
+			t.Fatalf("a file as scratch: %+v", res)
+		}
+		if err := os.Remove(dir(r)); err != nil {
+			t.Fatal(err)
+		}
+		run(t, r, scratchTurnOf(rmSession, rmSession, 6))
+	})
+	t.Run("a turn refused at setup, which left none", func(t *testing.T) {
+		r, _ := scratchRunner(t)
+		r.dropEmptyScratch(run(t, r, first))
+		if isThere(dir(r)) {
+			t.Fatal("the refused turn left its scratch")
+		}
+		run(t, r, scratchTurnOf(rmSession, rmSession, 6))
+	})
+	t.Run("archived and opened again", func(t *testing.T) {
+		r, restarted := scratchRunner(t)
+		run(t, r, first)
+		archive(t, r, 9)
+		run(t, restarted, scratchTurnOf(rmSession, rmSession, 10))
+	})
+	t.Run("gone, then archived and opened again", func(t *testing.T) {
+		r, _ := scratchRunner(t)
+		run(t, r, first)
+		if err := os.RemoveAll(dir(r)); err != nil {
+			t.Fatal(err)
+		}
+		if res := r.useScratch(tried(r, first)); res == nil {
+			t.Fatal("a scratch that is gone was made again")
+		}
+		archive(t, r, 9)
+		run(t, r, scratchTurnOf(rmSession, rmSession, 10))
+	})
+}
+
+// A scratch with no mark, such as one of an earlier release, or one whose
+// removal was cut short, is used as it is and marked, so its loss is said. A
+// refused turn that leaves its files leaves its mark too.
+func TestAScratchThereIsMarked(t *testing.T) {
+	r, _ := scratchRunner(t)
+	dir := filepath.Join(r.cfg.Scratch, rmSession)
+	writeN(t, filepath.Join(dir, "f"), 10)
+	at := tried(r, scratchTurnOf(rmSession, rmSession, 5))
+	if res := r.useScratch(at); res != nil {
+		t.Fatalf("a scratch with no mark: %+v", res)
+	}
+	r.dropEmptyScratch(at)
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if res := r.useScratch(tried(r, scratchTurnOf(rmSession, rmSession, 6))); res == nil || res.Refused != scratchGone {
+		t.Fatalf("its loss is not said: %+v", res)
 	}
 }

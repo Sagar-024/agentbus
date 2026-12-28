@@ -239,3 +239,39 @@ func TestXProcScratchGoesWithItsLastSession(t *testing.T) {
 		t.Error("another session's scratch went too")
 	}
 }
+
+// A scratch that is gone from its machine stops the session's next turn, with
+// the reason in the record, and is not made again. Archived and opened again,
+// the session runs in a new one, as the reason says.
+func TestXProcAScratchThatIsGoneIsSaid(t *testing.T) {
+	t.Parallel()
+	x := startServerEnv(t, nil, "claude")
+	x.setAgentEnv("ABTEST_FAKE_MARK=made.txt")
+	x.addRunner("one")
+	agent := boxAgent(t, x, "Writer", "")
+	st := firstOf(t, x, agent, "hi")
+	dir, there := scratchOn(x, "one", st.Session)
+	if !there {
+		t.Fatal("the first turn has no scratch")
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	next := startAs(t, x, x.tok, st.Session, agent, "more")
+	state, why := waitEndedState(t, x, next.Turn)
+	if state != queue.TurnFailed || !strings.Contains(why, "scratch folder and the files in it are gone") || !strings.Contains(why, "start a new session, or archive this one") {
+		t.Fatalf("the next turn: %s %q", state, why)
+	}
+	if _, there := scratchOn(x, "one", st.Session); there {
+		t.Fatal("an empty scratch was made in its place")
+	}
+	lifeArchive(t, x, st.Session, true)
+	waitFor(t, "files.removed", func() bool { return len(ofKind(lifeEvents(t, x, st.Session), event.FilesRemoved)) > 0 })
+	again := startAs(t, x, x.tok, st.Session, agent, "again")
+	if state, why := waitEndedState(t, x, again.Turn); state != queue.TurnCompleted {
+		t.Fatalf("the session opened again: %s %q", state, why)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "made.txt")); err != nil {
+		t.Errorf("it did not run in a new scratch: %v", err)
+	}
+}
