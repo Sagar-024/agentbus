@@ -21,6 +21,7 @@ func TestAnEmptyJSONValueHidesNothing(t *testing.T) {
 		`x {"token":"" hunter2`:                                        `x {"token":[hidden]`,
 		`x {"token":"""hunter2"} y`:                                    `x {"token":[hidden]`,
 		`x {"token": "", "a": "b"} y`:                                  `x {"token": [hidden]`,
+		`x {"token":"","pass\u0077ord":"hunter2"} y`:                   `x {"token":[hidden]`,
 	} {
 		got := String(in)
 		if got != want {

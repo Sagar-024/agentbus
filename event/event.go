@@ -891,13 +891,13 @@ type Event struct {
 	ResumeID string `json:"resume_id,omitempty" doc:"On a run's run.ended: the vendor's own session id, which the next turn continues."`
 
 	// ErrorTail, only on a run's run.ended of a child that exited with
-	// an error and was not stopped: the last lines it wrote to stderr,
-	// bounded, with anything shaped like a secret hidden.
+	// an error and was not stopped: the last lines it wrote to stderr, and
+	// the line of its stdout that Error's plain words replace, bounded, with anything shaped like a secret hidden.
 	// Output and OutputBytes, only on the run.ended of a turn with no model
 	// (agent shell): the end of what its command line wrote.
 	Output      string `json:"output,omitempty" doc:"On the run.ended of a turn with no model (agent shell): the end of what its command line wrote to stdout and stderr together, at most 16 KiB, as valid UTF-8."`
 	OutputBytes int64  `json:"output_bytes,omitempty" doc:"With output: all the bytes the command line wrote, kept or not."`
-	ErrorTail   string `json:"error_tail,omitempty" doc:"On a run's run.ended of an agent that exited with an error: the last lines it wrote to stderr, at most 20 lines and 2 KiB, with anything shaped like a token or key replaced by [hidden]. Absent when it exited 0, was stopped, or wrote nothing there, and when all it kept is one line whose start was cut (it may begin inside a secret)."`
+	ErrorTail   string `json:"error_tail,omitempty" doc:"On a run's run.ended of an agent that exited with an error: the last lines it wrote to stderr, at most 20 lines and 2 KiB, with anything shaped like a token or key replaced by [hidden]. When error holds plain words in place of a line the agent wrote on its stdout, that line is the last one here. Absent when it exited 0, was stopped, or wrote nothing there, and when all it kept is one line whose start was cut (it may begin inside a secret)."`
 	// State, only on a run's run.ended: how the turn ended, as the
 	// turn list says it (finished, failed or stopped). With failed, Error
 	// says why (ErrorLine).

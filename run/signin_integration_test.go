@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/staysup/agentbus/event"
@@ -68,9 +69,8 @@ func signedInHome(t *testing.T, e *Engine, agent ids.AgentID) string {
 }
 
 // recorded is want as the record keeps an error: with what looks like a
-// secret hidden (event.Redacted). Claude's home sign-in line holds
-// "ANTHROPIC_API_KEY":"" in its --settings, and the record hides the rest of
-// the line from there, in this sentence as in control's own (#545, open).
+// secret hidden (event.Redacted). It hides none of these sentences
+// (harness.TestTheHomeSignInLineIsShownWhole).
 func recorded(want string) string { return redact.String(want) }
 
 // endedTurn starts req, a claude turn in a folder of its own, and returns
@@ -132,6 +132,9 @@ func TestBoxedTurnWhoseSignInRanOutSaysWhatToDo(t *testing.T) {
 			}
 			if got.ErrorOf.Content() {
 				t.Errorf("the error's author is %q, want AgentBus: the words are ours", got.ErrorOf.Author)
+			}
+			if !strings.Contains(got.ErrorTail, expiredLine) {
+				t.Errorf("error tail %q, want the vendor's line our words replace", got.ErrorTail)
 			}
 		})
 	}

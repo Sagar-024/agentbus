@@ -2016,6 +2016,11 @@ func (e *Engine) start(t turn) (*Turn, error) {
 					whose = &event.ErrorOf{Author: event.ErrorTurn} // not the plain words put in its place
 				}
 			}
+			// Our words take the place of a line the agent wrote on its
+			// stdout, which no tail holds: it is kept there.
+			if said && why != line {
+				tail = tailWith(tail, line)
+			}
 			// What is known of the kernel's memory killer while it ran: how
 			// many it stopped in the runner's cgroup, not whose.
 			why = withMemoryNote(why, memoryNote(killsBefore, killsAfter, killsKnown && killsKnownAfter))
