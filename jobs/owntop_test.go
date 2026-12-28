@@ -198,6 +198,10 @@ func TestOwnLoginWholeTopKeptAndProtocolsTaken(t *testing.T) {
 	if code := send(t, w.srv, w.token, "POST", "/api/v0/runner/take", TakeRequest{Protocol: MinProtocol - 1, Lane: queue.LaneInteractive}, nil); code != 400 {
 		t.Fatalf("take of protocol %d: %d", MinProtocol-1, code)
 	}
+	// 23 would run a turn with no box in a boxed scratch named as a folder (#849).
+	if code := send(t, w.srv, w.token, "POST", "/api/v0/runner/take", TakeRequest{Protocol: 23, Lane: queue.LaneInteractive}, nil); code != 400 {
+		t.Fatalf("take of protocol 23: %d", code)
+	}
 	if code := send(t, w.srv, w.token, "POST", "/api/v0/runner/take", TakeRequest{Protocol: ProtocolVersion + 1, Lane: queue.LaneInteractive}, nil); code != 400 {
 		t.Fatalf("take of protocol %d: %d", ProtocolVersion+1, code)
 	}

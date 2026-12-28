@@ -88,12 +88,6 @@ type WallReport struct {
 	// runner of an older build says nothing of it: it runs every such turn
 	// with no wall, so it is never handed one that has the box (wallTake).
 	InPlace bool `json:"in_place,omitempty"`
-	// BoxedScratch says the runner's build runs a boxed scratch's jobs as one
-	// (protocol 24): everything in the box, with the wall started in its own
-	// folder so git works in the scratch (scratch.go). A runner of an older
-	// build says nothing of it: it would run a person's command there with no
-	// box, so it is never handed a job of a boxed scratch (boxedTake).
-	BoxedScratch bool `json:"boxed_scratch,omitempty"`
 }
 
 // Retired is a key a runner of an older build still sends: a strict decode

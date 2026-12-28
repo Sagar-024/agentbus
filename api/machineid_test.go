@@ -30,7 +30,7 @@ func TestNoReplyNamesARunnersSignInID(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	const machine = "con_0123456789abcdef"
-	register := e.req(t, "POST", "/api/v0/runner/register", strings.NewReader(`{"name":"mac","protocol":23,"capabilities":{"machine":"`+machine+`"}}`))
+	register := e.req(t, "POST", "/api/v0/runner/register", strings.NewReader(`{"name":"mac","protocol":24,"capabilities":{"machine":"`+machine+`"}}`))
 	register.Header.Set("Authorization", "Bearer "+enrollTok)
 	resp, raw := do(t, register)
 	var run jobs.Enrolled
@@ -142,7 +142,7 @@ func TestMachineSignedInAgainKeepsItsRow(t *testing.T) {
 	}
 	join := func() (jobs.LoginStarted, string) {
 		t.Helper()
-		r := e.req(t, "POST", "/api/v0/runner/login", strings.NewReader(`{"name":"vm","protocol":23,"capabilities":{"os":"linux","machine":"`+machine+`"}}`))
+		r := e.req(t, "POST", "/api/v0/runner/login", strings.NewReader(`{"name":"vm","protocol":24,"capabilities":{"os":"linux","machine":"`+machine+`"}}`))
 		r.Header.Del("Authorization")
 		r.Header.Set("Content-Type", "application/json") // as agentbus join sends it
 		resp, raw := do(t, r)
@@ -194,7 +194,7 @@ func TestMachineSignedInAgainKeepsItsRow(t *testing.T) {
 
 	second, secondID := join()
 	// Approved, the machine is the new sign-in's at once.
-	r := e.req(t, "POST", "/api/v0/runner/heartbeat", strings.NewReader(`{"protocol":23,"generation":2}`))
+	r := e.req(t, "POST", "/api/v0/runner/heartbeat", strings.NewReader(`{"protocol":24,"generation":2}`))
 	r.Header.Set("Authorization", "Bearer "+first.Token)
 	if resp, raw := do(t, r); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("the old sign-in beats: %d %s, want 401", resp.StatusCode, raw)

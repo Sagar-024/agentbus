@@ -76,7 +76,7 @@ func (r *Runner) caps(harnesses []harness.Report, walled *wall.Result) *queue.Ca
 	}
 	c.Scratch = r.cfg.Scratch != ""
 	if walled != nil {
-		c.Wall = &queue.WallReport{Engine: wall.Engine, Version: walled.Version, Levels: walled.Levels, Problem: walled.Problem, NoSockets: walled.NoSockets, InPlace: true, BoxedScratch: true}
+		c.Wall = &queue.WallReport{Engine: wall.Engine, Version: walled.Version, Levels: walled.Levels, Problem: walled.Problem, NoSockets: walled.NoSockets, InPlace: true}
 	}
 	if f := r.cfg.Folders; f != nil {
 		// This machine, and the folders the runner holds on it.

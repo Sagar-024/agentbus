@@ -9,11 +9,10 @@ import (
 	"github.com/staysup/agentbus/policy"
 )
 
-// boxedCaps are a current runner's: it makes scratch, and runs a boxed
-// scratch's jobs as one.
+// boxedCaps are a runner's that makes scratch and has the wall.
 func boxedCaps(machine string) *Capabilities {
 	return &Capabilities{Machine: machine, Scratch: true,
-		Wall: &WallReport{Engine: "srt", Levels: []string{WallCopy}, InPlace: true, BoxedScratch: true}}
+		Wall: &WallReport{Engine: "srt", Levels: []string{WallCopy}, InPlace: true}}
 }
 
 // ownTurn is a turn of session in owner's scratch, which was asked for with
@@ -216,25 +215,6 @@ func TestEveryKindInABoxedScratch(t *testing.T) {
 	command := Spec{Scratch: "s1", ScratchBoxed: true, Harness: "shell", AgentBox: policy.BoxNone}
 	if scratchRefusal(KindTurn, command) != "" || NoBox(KindTurn, command) || WallOf(KindTurn, command) != WallCopy {
 		t.Errorf("a command in a boxed scratch does not run in the box")
-	}
-}
-
-// A runner whose build does not say it runs a boxed scratch's jobs as one is
-// never handed one: it would run a person's command there with no box. It
-// still takes an unmarked scratch's turn.
-func TestAnOlderRunnerGetsNoJobOfABoxedScratch(t *testing.T) {
-	q, _ := open(t)
-	old := capsRunner(t, q, nil, &Capabilities{Machine: conA, Scratch: true, Wall: testWall()})
-	boxed := makeJob(t, q, ownTurn("s1", "s1", ""))
-	plain := makeJob(t, q, scratchTurn("s2", "s2"))
-	if got := takes(t, q, old); got != plain.ID {
-		t.Fatalf("the older runner took %q, want only %s", got, plain.ID)
-	}
-	if got := takes(t, q, old); got != "" {
-		t.Fatalf("the older runner took %s of a boxed scratch", got)
-	}
-	if got := takes(t, q, capsRunner(t, q, nil, boxedCaps(conB))); got != boxed.ID {
-		t.Fatalf("a current runner took %q, want %s", got, boxed.ID)
 	}
 }
 

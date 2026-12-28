@@ -49,7 +49,7 @@ var scratchMachine = `CASE WHEN jobs.kind = '` + KindRemove + `' AND json_extrac
 
 // scratchBoxed is, in SQL, whether job a (the alias of a jobs row) works in a
 // boxed scratch: the one rule of the mark, read for every job (jobCols, then
-// Spec.ScratchBoxed), routed by (boxInPlace, boxedTake) and written once
+// Spec.ScratchBoxed), routed by (boxInPlace) and written once
 // (pinScratch).
 //
 // The scratch's row decides once it is made. Before that, the job that makes
@@ -64,11 +64,6 @@ func scratchBoxed(a string) string {
 		AND COALESCE(json_extract(` + a + `.spec, '$.scratch_own'), 0) != 0
 		AND COALESCE(json_extract(` + a + `.spec, '$.agent_box'), '') != '` + policy.BoxNone + `') != 0)`
 }
-
-// boxedTake: a job of a boxed scratch goes only to a runner whose build runs
-// it as one (WallReport.BoxedScratch). On a machine whose runner is older it
-// waits until the runner is updated.
-var boxedTake = `NOT ` + scratchBoxed("j") + ` OR COALESCE(json_extract(r.caps, '$.wall.boxed_scratch'), 0) != 0`
 
 // pinScratch records, as turn job j starts on runnerID, that its scratch is on
 // that runner's machine, and whether it is boxed (scratchBoxed). The first
