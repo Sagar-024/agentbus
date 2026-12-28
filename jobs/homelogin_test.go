@@ -255,7 +255,7 @@ func TestStartRetryKeepsTheWholeLoginChoice(t *testing.T) {
 // its own. It starts none of those, however its report reads the home, and a
 // turn on the person's own login starts there as before.
 func TestAnOlderRunnerStartsNoTurnInAnAgentsHome(t *testing.T) {
-	const agent = ids.AgentID("a_00000000000000aa")
+	const agent = ids.AgentID("a_0123456789abcdef")
 	for _, c := range []struct{ home, want string }{
 		{queue.HomeAgent, OlderLends("r")},
 		{"", ""},
