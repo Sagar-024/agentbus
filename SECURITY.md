@@ -282,6 +282,11 @@ at another address is another package. When you set the token, AgentBus sends it
 to that service at once, to read its tools. If the service refuses it or does
 not answer within 30 seconds, the token stays stored, and the answer says why.
 A token kept under that name before the add is not used until you set it again.
+The tools are read again with the stored token when you ask for it
+(`refreshIntegration`, at `permissions`, as setting the token is), and when an
+agent calls a tool the package offers and the list lacks: at most once in 10
+minutes for each integration, and only for an agent whose key lets it call that
+tool. A read that fails keeps the tools there were.
 A build you make from source also takes a test setting that replaces the
 packages; a release ignores it.
 

@@ -532,9 +532,11 @@ func TestOneEndpointStartsEveryTurn(t *testing.T) {
 	// without the two approvals routes and the three of
 	// /api/v0/settings/permissions (0.7.4). 109 with the eight of
 	// /api/v0/automations (0.7.6): a run's turns are started by its steps'
-	// calls, each POST /api/v0/turns.
-	if len(ops) != 109 {
-		t.Errorf("%d endpoints, want 109: %v", len(ops), ops)
+	// calls, each POST /api/v0/turns. 110 with POST
+	// /api/v0/integrations/{id}/tools (0.7.7): an integration's tools read
+	// again, which starts no turn.
+	if len(ops) != 110 {
+		t.Errorf("%d endpoints, want 110: %v", len(ops), ops)
 	}
 	for _, want := range []string{"POST /api/v0/turns", "GET /api/v0/turns", "GET /api/v0/turns/{id}", "POST /api/v0/turns/{id}/stop",
 		"GET /api/v0/turns/{id}/diff", "GET /api/v0/workspaces/{id}/changes", "POST /api/v0/workspaces/{id}/apply",

@@ -105,6 +105,7 @@ var actions = map[string]Level{
 	"listSecrets":         Permissions,
 	"listSubscriptions":   Permissions,
 	"newSignInCode":       Permissions,
+	"refreshIntegration":  Permissions,
 	"refuseMachine":       Permissions,
 	"removeAgent":         Permissions,
 	"removeAnthropicKey":  Permissions,

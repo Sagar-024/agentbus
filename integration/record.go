@@ -546,6 +546,22 @@ func (r Record) Served() []ServerTool {
 	return out
 }
 
+// Unserved are the names of the tools of r's MCP form that its package offers
+// and Served leaves out: the last read of its server's tools did not list them,
+// or listed them with a credential in them, or there has been no read yet.
+func (r Record) Unserved() []string {
+	if r.MCP == nil {
+		return nil
+	}
+	var out []string
+	for _, t := range r.MCP.Tools {
+		if t.Inputs == nil {
+			out = append(out, t.Name)
+		}
+	}
+	return out
+}
+
 // ServedTool is the served tool a turn calls name, or false.
 func (r Record) ServedTool(name string) (ServerTool, bool) {
 	for _, t := range r.Served() {
