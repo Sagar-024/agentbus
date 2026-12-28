@@ -182,8 +182,10 @@ lines gets two: it may not manage those, and it may not apply. A package can
 bring its own lines.
 
 **A few rules hold whatever the lines say.** An agent sends work only to its own
-session and the ones opened below it. One that works in a copy works only
-in its own copies, and one with no folder only in its own scratch. No agent can archive a session.
+session and to those that belong to its key: the ones it opened, and the ones
+opened by work it asked for. One that works in a copy works only in its own
+copies, and one with no folder only in its own scratch. No agent can archive a
+session.
 
 An assistant outside AgentBus can use it too. Give it a key and the tool server
 (MCP), `http://127.0.0.1:8787/api/v0/mcp`, with the header `Authorization:
@@ -194,7 +196,8 @@ may use, except those that run on a runner.
 ## Archive a session
 
 Archive a session when its work is done. The sessions it opened by asking other
-agents go with it. Their own files are removed: session homes, scratch and
+agents go with it. Those it opened with `report: none`, and those an automation
+opened, stay. The files of the ones archived are removed: session homes, scratch and
 copies, **with any work in a copy that was not applied**. A copy or scratch that
 another open session uses stays. Your folder is not touched, and the history
 stays.
