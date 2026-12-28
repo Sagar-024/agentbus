@@ -118,11 +118,15 @@ type Config struct {
 	// Retire, when it closes, makes the runner take no more jobs: Run returns
 	// once the jobs it runs have ended on their own and been finished. The
 	// built-in runner of agentbus up retires when up is started from another
-	// build, so the next runner is the new one (cmd/agentbus/builtin.go).
-	// When Retire is set, Enroll also stops when control does not answer its
-	// identity check or first report after a restart, since up may be gone
-	// (waitDown).
+	// build, so the next runner is the new one (cmd/agentbus/builtin.go); a
+	// runner started with -finish-within retires on SIGTERM, so a restart of
+	// its service lets its turns finish.
 	Retire <-chan struct{}
+	// LeaveWhenAway makes Enroll stop when control does not answer its
+	// identity check or first report after a restart, instead of waiting for
+	// it (waitDown): up's built-in runner only, since up may be gone. Every
+	// other runner waits for control, whether or not it may retire.
+	LeaveWhenAway bool
 
 	// Storage is the runner's own folder, which it walks and reports by
 	// kind with its disk's free space (storage.go). Nil reports none.
@@ -3107,12 +3111,13 @@ func mustJSON(v any) json.RawMessage {
 // waitDown waits the take loops' retry (r.down) after a heartbeat of a
 // restart (the identity check or the first report) that control did not
 // answer (status 0) or answered with status, and says false once ctx ended.
-// A runner that is stopping logs no retry. up's built-in runner (Config.Retire)
-// stops at status 0: up may be gone, nothing watches for that before Enroll
-// returns (watchRetire, cmd/agentbus/builtin.go), and an up that still runs
-// starts the next one.
+// A runner that is stopping logs no retry. up's built-in runner
+// (Config.LeaveWhenAway) stops at status 0: up may be gone, nothing watches
+// for that before Enroll returns (watchRetire, cmd/agentbus/builtin.go), and
+// an up that still runs starts the next one. A runner that may only retire
+// (Config.Retire) waits, as every other runner does.
 func (r *Runner) waitDown(ctx context.Context, status int) bool {
-	if ctx.Err() != nil || (r.cfg.Retire != nil && status == 0) {
+	if ctx.Err() != nil || (r.cfg.LeaveWhenAway && status == 0) {
 		return false
 	}
 	wait, grew := r.down.failed(clock.Now())

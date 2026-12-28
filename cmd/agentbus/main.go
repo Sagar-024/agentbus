@@ -408,7 +408,10 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		retired = svc.runnerDone
 	}
 	select {
-	case <-sig:
+	case got := <-sig:
+		if got == syscall.SIGTERM && c.mode == modeRunner && c.finishWithin > 0 {
+			return svc.finishOnTerm(c, sig, own.Printf)
+		}
 		// The built-in runner and its turns go on without up (builtin.go):
 		// a Ctrl-C that reads as having stopped them has not. Counted
 		// before the stop, which closes the queue; said after it.
@@ -498,6 +501,10 @@ type config struct {
 	// turn with a time limit runs before the limit ends it, on a runner.
 	// Zero is the limit itself.
 	timeLimit time.Duration
+	// finishWithin is agentbus runner's -finish-within: on SIGTERM the
+	// runner takes no more jobs and lets the running ones finish for at most
+	// this long, then stops them (finishOnTerm). Zero stops them at once.
+	finishWithin time.Duration
 	// logMax is where logs/service.log rotates, in bytes. Zero means 10 MiB.
 	logMax int64
 	// noOpen: agentbus up without -open (the default), which prints the sign-in link and
@@ -674,6 +681,8 @@ type service struct {
 	inRunner      *service
 	stopSupervise func()
 	retire        chan struct{}
+	retireOnce    sync.Once
+	busy          func() int // the runner's jobs running now (runner.Busy)
 	stopSweep     func()
 	sweepDone     chan struct{}
 
@@ -1751,10 +1760,16 @@ func (s *service) startRunner(c config, self, enrollToken string, svcLog *logfil
 			}
 			return true
 		}}
-	if c.builtin != nil && c.builtin.process {
+	// up's built-in runner retires on its own (watchRetire), and leaves when
+	// control is away at its start; a runner with -finish-within retires on
+	// SIGTERM (finishOnTerm), and waits for control at its start as every
+	// runner does.
+	builtinProc := c.builtin != nil && c.builtin.process
+	if builtinProc || c.finishWithin > 0 {
 		retire := make(chan struct{})
 		cfg.Retire, s.retire = retire, retire
 	}
+	cfg.LeaveWhenAway = builtinProc
 	// The runner's own store, which its folder side shares: one handle, so
 	// its sweep and the folder side's touches share one lock.
 	store, err := blobs.Open(filepath.Join(c.home, cacheDir))
@@ -1805,8 +1820,9 @@ func (s *service) startRunner(c config, self, enrollToken string, svcLog *logfil
 		s.remote.Enrolled(rn.ID(), rn.Token())
 	}
 	svcLog.Printf("runner.start id=%s machine=%s folders=%d", rn.ID(), s.folders.Machine(), len(s.folders.List(queue.MaxFolders)))
-	if s.retire != nil {
-		go s.watchRetire(c, rn.Agents, rn.Busy, rn.Away, s.retire)
+	s.busy = rn.Busy
+	if builtinProc {
+		go s.watchRetire(c, rn.Agents, rn.Away)
 	}
 	s.stopRunner = cancel
 	s.runnerDone = make(chan struct{})

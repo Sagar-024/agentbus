@@ -389,21 +389,29 @@ const retireEvery = 500 * time.Millisecond
 // agent ended, both hold, and the reason logged must be the new build. (CI,
 // 2026-12-12: the runner logged control_away there, and
 // TestRestartUpNewBuild waited for new_build until the binary's timeout.)
-func (s *service) watchRetire(c config, agents, busy func() int, away func() time.Duration, retire chan struct{}) {
+func (s *service) watchRetire(c config, agents func() int, away func() time.Duration) {
 	file := filepath.Join(c.home, buildFile)
 	for {
 		time.Sleep(retireEvery)
 		if b, err := os.ReadFile(file); err == nil && len(b) > 0 && string(b) != c.builtin.build {
-			s.log.Printf("runner.retiring why=new_build running=%d", busy())
-			close(retire)
+			s.leave("new_build")
 			return
 		}
 		if away() > 0 && agents() == 0 {
-			s.log.Printf("runner.retiring why=control_away running=%d", busy())
-			close(retire)
+			s.leave("control_away")
 			return
 		}
 	}
+}
+
+// leave makes the runner retire (runner.Config.Retire), once, and logs why
+// with the jobs it still runs: up's built-in runner from watchRetire, a
+// runner with -finish-within on SIGTERM (finishOnTerm).
+func (s *service) leave(why string) {
+	s.retireOnce.Do(func() {
+		s.log.Printf("runner.retiring why=%s running=%d", why, s.busy())
+		close(s.retire)
+	})
 }
 
 // finishesDir holds, in a runner's data folder, the turns' ends waiting for
