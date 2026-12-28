@@ -59,25 +59,25 @@ func scratchPlace(owner ids.SessionID, machine string, own bool) store.Workspace
 // person to apply. So does a command, which runs where its caller works, a step
 // of an automation, whose run opens its sessions as before, and an API key,
 // which gets a scratch of its own already. "" is the place as before; false once
-// it has answered why not.
-func (a *API) askScratch(w http.ResponseWriter, c *caller, agent ids.AgentID) (string, bool) {
+// it has answered why not. With own comes where the asking turn works, for the
+// request's hash: a default adds nothing to it.
+func (a *API) askScratch(w http.ResponseWriter, c *caller, agent ids.AgentID) (scratch string, home ids.WorkspaceID, ok bool) {
 	l, asked := c.limits.(agentLimits)
 	if !asked || c.step != nil || agent == "" || agents.IsCommand(string(agent)) {
-		return "", true
+		return "", "", true
 	}
-	home, ok := l.home(a, w)
-	if !ok {
-		return "", false
+	if home, ok = l.home(a, w); !ok {
+		return "", "", false
 	}
-	ws, scratch, _, _, found, err := a.place(home)
+	ws, shared, _, _, found, err := a.place(home)
 	switch {
 	case err != nil:
 		a.internal(w)
-		return "", false
-	case found && scratch == "" && ws.Sandbox:
-		return "", true
+		return "", "", false
+	case found && shared == "" && ws.Sandbox:
+		return "", "", true
 	}
-	return ScratchOwn, true
+	return ScratchOwn, home, true
 }
 
 // askerHasScratch says ws, the asking turn's place ("" for none), is a scratch,

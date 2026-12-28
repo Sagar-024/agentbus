@@ -1064,11 +1064,14 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 		writeError(w, http.StatusBadRequest, "machine goes with folder or folder_ref, or with scratch own")
 		return false
 	}
+	// byDefault says the scratch own is AgentBus's choice, not the request's.
+	byDefault, askedFrom := false, ids.WorkspaceID("")
 	if !fromFolder && body.Workspace == nil && body.Scratch == "" {
 		var ok bool
-		if body.Scratch, ok = a.askScratch(w, c, body.Agent); !ok {
+		if body.Scratch, askedFrom, ok = a.askScratch(w, c, body.Agent); !ok {
 			return false
 		}
+		byDefault = body.Scratch != ""
 	}
 	var wsID ids.WorkspaceID
 	if body.Workspace != nil {
@@ -1133,11 +1136,17 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 	// The report is part of the ask too; the default adds nothing, so a
 	// retry's hash from before 0.6.11 still matches.
 	parts := []string{string(wsID), title, askerSession}
-	if ownScratch {
+	switch {
+	case byDefault:
+		// The place was left out, so the hash says only where the ask came
+		// from, whatever the default is: a retry finds the session its first
+		// send made, and works where that one does.
+		parts[0] = string(askedFrom)
+	case ownScratch:
 		// As 0.7.5 hashed it, so a retry from before an upgrade still matches.
 		parts = []string{"scratch", title}
 	}
-	if body.Scratch != "" {
+	if body.Scratch != "" && !byDefault {
 		// Sent, it is part of the ask, and so are who asks and the machine as
 		// sent; left out it adds nothing.
 		parts = append(parts, "scratch="+body.Scratch, "asker="+askerSession, "machine="+body.Machine)
@@ -1158,6 +1167,8 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 			// Only a session that leaves its workspace to AgentBus may get a
 			// narrower one: a request naming the same workspace is another.
 			narrow = true
+		}
+		if narrow || byDefault {
 			parts = append(parts, "narrow")
 		}
 	}

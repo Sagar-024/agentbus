@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/staysup/agentbus/event"
@@ -94,4 +95,78 @@ func TestAnAskWithNoPlaceHasAScratchOfItsOwn(t *testing.T) {
 		}
 	}
 	t.Errorf("no result of %s reached the asker", asked.Turn)
+}
+
+// A default adds nothing to a request's hash: an ask that left its place out,
+// whose session was made beside the asker under the default before, finds that
+// session when it is sent again, by either route, and makes no second one.
+func TestAnAskSentAgainFindsItsSessionFromTheDefaultBefore(t *testing.T) {
+	t.Parallel()
+	x := newAutoEnv(t)
+	plain := saveAgent(t, x.env, "POST", "/api/v0/agents", `{"name":"Plain","harness":"claude","access":"subscription","mode":"direct"}`)
+	ref, m := x.folderRef(t, namedDir(t, "home"))
+	home := x.makeWorkspace(t, ref, m, false)
+	code, asker, raw := postTurnBody(t, x.env, fmt.Sprintf(`{"session":%q,"agent":"Plain","prompt":"hi"}`, x.makeSession(t, home)))
+	if code != http.StatusAccepted {
+		t.Fatalf("%d %s", code, raw)
+	}
+	x.finish(t, turnJob(t, x.env, asker.Turn), "", atWork)
+	created := func(session string) event.Event {
+		t.Helper()
+		for _, ev := range kindEvents(t, x.env, event.SessionCreated) {
+			if ev.Session == session {
+				return ev
+			}
+		}
+		t.Fatalf("no session.created of %s", session)
+		return event.Event{}
+	}
+	// hashed is the agent as the route hashes it: a session's as sent, a first
+	// turn's by its id.
+	for i, c := range []struct{ path, body, hashed string }{
+		{"/api/v0/sessions", `{"agent":"Plain","idempotency_key":"KEY"}`, "Plain"},
+		{"/api/v0/turns", `{"agent":"Plain","prompt":"a","idempotency_key":"KEY"}`, string(plain.ID)},
+	} {
+		send := func(key string) (int, string, string) {
+			t.Helper()
+			code, raw := with(t, x.env, "tok_"+asker.Turn, "POST", c.path, strings.Replace(c.body, "KEY", key, 1))
+			var got struct {
+				Session string `json:"session"`
+			}
+			_ = json.Unmarshal([]byte(raw), &got)
+			return code, got.Session, raw
+		}
+		// One sent now shows how this route writes its key.
+		_, now, raw := send("k-now")
+		if now == "" {
+			t.Fatalf("%s: %s", c.path, raw)
+		}
+		ev := created(now)
+		if !ev.ScratchOwn {
+			t.Fatalf("%s: %+v, want a scratch of its own", c.path, ev)
+		}
+		// The session the default before made for k-old: in the asker's folder.
+		old := fmt.Sprintf("%016x", 0xabc0+i)
+		if _, _, err := x.store.Append(event.Event{ID: "sc_" + old, Kind: event.SessionCreated, Time: ev.Time, Session: old, Workspace: home,
+			Origin: ev.Origin, Owners: ev.Owners, IdempotencyKey: strings.Replace(ev.IdempotencyKey, "k-now", "k-old", 1),
+			RequestHash: requestHash(home, "", asker.Session, "agent="+c.hashed, "narrow")}); err != nil {
+			t.Fatal(err)
+		}
+		before := len(kindEvents(t, x.env, event.SessionCreated))
+		code, got, raw := send("k-old")
+		if code >= 300 || got != old {
+			t.Errorf("%s sent again: %d %s, want the session %s", c.path, code, raw, old)
+			continue
+		}
+		if n := len(kindEvents(t, x.env, event.SessionCreated)); n != before {
+			t.Errorf("%s sent again made %d sessions", c.path, n-before)
+		}
+		if c.path == "/api/v0/turns" {
+			var st Started
+			_ = json.Unmarshal([]byte(raw), &st)
+			if sp := turnJob(t, x.env, st.Turn).Spec; string(sp.Workspace) != home || sp.Scratch != "" {
+				t.Errorf("its turn runs in %+v, want the folder's workspace %s", sp, home)
+			}
+		}
+	}
 }
