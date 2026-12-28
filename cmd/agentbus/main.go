@@ -1893,7 +1893,11 @@ func (s *service) deliverTo(session string) (queue.DeliverTo, bool, error) {
 	if err == nil && !ok {
 		var owner ids.SessionID
 		if owner, ok, err = s.store.ScratchAt(ws); err == nil && ok {
-			return queue.DeliverTo{Workspace: string(ws), Scratch: owner}, true, nil
+			machine, own, err := s.store.ScratchMade(owner)
+			if err != nil {
+				return queue.DeliverTo{}, false, err
+			}
+			return queue.DeliverTo{Workspace: string(ws), Scratch: owner, Machine: machine, ScratchOwn: own}, true, nil
 		}
 	}
 	if err != nil || !ok {

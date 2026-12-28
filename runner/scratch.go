@@ -9,6 +9,8 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/staysup/agentbus/isolation"
 	"github.com/staysup/agentbus/queue"
@@ -19,6 +21,8 @@ const (
 	scratchNotMade  = "the session's scratch folder could not be made on this machine, so the turn did not start"
 	scratchNotGone  = "the session's scratch folder could not be removed whole"
 	scratchNotOurs  = "something that is not a folder is where the session's scratch folder goes on this machine, so the turn did not start"
+	scratchAsFolder = "the folder is a session's scratch on this machine, or inside one, and this turn runs with no box: what a boxed agent left there, such as a git hook, would run outside the box. " +
+		"Run it in the box, or work in a folder outside the runner's scratch folders"
 	scratchUsedLate = "the scratch folder stays: a turn asked for after this was decided has used it"
 )
 
@@ -38,6 +42,23 @@ func (r *Runner) useScratch(at *attempt) *queue.Result {
 	}
 	at.folder = dir
 	return nil
+}
+
+// inScratch says folder, by its real path, is in this runner's folder of
+// scratches. A job placed in a scratch by its session never asks (prepare): this
+// is a scratch named as a person's folder, by its path or through a link, where
+// control's mark of a boxed scratch (queue's scratchBoxed) is not seen. So a job
+// with no box is refused there (useFolder), read as each one starts.
+func (r *Runner) inScratch(folder string) bool {
+	if r.cfg.Scratch == "" {
+		return false
+	}
+	root, err := filepath.EvalSymlinks(r.cfg.Scratch)
+	if err != nil {
+		return false // no scratch was made here
+	}
+	real, err := filepath.EvalSymlinks(folder)
+	return err == nil && strings.HasPrefix(real, root+string(filepath.Separator))
 }
 
 // dropEmptyScratch removes the scratch this attempt was put in (useScratch) when

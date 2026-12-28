@@ -78,7 +78,7 @@ const gitEnv = `export GIT_CONFIG_NOSYSTEM=1 HOME="$PWD/.home"; mkdir -p "$HOME"
 func bareRepo(t *testing.T, at string) {
 	t.Helper()
 	script := `git init -q --bare "$1" && t="$(mktemp -d)" && git -C "$t" init -q -b main && echo a > "$t/a" && git -C "$t" add a &&
-		git -C "$t" -c user.name=t -c user.email=t@t commit -q -m a && git -C "$t" push -q "$1" main && rm -rf "$t"`
+		git -C "$t" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m a && git -C "$t" push -q "$1" main && rm -rf "$t"`
 	if out, err := exec.Command("sh", "-c", script, "sh", at).CombinedOutput(); err != nil {
 		t.Fatalf("the repository to clone: %v %s", err, out)
 	}

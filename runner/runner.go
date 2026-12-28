@@ -2987,6 +2987,9 @@ func (r *Runner) useFolder(at *attempt) *queue.Result {
 	if at.folder == "" {
 		return nil // no folder: the engine still runs the turn, or refuses it
 	}
+	if !r.boxed(at) && r.inScratch(at.folder) {
+		return &queue.Result{Refused: scratchAsFolder, Status: http.StatusForbidden}
+	}
 	return r.remount(at, at.folder)
 }
 

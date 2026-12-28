@@ -404,8 +404,12 @@ type DeliverTo struct {
 	// Asked: AgentBus made the workspace for an asked session.
 	Asked bool
 	// Scratch, for a session with no working folder: the session whose scratch
-	// it runs in (Spec.Scratch). Workspace is then that session's id.
+	// it runs in (Spec.Scratch). Workspace is then that session's id, and
+	// Machine the one the scratch was put on as it was made, if any.
 	Scratch ids.SessionID
+	// ScratchOwn: that scratch was asked for with scratch own (Spec.ScratchOwn).
+	// A delivery can be the first turn there, which marks the scratch.
+	ScratchOwn bool
 }
 
 func (q *Queue) FireOns(team string, ended func(turn string) (bool, error), to func(session string) (DeliverTo, bool, error), name func(id string) string, agent AgentOf) (int, error) {
