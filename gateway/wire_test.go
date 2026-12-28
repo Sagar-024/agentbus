@@ -119,7 +119,11 @@ func TestGatewaySendsEachHarnessRequestAsSent(t *testing.T) {
 	for _, f := range files {
 		stale[strings.TrimSuffix(filepath.Base(f), ".http")] = true
 	}
-	used := map[string]bool{}
+	type use struct {
+		what string
+		way  wireWay
+	}
+	used := map[use]bool{}
 	cert, roots := wireCert(t)
 	for _, h := range harness.All() {
 		info := h.Info()
@@ -139,9 +143,12 @@ func TestGatewaySendsEachHarnessRequestAsSent(t *testing.T) {
 		for _, way := range ways {
 			t.Run(info.Name+"/"+string(way), func(t *testing.T) {
 				out, strip := wireThrough(t, way, info, fx, cert, roots)
+				if way == wayRelayVendor {
+					wireOneCredential(t, info, out)
+				}
 				for _, d := range wireCompare(fx.req, out, strip, way) {
 					if wireAllowed(d.what, way) {
-						used[d.what] = true
+						used[use{d.what, way}] = true
 						continue
 					}
 					t.Errorf("the gateway changed the request, and no entry of wireDiffs allows it: %s (%s)", d.what, d.detail)
@@ -153,8 +160,10 @@ func TestGatewaySendsEachHarnessRequestAsSent(t *testing.T) {
 		t.Errorf("testdata/wire/%s.http names no harness of the registry", name)
 	}
 	for _, d := range wireDiffs {
-		if !used[d.what] {
-			t.Errorf("wireDiffs allows %q, and no request needs it any more: remove the entry", d.what)
+		for _, way := range d.ways {
+			if !used[use{d.what, way}] {
+				t.Errorf("wireDiffs allows %q on %q, and no request needs it there any more: take that way off the entry", d.what, way)
+			}
 		}
 	}
 }
@@ -195,7 +204,8 @@ func wireThrough(t *testing.T, way wireWay, info harness.Info, fx wireFixture, c
 		})
 		g.SetOwnLogin(mustURL(t, end.url))
 		if tlsConf != nil {
-			gatewayTransport(t, g).TLSClientConfig = &tls.Config{RootCAs: roots}
+			// Only the roots: what the gateway offers a vendor over TLS is its own.
+			gatewayTransport(t, g).TLSClientConfig.RootCAs = roots
 		}
 		srv := wireServe(t, g)
 		sendWire(t, srv, fx.req, "/s/s1/t/t_own")
@@ -208,10 +218,7 @@ func wireThrough(t *testing.T, way wireWay, info harness.Info, fx wireFixture, c
 		// Control's relay, as jobs/relay.go serves it: the call's credential
 		// is put on by Send, as credentials.Call does, on a copy it sends.
 		relay := New(mustURL(t, end.url), a, &event.Memory{})
-		name, value := "Authorization", "Bearer "+wireControlKey
-		if info.APIKey != nil && info.APIKey.Header != "" {
-			name, value = info.APIKey.Header, wireControlKey
-		}
+		name, value := wireKeyHeader(info)
 		via := &http.Transport{DisableCompression: true}
 		t.Cleanup(via.CloseIdleConnections)
 		send := func(req *http.Request) (*http.Response, error) {
@@ -231,6 +238,34 @@ func wireThrough(t *testing.T, way wireWay, info harness.Info, fx wireFixture, c
 		srv := wireServe(t, wireRunner(t, a, relaySrv.URL+"/relay/x"))
 		sendWire(t, srv, fx.req, "/s/s1/t/t_key/p/x")
 		return testwait.Recv(t, "the vendor's request", end.got), ""
+	}
+}
+
+// wireKeyHeader is the header control's relay puts info's key in, and its value.
+func wireKeyHeader(info harness.Info) (name, value string) {
+	if info.APIKey != nil && info.APIKey.Header != "" {
+		return info.APIKey.Header, wireControlKey
+	}
+	return "Authorization", "Bearer " + wireControlKey
+}
+
+// wireOneCredential fails unless the vendor got control's key once, in its own
+// header, and no other credential: wireCompare names any change to them as one
+// allowed difference, so it does not see which.
+func wireOneCredential(t *testing.T, info harness.Info, out wireRequest) {
+	t.Helper()
+	name, value := wireKeyHeader(info)
+	n := 0
+	for _, h := range out.header {
+		if !slices.Contains(credentialHeaders, http.CanonicalHeaderKey(h.name)) {
+			continue
+		}
+		if n++; !strings.EqualFold(h.name, name) || h.value != value {
+			t.Errorf("the vendor got a credential in %s that is not control's key in %s", h.name, name)
+		}
+	}
+	if n != 1 {
+		t.Errorf("the vendor got %d credential headers, not one", n)
 	}
 }
 

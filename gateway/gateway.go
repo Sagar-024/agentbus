@@ -35,6 +35,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -195,6 +196,14 @@ func New(upstream *url.URL, a adapter.Adapter, sink event.Sink) *Gateway {
 	// speaks HTTP/1.1 to api.anthropic.com itself.
 	transport.Protocols = new(http.Protocols)
 	transport.Protocols.SetHTTP1(true)
+	// The clone brings the default transport's TLS offer of h2 along, and
+	// Protocols does not take it back: a vendor that picks h2 would then get
+	// HTTP/1.1 on an HTTP/2 connection, and every call would fail (Go 1.27.5,
+	// 2026-12-28; found in review).
+	if transport.TLSClientConfig == nil {
+		transport.TLSClientConfig = new(tls.Config)
+	}
+	transport.TLSClientConfig.NextProtos = []string{"http/1.1"}
 
 	g.proxy = &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
