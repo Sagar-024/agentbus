@@ -795,7 +795,11 @@ func (c *caller) live(a *API) error {
 			return err
 		}
 	}
-	for _, ref := range append([]string{cmp.Or(c.Acts, c.ref())}, c.from.Owners...) {
+	own := c.ref()
+	if c.Turn == "" {
+		own = cmp.Or(c.Acts, own)
+	}
+	for _, ref := range append([]string{own}, c.from.Owners...) {
 		if a.cfg.Keys == nil || ref == "" {
 			continue
 		}

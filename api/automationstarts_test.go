@@ -1375,7 +1375,7 @@ func TestThePlanOfBoth(t *testing.T) {
 }
 
 // An event is heard only of a session who added the automation may watch. One a
-// turn added works below that turn's session, by its limits, and tells it alone.
+// turn added works by that turn's limits, and tells its session alone.
 func TestAnAutomationGivesItsMakerNothing(t *testing.T) {
 	t.Parallel()
 	x := newAutoEnv(t)
@@ -1401,13 +1401,24 @@ func TestAnAutomationGivesItsMakerNothing(t *testing.T) {
 	if r.Turn != turn.Turn || r.State != "working" {
 		t.Fatalf("%+v", r)
 	}
-	if opener, _, err := y.store.SessionAsker(y.theTurn(t, r.ID, "scan").Session); err != nil || opener != turn.Session {
-		t.Errorf("its step works below %q: %v", opener, err)
+	if by, _, err := y.store.SessionOpening(y.theTurn(t, r.ID, "scan").Session); err != nil || by.Session != "" || by.MadeIn != turn.Session {
+		t.Errorf("its step's session is below %q, made in %q: %v", by.Session, by.MadeIn, err)
 	}
 	y.ends(t, r.ID, "scan", "read", "")
 	y.ends(t, r.ID, "file", "filed", "")
 	if got := y.results(t, r.ID); y.view(t, r.ID).State != "completed" || len(got) != 1 || got[0].Session != turn.Session {
 		t.Errorf("told %+v", got)
+	}
+	// An archive of that turn's session leaves the step's alone: it belongs to the
+	// automation's key, and is below no session.
+	if code, raw := with(t, y.env, token, "PATCH", "/api/v0/sessions/"+turn.Session, `{"archived":true}`); code != http.StatusOK {
+		t.Fatalf("archive: %d %s", code, raw)
+	}
+	if m, err := y.store.ArchiveOf(y.theTurn(t, r.ID, "scan").Session); err != nil || m.Archived {
+		t.Errorf("the step's session went with it: %+v %v", m, err)
+	}
+	if _, owners, err := y.store.SessionOpening(y.theTurn(t, r.ID, "scan").Session); err != nil || !slices.Contains(owners, turnJob(t, y.env, turn.Turn).Spec.AgentKey) {
+		t.Errorf("it belongs to %v, want the automation's key among them: %v", owners, err)
 	}
 }
 

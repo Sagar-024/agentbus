@@ -504,7 +504,7 @@ steps:
 `
 
 // A run a turn in a copy starts reaches what that turn does and no more: no
-// folder as it is, no folder of another, no session outside its branch, no
+// folder as it is, no folder of another, no session not its key's, no
 // agent with no box, in scratch below it neither. What it may start is below
 // its session, reports to the run and not to the turn, and says so.
 func TestARunOfACopyTurnStaysInItsReach(t *testing.T) {
@@ -552,8 +552,8 @@ func TestARunOfACopyTurnStaysInItsReach(t *testing.T) {
 	run = x.run(t, "tok_"+st.Turn, "ask", `{"inputs":{"agent":"Writer"}}`)
 	x.want(t, run, "working", "working")
 	j := x.theTurn(t, run, "ask")
-	if a, _, err := x.store.SessionAsker(j.Session); err != nil || a != st.Session {
-		t.Errorf("opened below %q, want %q", a, st.Session)
+	if by, _, err := x.store.SessionOpening(j.Session); err != nil || by.Session != "" || by.MadeIn != st.Session {
+		t.Errorf("opened below %q, made in %q, want below none, made in %q", by.Session, by.MadeIn, st.Session)
 	}
 	if !j.Spec.Isolate || j.Links.Chain == nil || j.Links.Chain.By != st.Turn {
 		t.Errorf("the turn: %+v %+v", j.Spec, j.Links)

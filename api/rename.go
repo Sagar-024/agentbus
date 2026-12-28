@@ -25,7 +25,7 @@ import (
 // closed, or a mix. closed is the retired name for archived.
 type SessionUpdate struct {
 	Title    *string `json:"title,omitempty" doc:"The session's new name: 1 to 120 characters on one line. Spaces at either end are dropped."`
-	Archived *bool   `json:"archived,omitempty" doc:"true archives the session and every session below it, those it opened by asking, at any depth: each leaves the default list, and its home and its workspace's copy are removed from every machine, with any work in the copy that was not applied. Their history and names stay. Only an API key may send true: a turn token gets 403. false brings this one back, not those below it, without its old home or copy."`
+	Archived *bool   `json:"archived,omitempty" doc:"true archives the session and every session below it, those it opened by asking for work whose result comes back, at any depth: each leaves the default list, and its home and its workspace's copy are removed from every machine, with any work in the copy that was not applied. Their history and names stay. Only an API key may send true: a turn token gets 403. false brings this one back, not those below it, without its old home or copy."`
 	Closed   *bool   `json:"closed,omitempty" doc:"Retired: close is gone. true archives the session, as archived true does; false is refused. Send archived instead."`
 }
 

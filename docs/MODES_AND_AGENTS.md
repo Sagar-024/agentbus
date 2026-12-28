@@ -186,7 +186,9 @@ the copy is shown in the turn view; it is not undone.
 an API key may do it, never a turn.
 
 - **The sessions it opened by asking go with it,** at any depth, and so do the
-  commands it handed over. Turns already sent run first.
+  commands it handed over. Turns already sent run first. A session opened with
+  `report: none`, or by a step of an automation, stays: no result of it comes
+  back, so it is below none. Archive it by itself.
 - **Their files are removed:** session homes, scratch and copies. Work in a copy
   that was not applied goes too, and nothing checks for it. Apply it first to
   keep it. A copy or scratch that another open session uses stays.
@@ -381,8 +383,11 @@ run on a runner. `ask_agent`, `run_command`, `run_automation` and the like are f
 `ask_agent` opens a new session on the agent asked. To follow up, an agent names
 that session (`session`). The message goes to the same agent, in the same place,
 with its earlier work. If that agent is idle, the message is its next turn. If
-it is working, the message may reach the running turn as a note. An agent may
-continue a session its own session opened, or one below it, and no other.
+it is working, the message may reach the running turn as a note.
+
+An agent may continue the sessions that belong to its key: those it opened, in
+any of its sessions, and those opened by the work it asked for. It may continue
+no other: not one another agent opened for you, and not one from before 0.7.6.
 
 ## Session history
 

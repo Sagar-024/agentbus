@@ -238,7 +238,7 @@ func forbiddenSites(t *testing.T) map[string]string {
 // The three limits an agent's refusals may come from (O2.3), and what is no
 // agent's limit at all: a refusal every caller gets.
 const (
-	limWhere   = "1: where its edits land, and its branch"
+	limWhere   = "1: where its edits land, and its key's sessions"
 	limBrake   = "2: the owner's brakes"
 	limOwn     = "3: never its own brakes"
 	limNoAgent = "not an agent's limit"
@@ -269,9 +269,9 @@ var agentRefusals = map[string]string{
 	`API.updateKey: "only the root key changes its own policy"`:                   limOwn,
 	// Asking and its results.
 	`API.askChecks: msg`:                           limPass,
-	`API.askChecks: turnBranchRefused`:             limWhere, // the tree rule: its own branch only
-	`API.firstTurn: turnBranchRefused`:             limWhere, // the tree rule, on the session it opens
-	`API.checkTimerTurn: turnBranchRefused`:        limWhere, // the tree rule, on a timer a turn makes
+	`API.askChecks: turnSendRefused`:               limWhere, // its own session, and its key's
+	`API.firstTurn: turnSendRefused`:               limWhere, // the same, on the session it opens
+	`API.checkTimerTurn: turnSendRefused`:          limWhere, // the same, on a timer a turn makes
 	`API.timerCaller: "the timer's key has ended"`: limBrake,
 	// A copy's promise: no turn it asks for in scratch goes without the box.
 	`API.mayAskUnboxed: turnUnboxedRefused`: limWhere,

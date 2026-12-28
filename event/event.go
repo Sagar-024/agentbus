@@ -488,7 +488,7 @@ var Kinds = []KindInfo{
 	{PlanUsage, "How much of a subscription's plan is used in one of its windows, as the vendor said in a model reply: plan holds the subscription (the harness, such as claude), the window, its length in minutes, the percent used, when it resets and the vendor's status word, and whose plan it is: before 0.6.11, on a call that carried a token control kept, the connect it came from (connection); on a call on the tool's own login, the account key its runner's probe made (account, a one-way hash; absent when the tool names no account) and the runner (runner, set by control). A reading the runner's probe took from the tool's own status command (agy usage) is recorded by control with no session, turn or exchange, when it changes and again every 10 minutes at most while it stays the same. " +
 		"exchange names the call it was read from. Stored when the reading changes, and again every 10 minutes at most while calls keep it the same. " +
 		"The latest per subscription, connect, account (else runner) and window is kept, so one account on two machines is one reading; GET /api/v0/subscriptions shows those of the tools' own logins, never one with a connection. A reading of control's own relay has no session; one of a call on the tool's own login has the call's session and turn, since it comes with the turn's record from the runner, which control takes only for a turn on its tool's own login. Read only from the reply headers and the reply body the harness's registry entry lists; no other header.", []string{"plan"}},
-	{SessionCreated, "A session was created in a workspace with POST /api/v0/sessions, before any turn of it: session is its id, workspace the workspace its turns run in, and title its name when one was given. A session groups turns and owns only its title and archived view; its folder and mode are its workspace's. Stored once per session, keyed on the event id sc_<session>. A session may be created and left with no turn, which is harmless.", []string{"session", "workspace"}},
+	{SessionCreated, "A session was created in a workspace with POST /api/v0/sessions, before any turn of it: session is its id, workspace the workspace its turns run in, and title its name when one was given. A session groups turns and owns only its title and archived view; its folder and mode are its workspace's. owners names the keys it belongs to. Stored once per session, keyed on the event id sc_<session>. A session may be created and left with no turn, which is harmless.", []string{"session", "workspace"}},
 	{SessionRenamed, "The session was given a name with PATCH /api/v0/sessions/{id}: title is the new name, old_title the one it had before (absent when it had none). The latest names the session in GET /api/v0/sessions; earlier names stay in the record.", []string{"session", "title"}},
 	{SessionStatusChanged, "Retired in 0.6.14, before it was published; only in records of its development builds. It held a session status, which is gone: a session shows its latest turn's state (GET /api/v0/sessions, state). Every read ignores it. Nothing writes it now.", []string{"session"}},
 	{SessionAgent, "The session got its agent: agent_id is the saved agent that answers every turn in it. Each turn runs on that agent as it is when the turn is asked for (its harness, access and model), so editing the agent changes the session's next turn. Stored once per session, keyed on the event id sa_<session>: when the session is made with agent (POST /api/v0/sessions; shell for a command session, as run_command makes it), else by the first turn asked for in the session on an agent (a shell command line binds none). For a session from before 0.6.14, once by the upgrade, from its latest turn on an agent; for a command session from before 0.6.15 (one an agent's turn asked for, whose first turn ran a command), once by the 0.6.15 upgrade, as shell. agent is the agent's harness, from 0.6.15 on. A turn that names another agent is refused. Not activity: it does not move the session in GET /api/v0/sessions.", []string{"session", "agent_id"}},
@@ -713,6 +713,10 @@ type Event struct {
 	// AgentKeyID, on a turn's events: the key the turn acts with, its
 	// agent's, bound by control from the turn's job as KeyID is.
 	AgentKeyID string `json:"agent_key_id,omitempty" doc:"On a turn's events: the id of the key the turn acts with, its agent's own (key_ and 16 hex digits). key_id beside it is the first key of the turn's request tree. Absent before 0.7.3."`
+	// Owners, on session.created: the keys the session belongs to (queue.Owners),
+	// written once, as it is made. A turn may send work to a session when its
+	// agent's key is one of them (api, maySendTo).
+	Owners []string `json:"owners,omitempty" names:"key,leave" doc:"On session.created: the ids of the keys the session belongs to: the key that opened it and, when a turn did, every key that turn belongs to, its agent's among them. A turn may send work to a session when its agent's key is one of them. Each is left out for a reader whose own key it is not and who may not read it (getKey). Absent before 0.7.6."`
 	// KeyPolicy and KeyVersion, on key.created and key.updated: the key's own
 	// policy as it was written, and its version. The policy is its JSON as one
 	// text: a line's action and on are a person's words, and RecordJSON does
@@ -1377,9 +1381,10 @@ type Origin struct {
 	Agent    string `json:"agent,omitempty" doc:"result: the saved agent, or harness, that did the work."`
 	// ReplyTo, for result: the message the delivered work answers.
 	ReplyTo ids.MessageID `json:"reply_to,omitempty" doc:"result: the id of the message the delivered work answers: the latest message its session was given before the work ended, not counting results delivered into it. For an ask_agent session it is the ask (ask_agent's message). Absent for a command's result and for work asked for before 0.6.14."`
-	// MadeIn, for on, on a session.created: the session whose turn made the
-	// timer. Not Session: that one's turn did not ask for this one.
-	MadeIn string `json:"made_in,omitempty" doc:"on, on a session.created: the session whose turn registered the timer. Absent for a timer a key registered."`
+	// MadeIn, on a session.created, in place of Session: the session whose turn
+	// opened this one and hears no result of it, or made the timer that did. Not
+	// Session: an archive of that one leaves this one alone (store.UnderCopy reads both).
+	MadeIn string `json:"made_in,omitempty" doc:"On a session.created, in place of session: the session of the turn that opened this one with report none, of the turn whose run's step opened it, or, for on, of the turn that registered the timer. This session is then below none, and an archive of that one leaves it alone. Absent when a key did."`
 	// On and Due, for on: the timer, and the due time it fired for.
 	On  string     `json:"on,omitempty" doc:"on: the id of the timer that started the turn (on_...)."`
 	Due *time.Time `json:"due,omitempty" doc:"on: when the turn was due, in UTC."`
@@ -1395,8 +1400,7 @@ type Origin struct {
 
 // StepOrigin is the origin of what a step of an automation's run makes: a turn,
 // or a session. session and turn are those of the turn that started the run,
-// "" when an API key did, so what the step makes is below that session as an
-// ask of that turn's is (store.SessionAsker, store.UnderCopy).
+// "" when an API key did.
 func StepOrigin(automation, run, step, session, turn string) *Origin {
 	return &Origin{Kind: OriginAutomation, Automation: automation, Run: run, Step: step, Session: session, Turn: turn}
 }

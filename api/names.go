@@ -80,6 +80,11 @@ func (r *eventReader) walk(v reflect.Value, action, at string) bool {
 					kept = reflect.Append(kept, in.Index(i))
 				}
 			}
+			if kept.Len() > 0 && kept.Len() < in.Len() {
+				r.sent[at+jsonName(f)] = kept.Interface()
+			} else if kept.Len() == 0 && in.Len() > 0 {
+				r.sent[at+jsonName(f)] = nil
+			}
 			in.Set(kept)
 		default:
 			for i := 0; ok && i < in.Len(); i++ {
@@ -93,7 +98,7 @@ func (r *eventReader) walk(v reflect.Value, action, at string) bool {
 			return false
 		}
 		in.SetZero()
-		r.sent[at+jsonName(f)] = ""
+		r.sent[at+jsonName(f)] = nil
 	}
 	return true
 }

@@ -335,7 +335,7 @@ func TestATimerWhoseAgentIsGone(t *testing.T) {
 }
 
 // A timer a turn in a copy makes reaches no further than the turn's own asks:
-// no session outside its branch, no folder but its own, no agent that works in
+// no session but its key's, no folder but its own, no agent that works in
 // a folder as it is or without a box. What it may make starts as the key's own
 // turn, not as that turn's ask: the turn hears nothing.
 func TestATimerOfACopyTurnStaysInItsReach(t *testing.T) {
@@ -390,7 +390,7 @@ func TestATimerOfACopyTurnStaysInItsReach(t *testing.T) {
 	if n := x.after(t, time.Hour); n != 0 {
 		t.Error("a timer of a turn in a copy started work in the folder itself")
 	}
-	if s := x.skips(t); len(s) != 1 || s[0].On.Reason != queue.SkipRefused || s[0].Error != turnBranchRefused {
+	if s := x.skips(t); len(s) != 1 || s[0].On.Reason != queue.SkipRefused || s[0].Error != turnSendRefused {
 		t.Errorf("told %+v", s)
 	}
 }

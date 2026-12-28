@@ -49,7 +49,7 @@ type Session struct {
 	// OpenedBy is the session that opened this one, as its session.created says:
 	// what an archive follows (openBelowSQL). Origin is the first turn's, which
 	// another session may have asked for.
-	OpenedBy string `json:"opened_by,omitempty" doc:"The session that opened this one by asking for work or handing over a command. Archiving that session archives this one too. Absent when no session opened it. It can differ from origin, which is of the first turn."`
+	OpenedBy string `json:"opened_by,omitempty" doc:"The session that opened this one by asking for work or handing over a command. Archiving that session archives this one too. Absent when no session did, when a turn opened it with report none, and when a step of an automation's run did: it is below none. It can differ from origin, which is of the first turn."`
 	// Usage sums the model.responded events that carried usage. It is nil when
 	// none did: absent usage is unknown, never zero.
 	Usage *event.Usage `json:"usage" doc:"Sums the replies that carried usage. Null when none did: unknown, never zero."`
@@ -259,7 +259,7 @@ func (s *Store) SetArchived(e event.Event) (out event.Event, changed bool, err e
 }
 
 // openBelowSQL is every session below ?1 that is not archived, oldest first:
-// those it opened by asking, as their session.created says (SessionAsker), at
+// those it opened by asking, as their session.created says (SessionOpening), at
 // any depth, below an archived one too. UNION keeps each once, so a circle ends.
 const openBelowSQL = `WITH RECURSIVE opened(session, opener, seq) AS MATERIALIZED (
 		SELECT session, json_extract(data, '$.origin.session'), seq FROM events

@@ -90,6 +90,14 @@ func (c *caller) maker() queue.Maker {
 	return queue.MakerOf(c.cause(), c.Session, c.Turn, key)
 }
 
+// ownersOf are the keys a session c opens belongs to.
+func (a *API) ownersOf(c *caller) ([]string, error) {
+	if a.cfg.Queue == nil {
+		return nil, nil
+	}
+	return a.cfg.Queue.Owners(queue.DefaultTeam, c.maker())
+}
+
 // cause is what causes what c makes. This, runCause and timerCause are where a
 // queue.Cause is made (queue/carries.go).
 func (c *caller) cause() queue.Cause {

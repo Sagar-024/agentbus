@@ -8,7 +8,7 @@ package api
 // what it may start each time, and not only when it was made.
 //
 // A timer a turn made reaches no further than that turn's own asks do: its
-// session is in the turn's branch, its folder one of the turn's own, and its
+// session is one the turn may send to, its folder one of the turn's own, and its
 // agent works in a copy when the turn did (checkTimerTurn). Without that a turn
 // in a copy could have work done outside it by asking for it a minute later.
 
@@ -403,19 +403,19 @@ func (a *API) checkTimerTurn(w http.ResponseWriter, c *caller, body TurnRequest)
 	}
 	switch {
 	case body.Session != "":
-		in, err := a.inBranch(made.g, body.Session)
+		in, err := a.maySendTo(made.g, body.Session)
 		if err != nil {
 			a.internal(w)
 			return ag, false
 		}
 		if !in {
-			writeError(w, http.StatusForbidden, turnBranchRefused)
+			writeError(w, http.StatusForbidden, turnSendRefused)
 			return ag, false
 		}
 	case body.Folder == "" && body.FolderRef == "":
 		scratch = ids.SessionID(made.g.Session) // some scratch: which one is nothing to the check
 	case !policy.Of(ag.Mode).Within(made.g.Policy):
-		writeError(w, http.StatusForbidden, turnBranchRefused)
+		writeError(w, http.StatusForbidden, turnSendRefused)
 		return ag, false
 	}
 	return ag, a.mayAskUnboxed(w, &caller{Grant: made.g, limits: made.agentLimits}, scratch, ag)

@@ -157,7 +157,7 @@ func TestEveryNameSaysWhatItNames(t *testing.T) {
 		}
 	}
 	// Of an event itself, and of a turn's origin, the walker reads these alone.
-	for ty, want := range map[reflect.Type]string{reflect.TypeFor[event.Event](): "By JobSession", reflect.TypeFor[event.Origin](): "Title"} {
+	for ty, want := range map[reflect.Type]string{reflect.TypeFor[event.Event](): "Owners By JobSession", reflect.TypeFor[event.Origin](): "Title"} {
 		var got []string
 		for i := range ty.NumField() {
 			if f := ty.Field(i); f.Tag.Get("names") != "" {

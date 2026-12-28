@@ -335,23 +335,23 @@ func (s *Store) SessionReviews(session string) (turn, workspace string, err erro
 	return t.String, w.String, nil
 }
 
-// SessionAsker reads the session that opened session (its session.created
-// origin), set when a turn token created the session so only that token's tree
-// may start the session's turn. found is false (asker "") when the session has
-// no session.created or it was opened by an API key (no asker). It is the
-// one source askChecks uses to tell an asked session from any other session in
-// the same workspace.
-func (s *Store) SessionAsker(session string) (asker string, found bool, err error) {
-	var a sql.NullString
-	err = s.r.QueryRow(`SELECT json_extract(data, '$.origin.session') FROM events
-		WHERE kind = ? AND session = ? ORDER BY seq LIMIT 1`, string(event.SessionCreated), session).Scan(&a)
+// SessionOpening is what session's session.created says of who opened it: its
+// origin, whose Session is the one it is below, and the keys it belongs to. Both are
+// empty for a session with none; no owners also for one from before 0.7.6.
+func (s *Store) SessionOpening(session string) (by event.Origin, owners []string, err error) {
+	var origin, keys string
+	err = s.r.QueryRow(`SELECT COALESCE(json_extract(data, '$.origin'), '{}'), COALESCE(json_extract(data, '$.owners'), '[]') FROM events
+		WHERE kind = ? AND session = ? ORDER BY seq LIMIT 1`, string(event.SessionCreated), session).Scan(&origin, &keys)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
+		return by, nil, nil
+	}
+	if err == nil {
+		err = errors.Join(json.Unmarshal([]byte(origin), &by), json.Unmarshal([]byte(keys), &owners))
 	}
 	if err != nil {
-		return "", false, fmt.Errorf("store: read session asker: %w", err)
+		return event.Origin{}, nil, fmt.Errorf("store: read who opened a session: %w", err)
 	}
-	return a.String, a.String != "", nil
+	return by, owners, nil
 }
 
 // WorkspaceMaker is the session whose turn made workspace id (its
