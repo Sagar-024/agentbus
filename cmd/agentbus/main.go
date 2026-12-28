@@ -2135,17 +2135,27 @@ func wallRefused(dir string) ([]engine.WallRefusal, bool) {
 	return out, incomplete
 }
 
-// wallError is why a wall was not built, in fixed words: a folder the turn
-// uses inside a folder the wall hides whole (the runner's folder set inside
-// control's data folder) is told apart.
+// wallError is why a wall was not built, in fixed words, each cause told
+// apart: only a write that failed says so, and a refusal by the check of the
+// wall's settings (wall.Check) says it was refused.
 func wallError(err error) error {
-	if errors.Is(err, wall.ErrScratchPath) {
+	switch {
+	case errors.Is(err, wall.ErrScratchPath):
 		return errors.New("the session's scratch folder is not where it should be on this machine (a link is on the way to it), so no wall was built and the turn did not start")
-	}
-	if errors.Is(err, wall.ErrInData) {
+	case errors.Is(err, wall.ErrInData):
 		return errors.New("a folder this turn uses is inside a folder every walled turn is kept out of, the runner's state folder or control's data folder: set AGENTBUS_RUNNER_HOME to a folder outside AGENTBUS_HOME")
+	case errors.Is(err, wall.ErrOverOwn):
+		return errors.New("the folder this turn works in holds AgentBus's own folders, which the wall could not keep it from writing: use a folder that does not")
+	case errors.Is(err, wall.ErrPattern):
+		return errors.New("the check of its settings refused them: a path in them has a character the wall reads as a pattern (*, ?, [ or ])")
+	case errors.Is(err, wall.ErrUnprotected):
+		return errors.New("the check of its settings refused them: it could not show that they keep the turn out of every protected folder")
+	case errors.Is(err, wall.ErrWay):
+		return errors.New("a folder on the way to the turn's own folders could not be read, or is a link")
+	case errors.Is(err, wall.ErrFiles):
+		return errors.New("its settings could not be written")
 	}
-	return errors.New("its settings could not be written")
+	return errors.New("it could not be built")
 }
 
 // testPackages is the folder of fixture packages a test names, or "". Never in
