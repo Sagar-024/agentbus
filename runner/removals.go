@@ -29,7 +29,8 @@ import (
 
 // orderFolder is the folder in the runner's state that keeps, by session home
 // ("s.<session>") and by copy ("c.<key>"), the record's place of the latest
-// turn that ran there.
+// turn that ran there. The marks of the scratches this runner made are beside
+// them (scratchMark).
 const orderFolder = "record-order"
 
 // orderPath is the file of name in orderFolder, or "" when the runner keeps no

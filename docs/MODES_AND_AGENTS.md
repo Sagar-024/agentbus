@@ -33,7 +33,8 @@ The reply names the new session and its first turn.
   Every other scratch, and your folder, keep the wall's guard of `.git/hooks`
   and `.git/config`.
 - **The scratch is not storage.** It is removed once every session that works in
-  it is archived.
+  it is archived. If it goes missing from its machine before that, the session's
+  next turn does not start, and says so and how to go on.
 - **The runner must be 0.7.5 or later.** Until one is, the turn waits.
 
 To work on a folder, add `folder`, its name in `GET /api/v0/folders`.
