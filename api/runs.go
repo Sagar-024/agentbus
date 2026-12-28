@@ -204,7 +204,7 @@ func (a *API) run(w http.ResponseWriter, r *http.Request) {
 	var named agents.Agent
 	if body.Agent != "" {
 		var ok bool
-		if named, ok = a.turnAgent(w, body.Agent, k); !ok {
+		if named, ok = a.turnAgent(w, body.Agent, ids.SessionID(body.Session), k); !ok {
 			return
 		}
 	}
@@ -493,14 +493,16 @@ func (a *API) sessionTurnAgent(w http.ResponseWriter, r *http.Request, session i
 	case asked != "":
 		return named, true
 	}
-	return a.turnAgent(w, bound, key)
+	return a.turnAgent(w, bound, session, key)
 }
 
 // turnAgent is the saved agent a turn names, or false once it has answered
 // why the turn cannot start. A retry of a request whose agent was removed
 // since gets a stand-in: the queue matches the key against the request as
-// asked, the agent by its id, and answers with the first job.
-func (a *API) turnAgent(w http.ResponseWriter, id ids.AgentID, key queue.Asked) (agents.Agent, bool) {
+// asked, the agent by its id, and answers with the first job. session is the
+// one the turn goes on in, "" for none: when the removed agent is its own, the
+// refusal says the session is over, since no other agent runs in it.
+func (a *API) turnAgent(w http.ResponseWriter, id ids.AgentID, session ids.SessionID, key queue.Asked) (agents.Agent, bool) {
 	var retried func() (bool, error)
 	if key.Key != "" && sessionID.MatchString(string(id)) {
 		retried = func() (bool, error) { return a.cfg.Queue.HasAskedKey(queue.DefaultTeam, key) }
@@ -511,6 +513,15 @@ func (a *API) turnAgent(w http.ResponseWriter, id ids.AgentID, key queue.Asked) 
 		a.internal(w)
 		return agents.Agent{}, false
 	case errors.Is(why, agents.ErrRemoved):
+		if session != "" {
+			switch bound, found, err := a.cfg.Store.SessionAgent(session); {
+			case err != nil:
+				a.internal(w)
+				return agents.Agent{}, false
+			case found && bound == id:
+				why = sessionAgentRemoved(session)
+			}
+		}
 		writeError(w, http.StatusForbidden, why.Error())
 		return agents.Agent{}, false
 	case why != nil:
@@ -518,6 +529,12 @@ func (a *API) turnAgent(w http.ResponseWriter, id ids.AgentID, key queue.Asked) 
 		return agents.Agent{}, false
 	}
 	return ag, true
+}
+
+// sessionAgentRemoved is why a turn in session, whose own agent was removed, is
+// refused, and the way on (#410).
+func sessionAgentRemoved(session ids.SessionID) error {
+	return errors.New("This session's agent was removed, so the session takes no more turns. To go on, start a new session and ask its agent to continue from session " + string(session) + ".")
 }
 
 // agentRemoved is why a turn on a removed agent is refused: 403, as for any
