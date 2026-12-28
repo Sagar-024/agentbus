@@ -306,13 +306,13 @@ func TestARemovalAskedAgainStopsWhatTheFirstLeft(t *testing.T) {
 		t.Fatal(there, err)
 	}
 	wait := x.atStop(1, true, func() {})
-	if err := x.api.endAutomation(&m.Automation, "", "", nil); !errors.Is(err, errTimerFault) || !wait() {
+	if err := x.api.endAutomation(&m.Automation, nil, "", nil); !errors.Is(err, errTimerFault) || !wait() {
 		t.Fatalf("the first removal: %v", err)
 	}
 	if open := x.openTurns(t); !slices.Contains(open, turn) {
 		t.Fatalf("the queue heard of the first: %v", open)
 	}
-	if err := x.api.endAutomation(&m.Automation, "", "", nil); err != nil {
+	if err := x.api.endAutomation(&m.Automation, nil, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if open := x.openTurns(t); slices.Contains(open, turn) || !slices.Contains(open, left.Turn) {

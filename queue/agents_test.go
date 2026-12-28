@@ -130,15 +130,15 @@ func TestAWaitingTurnIsHeldToItsKeysAtTheTake(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			q, _ := open(t)
-			first, _, err := q.CreateKey(DefaultTeam, "first", false, policy.Spec{}, "", "h-first", time.Now())
+			first, _, err := q.CreateKey(DefaultTeam, "first", false, policy.Spec{}, nil, "h-first", time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
-			maker, _, err := q.CreateKey(DefaultTeam, "maker", false, policy.Spec{}, "", "h-maker", time.Now())
+			maker, _, err := q.CreateKey(DefaultTeam, "maker", false, policy.Spec{}, nil, "h-maker", time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
-			own, err := q.AddAgent("a_waits", json.RawMessage(`{"id":"a_waits"}`), policy.Spec{}, agentrow.Change{Ref: maker.ID, Keys: []string{"a_waits"}})
+			own, err := q.AddAgent("a_waits", json.RawMessage(`{"id":"a_waits"}`), policy.Spec{}, agentrow.Change{Asker: byRef(maker.ID), Keys: []string{"a_waits"}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -174,7 +174,7 @@ func TestEveryKeysMakingAndEndIsDue(t *testing.T) {
 	t.Cleanup(func() { q.Close() })
 	mk := func(name string, signIn bool, by string) Key {
 		t.Helper()
-		k, _, err := q.CreateKeyBy(DefaultTeam, name, signIn, policy.Spec{}, by, "h-"+name, json.RawMessage(`{"kind":"person"}`), now)
+		k, _, err := q.CreateKeyBy(DefaultTeam, name, signIn, policy.Spec{}, byRef(by), "h-"+name, json.RawMessage(`{"kind":"person"}`), now)
 		if err != nil {
 			t.Fatal(err)
 		}

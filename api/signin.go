@@ -126,7 +126,7 @@ func (a *API) newSignInCode(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	c := callerOf(r)
 	var code string
-	err := a.making(r, func() error {
+	err := a.withLive(r, func() error {
 		code = a.recordedCode(c.actor())
 		return nil
 	})
@@ -205,8 +205,8 @@ func (a *API) signIn(w http.ResponseWriter, r *http.Request) {
 	// open's socket made the code (found in review, 2026-12-09 and
 	// 2026-12-10).
 	made, err := a.makeKey(signInKeyName(r.Header.Get("User-Agent"), a.cfg.Now()), true, taken.by, policy.Spec{})
-	if errors.Is(err, queue.ErrMakerRevoked) {
-		// The code's maker is below a revoked key (queue.Live): its codes
+	if errors.Is(err, queue.ErrMakerRevoked) || errors.Is(err, queue.ErrRunEnded) {
+		// The code's maker is below a revoked key (queue.Live), or a stopped run: its codes
 		// trade for nothing, one stored as the revoke landed included. A
 		// maker turn that only stopped or finished ends nothing.
 		writeError(w, http.StatusUnauthorized, "the sign-in code is wrong, used or expired; run agentbus open for a new link")

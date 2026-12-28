@@ -39,14 +39,14 @@ func TestAskUpdateIsHeard(t *testing.T) {
 	q, _ := open(t)
 	r := runner(t, q, 4)
 	queued := job(t, q, "k0")
-	if err := q.AskUpdate(DefaultTeam, queued.Turn); !errors.Is(err, ErrNotFound) {
+	if err := q.AskUpdate(DefaultTeam, queued.Turn, nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a queued turn: %v, want ErrNotFound", err)
 	}
 	_, a := take(t, q, r)
 	if _, _, err := q.Start(r.ID, a.ID, a.Number, lease); err != nil {
 		t.Fatal(err)
 	}
-	if err := q.AskUpdate(DefaultTeam, queued.Turn); !errors.Is(err, ErrNoCopy) {
+	if err := q.AskUpdate(DefaultTeam, queued.Turn, nil); !errors.Is(err, ErrNoCopy) {
 		t.Fatalf("a turn on the person's folder: %v, want ErrNoCopy", err)
 	}
 	j, at := copyTurnAt(t, q, r, "w1", "fld_1", true)
@@ -54,7 +54,7 @@ func TestAskUpdateIsHeard(t *testing.T) {
 		t.Fatalf("before an ask: %+v, %v", u, err)
 	}
 	for i := 1; i <= 2; i++ {
-		if err := q.AskUpdate(DefaultTeam, j.Turn); err != nil {
+		if err := q.AskUpdate(DefaultTeam, j.Turn, nil); err != nil {
 			t.Fatal(err)
 		}
 		if u, err := q.AttemptUpdate(r.ID, at.ID, at.Number); err != nil || u == nil || u.Asks != i || u.Base != "" {
@@ -189,7 +189,7 @@ func TestApplyWaitsForATurnThatTookInTheFolder(t *testing.T) {
 	if busy, err := q.turnUpdating(DefaultTeam, ws); err != nil || busy {
 		t.Fatalf("before the ask: updating %v, %v", busy, err)
 	}
-	if err := q.AskUpdate(DefaultTeam, nj.Turn); err != nil {
+	if err := q.AskUpdate(DefaultTeam, nj.Turn, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := q.Apply(DefaultTeam, t1.Turn); !errors.Is(err, ErrUpdateInTurn) {
@@ -231,11 +231,11 @@ func TestAskUpdateWaitsForAnApply(t *testing.T) {
 	if err != nil || !created {
 		t.Fatalf("apply: %v %v", created, err)
 	}
-	if err := q.AskUpdate(DefaultTeam, nj.Turn); !errors.Is(err, ErrApplyBusy) {
+	if err := q.AskUpdate(DefaultTeam, nj.Turn, nil); !errors.Is(err, ErrApplyBusy) {
 		t.Fatalf("an ask while the apply runs: %v, want ErrApplyBusy", err)
 	}
 	endApply(t, q, rn, Finished, "", Result{Apply: &ApplyResult{Files: []string{"a.txt"}}})
-	if err := q.AskUpdate(DefaultTeam, nj.Turn); err != nil {
+	if err := q.AskUpdate(DefaultTeam, nj.Turn, nil); err != nil {
 		t.Fatalf("an ask once the apply ended: %v", err)
 	}
 	again, created, err := q.Apply(DefaultTeam, t1.Turn)

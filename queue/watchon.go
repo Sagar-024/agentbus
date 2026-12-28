@@ -3,7 +3,7 @@ package queue
 // An on over a session: "when a turn of session S completes, deliver its reply
 // to session T". It is the public on (POST /api/v0/ons, 0.6.8): an event kind
 // on the record and a filter, never one turn. Opening a session with a turn's
-// token registers one for the opener (api/on.go, reportToOpener), which is how
+// token registers one for the opener (api/on.go, reportBackOn), which is how
 // ask_agent, review_turn and run_command hear back.
 //
 // When it delivers is its report (his call, 0.6.11: asked work reports back

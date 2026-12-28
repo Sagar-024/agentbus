@@ -36,7 +36,7 @@ func TestRevokeOnlyMarksTheKey(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	mk := func(name, madeBy string) Key {
 		t.Helper()
-		k, _, err := q.CreateKey(DefaultTeam, name, false, policy.Spec{}, madeBy, "h-"+name, now)
+		k, _, err := q.CreateKey(DefaultTeam, name, false, policy.Spec{}, byRef(madeBy), "h-"+name, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -86,7 +86,7 @@ func TestRevokeOnlyMarksTheKey(t *testing.T) {
 func TestNothingNewBelowAnEndedKey(t *testing.T) {
 	q := keysQueue(t)
 	now := time.Unix(1_800_000_000, 0)
-	k, _, err := q.CreateKey(DefaultTeam, "leaked", false, policy.Spec{}, "", "h-leaked", now)
+	k, _, err := q.CreateKey(DefaultTeam, "leaked", false, policy.Spec{}, nil, "h-leaked", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,10 +119,10 @@ func TestNothingNewBelowAnEndedKey(t *testing.T) {
 			t.Errorf("%s: %v, want it refused, naming %s", name, err, k.ID)
 		}
 	}
-	if _, _, err := q.CreateKey(DefaultTeam, "late", false, policy.Spec{}, parent.Turn, "h-late", now); !errors.Is(err, ErrMakerRevoked) {
+	if _, _, err := q.CreateKey(DefaultTeam, "late", false, policy.Spec{}, byRef(parent.Turn), "h-late", now); !errors.Is(err, ErrMakerRevoked) {
 		t.Errorf("a key its turn makes: %v", err)
 	}
-	if _, err := q.AddAgent("a_late", json.RawMessage(`{"id":"a_late"}`), policy.Spec{}, agentrow.Change{Ref: parent.Turn, Keys: []string{"a_late"}}); !errors.Is(err, ErrTreeRevoked) {
+	if _, err := q.AddAgent("a_late", json.RawMessage(`{"id":"a_late"}`), policy.Spec{}, agentrow.Change{Asker: byRef(parent.Turn), Keys: []string{"a_late"}}); !errors.Is(err, ErrTreeRevoked) {
 		t.Errorf("an agent its turn makes: %v", err)
 	}
 	// With the agent's key ended alone, each of those is refused.
@@ -151,7 +151,7 @@ func TestAContinueNeedsTheTurnsKeys(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			q, _ := open(t)
 			r := runner(t, q, 1)
-			k, _, err := q.CreateKey(DefaultTeam, "asked", false, policy.Spec{}, "", "h-asked", time.Now())
+			k, _, err := q.CreateKey(DefaultTeam, "asked", false, policy.Spec{}, nil, "h-asked", time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -185,7 +185,7 @@ func TestSignInRotationEndsNothingItMade(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	var oldest Key
 	for i := 0; i < MaxSignInKeys; i++ {
-		k, _, err := q.CreateKey(DefaultTeam, "cockpit", true, policy.Spec{}, "", fmt.Sprintf("h-sign-%d", i), now.Add(time.Duration(i)*time.Second))
+		k, _, err := q.CreateKey(DefaultTeam, "cockpit", true, policy.Spec{}, nil, fmt.Sprintf("h-sign-%d", i), now.Add(time.Duration(i)*time.Second))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -193,15 +193,15 @@ func TestSignInRotationEndsNothingItMade(t *testing.T) {
 			oldest = k
 		}
 	}
-	made, _, err := q.CreateKey(DefaultTeam, "made by the sign-in", false, policy.Spec{}, oldest.ID, "h-made", now)
+	made, _, err := q.CreateKey(DefaultTeam, "made by the sign-in", false, policy.Spec{}, byRef(oldest.ID), "h-made", now)
 	if err != nil || made.MadeBy != oldest.MadeBy {
 		t.Fatalf("a key a sign-in made: %+v %v, want made by the sign-in's maker %s", made, err, oldest.MadeBy)
 	}
-	agentKey, err := q.AddAgent("a_made", []byte(`{"id":"a_made"}`), policy.Spec{}, agentrow.Change{Ref: oldest.ID, Keys: []string{"a_made"}})
+	agentKey, err := q.AddAgent("a_made", []byte(`{"id":"a_made"}`), policy.Spec{}, agentrow.Change{Asker: byRef(oldest.ID), Keys: []string{"a_made"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, evicted, err := q.CreateKey(DefaultTeam, "cockpit", true, policy.Spec{}, "", "h-more", now.Add(time.Hour))
+	_, evicted, err := q.CreateKey(DefaultTeam, "cockpit", true, policy.Spec{}, nil, "h-more", now.Add(time.Hour))
 	if err != nil || evicted == nil || evicted.ID != oldest.ID {
 		t.Fatalf("the eleventh sign-in evicted %+v, err %v; want the oldest", evicted, err)
 	}
@@ -292,7 +292,7 @@ func TestAnAgentIsRuledFromAbove(t *testing.T) {
 	q := keysQueue(t)
 	add := func(id, by string) string {
 		t.Helper()
-		key, err := q.AddAgent(id, json.RawMessage(`{}`), policy.Spec{}, agentrow.Change{Ref: by})
+		key, err := q.AddAgent(id, json.RawMessage(`{}`), policy.Spec{}, agentrow.Change{Asker: byRef(by)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -302,30 +302,30 @@ func TestAnAgentIsRuledFromAbove(t *testing.T) {
 	below := add("a_below", above)
 	beside := add("a_beside", testRoot(t, q).ID)
 	lose := policy.CopyLines()
-	if err := q.SetAgent("a_above", json.RawMessage(`{"x":1}`), lose, agentrow.Change{Ref: below}); !errors.Is(err, ErrNotAbove) {
+	if err := q.SetAgent("a_above", json.RawMessage(`{"x":1}`), lose, agentrow.Change{Asker: byRef(below)}); !errors.Is(err, ErrNotAbove) {
 		t.Errorf("changed from below: %v", err)
 	}
-	if err := q.RemoveAgent("a_above", agentrow.Change{Ref: below}); !errors.Is(err, ErrNotAbove) {
+	if err := q.RemoveAgent("a_above", agentrow.Change{Asker: byRef(below)}); !errors.Is(err, ErrNotAbove) {
 		t.Errorf("removed from below: %v", err)
 	}
 	if k, err := q.Key(DefaultTeam, above); err != nil || k.Version != 1 {
 		t.Errorf("its key after both: %+v %v", k, err)
 	}
-	if err := q.SetAgent("a_above", json.RawMessage(`{"x":1}`), nil, agentrow.Change{Ref: beside}); !errors.Is(err, ErrNotAbove) {
+	if err := q.SetAgent("a_above", json.RawMessage(`{"x":1}`), nil, agentrow.Change{Asker: byRef(beside)}); !errors.Is(err, ErrNotAbove) {
 		t.Errorf("changed from beside: %v", err)
 	}
-	if err := q.RemoveAgent("a_above", agentrow.Change{Ref: beside}); !errors.Is(err, ErrNotAbove) {
+	if err := q.RemoveAgent("a_above", agentrow.Change{Asker: byRef(beside)}); !errors.Is(err, ErrNotAbove) {
 		t.Errorf("removed from beside: %v", err)
 	}
 	for _, by := range []string{above, testRoot(t, q).ID, ""} {
-		if err := q.SetAgent("a_above", json.RawMessage(`{"x":2}`), nil, agentrow.Change{Ref: by}); err != nil {
+		if err := q.SetAgent("a_above", json.RawMessage(`{"x":2}`), nil, agentrow.Change{Asker: byRef(by)}); err != nil {
 			t.Errorf("changed by %s: %v", by, err)
 		}
 	}
-	if err := q.RemoveAgent("a_below", agentrow.Change{Ref: above}); err != nil {
+	if err := q.RemoveAgent("a_below", agentrow.Change{Asker: byRef(above)}); err != nil {
 		t.Errorf("removed from above: %v", err)
 	}
-	if err := q.RemoveAgent("a_above", agentrow.Change{Ref: testRoot(t, q).ID}); err != nil {
+	if err := q.RemoveAgent("a_above", agentrow.Change{Asker: byRef(testRoot(t, q).ID)}); err != nil {
 		t.Errorf("removed by the root: %v", err)
 	}
 }
@@ -341,10 +341,10 @@ func TestAnOnIsRemovedFromAbove(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := q.RemoveOnBy(DefaultTeam, o.ID, beside.ID); !errors.Is(err, ErrNotAbove) {
+		if err := q.RemoveOnBy(DefaultTeam, o.ID, byRef(beside.ID)); !errors.Is(err, ErrNotAbove) {
 			t.Errorf("removed from beside: %v", err)
 		}
-		if err := q.RemoveOnBy(DefaultTeam, o.ID, by); err != nil {
+		if err := q.RemoveOnBy(DefaultTeam, o.ID, byRef(by)); err != nil {
 			t.Errorf("removed by %q: %v", by, err)
 		}
 	}
@@ -449,7 +449,7 @@ func TestKeysMixInNoTurnAndNoOn(t *testing.T) {
 func TestASignInsEndReachesNoWork(t *testing.T) {
 	q := keysQueue(t)
 	held := madeKey(t, q, "held", "", policy.Spec{})
-	in, _, err := q.CreateKey(DefaultTeam, "cockpit, Dec 28", true, policy.Spec{}, held.ID, "h-in", time.Unix(1_800_000_000, 0))
+	in, _, err := q.CreateKey(DefaultTeam, "cockpit, Dec 28", true, policy.Spec{}, byRef(held.ID), "h-in", time.Unix(1_800_000_000, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -495,7 +495,7 @@ func TestSignInAfterTheRootIsRevoked(t *testing.T) {
 	if _, _, err := q.Create(DefaultTeam, KindTurn, "", spec, Links{}); !errors.Is(err, ErrTreeRevoked) {
 		t.Fatalf("a turn with every key ended: %v, want ErrTreeRevoked", err)
 	}
-	k, _, err := q.CreateKey(DefaultTeam, "cockpit", true, policy.Spec{}, "", "h-back", now)
+	k, _, err := q.CreateKey(DefaultTeam, "cockpit", true, policy.Spec{}, nil, "h-back", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -521,7 +521,7 @@ func TestAKeysEndIsTimedUnderTheLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { q.Close() })
-	k, _, err := q.CreateKey(DefaultTeam, "k", false, policy.Spec{}, "", "h-k", time.Unix(1, 0))
+	k, _, err := q.CreateKey(DefaultTeam, "k", false, policy.Spec{}, nil, "h-k", time.Unix(1, 0))
 	if err != nil {
 		t.Fatal(err)
 	}

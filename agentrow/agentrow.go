@@ -25,11 +25,14 @@ type Row struct {
 	Key string
 }
 
+// Asker is who asks for a change, as the queue knows them (*queue.By). It is no id:
+// a caller may belong to several keys, and an id names one.
+type Asker interface{ Asks() }
+
 // Change is who changes an agent, and what the record says of it.
 type Change struct {
-	// Ref is the key (key_...) or the turn (t_...) that asks; "" is the person
-	// with none.
-	Ref string
+	// Asker is who asks; nil is the person with no key.
+	Asker Asker
 	// By is the same as the record's event.By in JSON.
 	By json.RawMessage
 	// Keys are the names of what changed: the agent's id, id.field, or

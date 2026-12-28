@@ -218,13 +218,13 @@ func (a *API) endRun(of *event.Automation, state, step string, why reason, outpu
 	})
 }
 
-// stopRuns is a stop, asked by ref, as one write (queue.Stop): the record gets first,
+// stopRuns is a stop, asked by asker, as one write (queue.Stop): the record gets first,
 // the removal of automation when it is one, the ends of the runs that open answers, for
 // why, and those of the open runs below them, all by by. open is asked in the hold: what
 // it finds is what the stop reaches, and by is the author of the first stop when
 // this one repeats it.
-func (a *API) stopRuns(ref, automation, why string, open func() (first, runs []event.Event, by *event.By, err error)) error {
-	err := a.cfg.Queue.Stop(queue.DefaultTeam, ref, automation, func() (stopped []string, err error) {
+func (a *API) stopRuns(asker *queue.By, automation, why string, open func() (first, runs []event.Event, by *event.By, err error)) error {
+	err := a.cfg.Queue.Stop(queue.DefaultTeam, asker, automation, func() (stopped []string, err error) {
 		evs, runs, by, err := open()
 		if err != nil {
 			return nil, err
@@ -265,13 +265,13 @@ func (a *API) stopWrote(held bool) error {
 	return a.stopping(held)
 }
 
-// stopRun stops the run that start began, by by, asked by ref. One stopped before is
+// stopRun stops the run that start began, by by, asked by asker, nil for control. One stopped before is
 // stopped again as it was then, by who did: so the reactor finishes a stop that control
 // stopped in. One that ended by itself stays so, and stopped is false; so it is of one
 // that waits for its key's end. What such a run left at work is stopped all the same.
-func (a *API) stopRun(start event.Event, by *event.By, ref string) (stopped bool, err error) {
+func (a *API) stopRun(start event.Event, by *event.By, asker *queue.By) (stopped bool, err error) {
 	run := start.Automation.Run
-	err = a.stopRuns(ref, "", "the run was stopped", func() (_, runs []event.Event, _ *event.By, err error) {
+	err = a.stopRuns(asker, "", "the run was stopped", func() (_, runs []event.Event, _ *event.By, err error) {
 		was, err := a.cfg.Store.EventsByID(runEndedID(run))
 		if err != nil || len(was) > 0 && was[0].State != queue.TurnCanceled {
 			return nil, nil, nil, err
@@ -668,7 +668,7 @@ func (a *API) postRunStop(w http.ResponseWriter, r *http.Request, id string) {
 		writeError(w, http.StatusNotFound, noRun)
 		return
 	}
-	stopped, err := a.stopRun(evs[0], jobs.EventBy(callerOf(r).actor()), callerRef(r))
+	stopped, err := a.stopRun(evs[0], jobs.EventBy(askedBy(r)), askedBy(r))
 	if a.writeKeyEnded(w, r, err) {
 		return
 	}

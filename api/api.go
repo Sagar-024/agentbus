@@ -217,8 +217,8 @@ type API struct {
 	// and before the route's handler runs: a test hook to land a revocation in
 	// that gap (routes.go).
 	beforeServe func(*http.Request)
-	// afterRecord, when set, runs once a one-call first turn's plan is in
-	// the record, inside its job's write: an error from it fails that write
+	// afterRecord, when set, runs once a new session's plan is in
+	// the record, inside the queue's write of it, a first turn's too: an error from it fails that write
 	// as a failed commit would, after the record took the plan. Tests only.
 	afterRecord func() error
 	// stopping, when set, runs in a stop (stopRuns) between its two commits, the

@@ -325,7 +325,7 @@ func (a *API) createTool(w http.ResponseWriter, r *http.Request) {
 	// The change and the rebuild it triggers are one critical section, so two
 	// changes at once cannot publish a snapshot that misses one.
 	var saved toolreg.Tool
-	err := a.making(r, func() error {
+	err := a.withLive(r, func() error {
 		a.toolsMu.Lock()
 		defer a.toolsMu.Unlock()
 		var err error

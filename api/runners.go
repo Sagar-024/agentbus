@@ -337,7 +337,7 @@ func (a *API) approveMachine(w http.ResponseWriter, r *http.Request, id string) 
 		writeError(w, http.StatusNotFound, "this service keeps no job queue")
 		return
 	}
-	_, err := a.cfg.Jobs.ApproveLoginBy(id, body.Code, callerRef(r))
+	_, err := a.cfg.Jobs.ApproveLoginBy(id, body.Code, askedBy(r))
 	switch {
 	case a.writeKeyEnded(w, r, err):
 	case errors.Is(err, queue.ErrNotFound):
@@ -364,7 +364,7 @@ func (a *API) refuseMachine(w http.ResponseWriter, r *http.Request, id string) {
 		writeError(w, http.StatusNotFound, "this service keeps no job queue")
 		return
 	}
-	err := a.cfg.Jobs.RefuseLoginBy(id, callerRef(r))
+	err := a.cfg.Jobs.RefuseLoginBy(id, askedBy(r))
 	switch {
 	case a.writeKeyEnded(w, r, err):
 	case errors.Is(err, queue.ErrNotFound):
@@ -387,7 +387,7 @@ func (a *API) removeRunner(w http.ResponseWriter, r *http.Request, id string) {
 		writeError(w, http.StatusNotFound, "this service keeps no job queue")
 		return
 	}
-	err := a.cfg.Jobs.RemoveRunnerBy(id, callerRef(r))
+	err := a.cfg.Jobs.RemoveRunnerBy(id, askedBy(r))
 	switch {
 	case a.writeKeyEnded(w, r, err):
 	case errors.Is(err, queue.ErrNotFound):
@@ -431,7 +431,7 @@ func (a *API) setTurnsAtOnce(w http.ResponseWriter, r *http.Request, id string) 
 		writeError(w, http.StatusNotFound, "this service keeps no job queue")
 		return
 	}
-	rn, err := a.cfg.Queue.SetTurnsAtOnceBy(queue.DefaultTeam, id, n, callerRef(r))
+	rn, err := a.cfg.Queue.SetTurnsAtOnceBy(queue.DefaultTeam, id, n, askedBy(r))
 	switch {
 	case a.writeKeyEnded(w, r, err):
 	case errors.Is(err, queue.ErrNotFound):

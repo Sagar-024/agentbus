@@ -281,15 +281,11 @@ func (a *API) setSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case !isInteg:
-		err = a.making(r, func() error { _, err := set(); return err })
+		err = a.withLive(r, func() error { _, err := set(); return err })
 	case a.cfg.Integrations == nil:
 		err = integration.ErrNotFound
 	default:
-		c, ok := a.integrationCaller(w, r)
-		if !ok {
-			return
-		}
-		err = a.cfg.Integrations.Bind(c, integ, set)
+		err = a.cfg.Integrations.Bind(integrationCaller(r), integ, set)
 	}
 	a.forgetKeyModels(n)
 	switch {

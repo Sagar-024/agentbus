@@ -62,7 +62,7 @@ import (
 // KeyStore keeps the person's API keys by hash. Control's is its queue
 // (queue/keys.go).
 type KeyStore interface {
-	CreateKeyBy(team, name string, signIn bool, spec policy.Spec, madeBy, keyHash string, actor json.RawMessage, now time.Time) (queue.Key, *queue.Key, error)
+	CreateKeyBy(team, name string, signIn bool, spec policy.Spec, by *queue.By, keyHash string, actor json.RawMessage, now time.Time) (queue.Key, *queue.Key, error)
 	// SettleDue gives what the store owes the record: each key's making,
 	// change and end, marked in the write that did it (jobs.RecordDue).
 	SettleDue(page int, write func(queue.Due) error, aside func(queue.Due)) (int, error)
@@ -73,15 +73,15 @@ type KeyStore interface {
 	// KeyName is a key's name, a revoked one's too.
 	KeyName(team, id string) (string, error)
 	// UpdateKey changes a key's policy, from the version it was read at,
-	// asked by by, a key or a turn (queue.UpdateKey).
-	UpdateKey(team, id, by string, version int, spec policy.Spec, actor json.RawMessage, now time.Time) (queue.Key, error)
+	// asked by by (queue.UpdateKey).
+	UpdateKey(team, id string, by *queue.By, version int, spec policy.Spec, actor json.RawMessage, now time.Time) (queue.Key, error)
 	// MadeBelow is what a revoke of a key would end (queue.MadeBelow).
 	MadeBelow(team, id string) ([]queue.Key, []queue.On, error)
 	// OpenWork is a key's turns not over yet, and their ons, a revoked key's
 	// too (queue.OpenWork).
 	OpenWork(team, id string) (turns []queue.Job, ons []queue.On, found bool, err error)
 	RevokeKey(team, id string) (queue.Key, error)
-	RevokeKeyBy(team, id, by string, actor json.RawMessage) (queue.Key, error)
+	RevokeKeyBy(team, id string, by *queue.By, actor json.RawMessage) (queue.Key, error)
 	KeyUsed(id string, now time.Time) error
 	// Live is the one answer to whether a key is live: every key above it is
 	// (queue.Live). KeyByHash and CreateKeyBy ask it inside.
@@ -90,9 +90,9 @@ type KeyStore interface {
 	// error (queue.Chain): the door reads a turn's chain with it.
 	Chain(team, ref string) ([]policy.Link, error)
 	// WithLive runs fn while holding the key store's write lock, only if
-	// each of refs is live (queue.WithLive), so a write outside the queue cannot
+	// by may still act (queue.WithLive), so a write outside the queue cannot
 	// land after a revocation commits.
-	WithLive(team string, refs []string, fn func() error) error
+	WithLive(team string, by *queue.By, fn func() error) error
 }
 
 // HashOf is the hex SHA-256 of a key: all control keeps of it.
@@ -171,7 +171,7 @@ type KeyList struct {
 // KeyMade is GET /api/v0/keys/{id}/made's reply: two groups, kept apart.
 type KeyMade struct {
 	Ends   KeyEnds   `json:"ends" doc:"What a revoke of the key ends: each is refused from its next use. Empty for a key already revoked."`
-	GoesOn KeyGoesOn `json:"goes_on" doc:"The work the record names this key on that is not over, which a revoke does not stop: turns that run. After it they send, start and make nothing more through AgentBus, but may finish: stop one yourself if it should not. A turn that waits is not here: it does not start. For a cockpit sign-in, whose end reaches no work, they go on as they are. A key below it has its own: read it by that key's id."`
+	GoesOn KeyGoesOn `json:"goes_on" doc:"The work the record names this key on that is not over, which a revoke does not stop: turns that run. After it they send, start, make, change and end nothing more through AgentBus, but may finish: stop one yourself if it should not. A turn that waits is not here: it does not start. For a cockpit sign-in, whose end reaches no work, they go on as they are. A key below it has its own: read it by that key's id."`
 }
 
 // KeyEnds is what a revoke of a key ends.
@@ -279,7 +279,7 @@ var apiKeyRoutes = []route{
 		doc: "Revoke a key: it is refused from its next use, with 401, and so is every key made below it, at any depth (made_by). A sign-in code it made trades for nothing. Revoking an agent's own key ends the agent: it takes no new turn, and its homes are removed from its machines once no turn of it is left. " +
 			"No running turn is stopped by it: a turn that belongs to the key, or to one below it, may finish and hand in its work, and it still reads this API. But from the moment the key ends it sends nothing more out through AgentBus: a call of an integration, git or a model call control relays is refused, and says that a key it needs has ended. A model call on a tool's own login does not pass AgentBus and goes on. Stop such a turn with POST /api/v0/turns/{id}/stop. An event stream open with the key, or with one below it, closes before the next event it would send, or at its next ping. " +
 			"What a key makes belongs to it. A turn acts with its agent's key alone, and belongs to that one and to every key of whoever asked for it: the API key, or all the keys the asking turn belongs to. So when A asks B and B asks C, the end of A's key reaches B's turn and C's, and the end of B's reaches C's alone. A command, a folder job, an on and a run that a turn makes belong to its keys in the same way. A run belongs to the key it acts with and to the one its automation belongs to as well, and all below it to the same. Work made before 0.7.6 belongs to the keys its job names: its agent's and the one it was asked for with. A command (agent shell) is no agent's: it acts with the key that asked for it. " +
-			"A turn that belongs to an ended key makes nothing new: a turn it asks for, a folder job such as an apply, a discard or a preview, an on, a run, a key or an agent is refused with 403, which names the ended key to a caller that may read it (getKey). So is a new turn on an agent whose key has ended. A turn or folder job that still waits is cancelled, with reason revoked, when a runner would take it. " +
+			"A turn that belongs to an ended key makes, changes and ends nothing: a turn it asks for, a folder job such as an apply, a discard or a preview, an on, a run, a key or an agent, and a stop, a rename or a removal, is refused with 403, which names the ended key to a caller that may read it (getKey). So is a new turn on an agent whose key has ended. A turn or folder job that still waits is cancelled, with reason revoked, when a runner would take it. " +
 			"A cockpit sign-in is a login for the key above it: what is made or asked for through it belongs to that key, so revoking the sign-in ends none of it. " +
 			"The ons that belong to the key, or to one below it, end with it: timers, watches, and what starts an automation. So do the automations it or they added: nothing starts one again. An automation that a turn added belongs to that turn's agent's key; when only the key that asked for the turn ends, its schedule and event end, and it can still be called. A run that belongs to an ended key ends canceled and starts no further step; its turns that run are held as any other. " +
 			"A key revokes itself and the keys below it; any other is refused with 403. What was done stays in the record under each key's name, and one key.revoked event says who revoked this key. " +
@@ -300,18 +300,10 @@ func (a *API) makeKey(name string, signIn bool, by *queue.By, spec policy.Spec) 
 	if err != nil {
 		return MadeKey{}, err
 	}
-	// The key or turn it is made by: checked with the insert, so a revoke
+	// Who it is made by is checked with the insert, so a revoke
 	// in flight wins (queue.ErrMakerRevoked).
-	madeBy := ""
-	switch {
-	case by == nil:
-	case by.Kind == event.ByPerson:
-		madeBy = by.KeyID
-	case by.Kind == event.ByAgent:
-		madeBy = by.Turn
-	}
 	actor, _ := json.Marshal(jobs.EventBy(by))
-	k, evicted, err := a.cfg.Keys.CreateKeyBy(queue.DefaultTeam, name, signIn, spec.Clone(), madeBy, HashOf(key), actor, a.cfg.Now())
+	k, evicted, err := a.cfg.Keys.CreateKeyBy(queue.DefaultTeam, name, signIn, spec.Clone(), by, HashOf(key), actor, a.cfg.Now())
 	if err != nil {
 		return MadeKey{}, err
 	}
@@ -682,7 +674,7 @@ func (a *API) updateKey(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	c := callerOf(r)
 	actor, _ := json.Marshal(jobs.EventBy(c.actor()))
-	k, err := a.cfg.Keys.UpdateKey(queue.DefaultTeam, id, callerRef(r), *body.Version, spec, actor, a.cfg.Now())
+	k, err := a.cfg.Keys.UpdateKey(queue.DefaultTeam, id, c.actor(), *body.Version, spec, actor, a.cfg.Now())
 	refused := func(why string) {
 		a.refuse(w, c, policy.Ask{Action: "updateKey", On: policy.Named(policy.KeyType, id)}, policy.Decision{Rule: why})
 	}
@@ -738,7 +730,7 @@ func (a *API) revokeKey(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	actor, _ := json.Marshal(jobs.EventBy(callerOf(r).actor()))
-	k, err := a.cfg.Keys.RevokeKeyBy(queue.DefaultTeam, id, callerRef(r), actor)
+	k, err := a.cfg.Keys.RevokeKeyBy(queue.DefaultTeam, id, askedBy(r), actor)
 	switch {
 	case a.writeKeyEnded(w, r, err):
 		return
@@ -769,22 +761,6 @@ func (a *API) notAbove(w http.ResponseWriter, r *http.Request, ask policy.Ask, e
 	return true
 }
 
-// callerRef is r's caller as the queue names it: the turn id for a turn
-// token, else the API key id, else "" when no key or turn sent the request. A
-// turn's own calls work until it ends, but for what sends, starts or makes something,
-// so the queue checks no key for one (queue/live.go).
-func callerRef(r *http.Request) string { return callerOf(r).ref() }
-
-func (c *caller) ref() string {
-	if c.step != nil {
-		return c.step.key // the turn that started the run may have ended
-	}
-	if c.Turn != "" {
-		return c.Turn
-	}
-	return c.KeyID
-}
-
 // live says why c may send nothing more out through AgentBus, or nil: a key it belongs
 // to was revoked, or its turn stopped (queue.Live). A cockpit sign-in is asked as the
 // key it holds. A step of a run has no turn of its
@@ -795,9 +771,9 @@ func (c *caller) live(a *API) error {
 			return err
 		}
 	}
-	own := c.ref()
-	if c.Turn == "" {
-		own = cmp.Or(c.Acts, own)
+	own := cmp.Or(c.Turn, c.Acts, c.KeyID)
+	if c.step != nil {
+		own = c.step.key // the turn that started the run may have ended
 	}
 	for _, ref := range append([]string{own}, c.from.Owners...) {
 		if a.cfg.Keys == nil || ref == "" {
@@ -811,45 +787,28 @@ func (c *caller) live(a *API) error {
 }
 
 // withLive runs write while holding the key store's write transaction, only if
-// r's key is live (queue.WithLive). Control wires Config.Keys and
-// Config.Queue to the same queue so this check and the queue's own live(tx)
-// checks read one table under one lock. When the service has no key store or
-// the request used no key or turn token, write runs directly. write must not
+// r's caller may still act: every key it belongs to is live, and no run it is below was
+// stopped (queue.WithLive). Control wires Config.Keys and
+// Config.Queue to the same queue so this check and the queue's own
+// checks read one table under one lock. When the service has no key store
+// write runs directly. write must not
 // call back into the queue or key store.
 func (a *API) withLive(r *http.Request, write func() error) error {
-	ref := callerRef(r)
-	if a.cfg.Keys == nil || ref == "" {
+	if a.cfg.Keys == nil {
 		return write()
 	}
-	return a.cfg.Keys.WithLive(queue.DefaultTeam, []string{ref}, write)
+	return a.cfg.Keys.WithLive(queue.DefaultTeam, askedBy(r), write)
 }
 
-// making is withLive for a write that makes something: a turn or a step makes nothing
-// once a key it belongs to has ended, though a turn may finish what it does.
-func (a *API) making(r *http.Request, write func() error) error {
-	refs, err := a.refsOf(callerOf(r))
-	if err != nil {
-		return err
-	}
-	if a.cfg.Keys == nil || len(refs) == 0 {
+// whileRuns is withLive for what a turn may still do once a key it belongs to has ended,
+// since it may finish: write an event, have a package checked, and have a call the edge
+// refuses recorded. None of it makes, changes or ends anything of AgentBus's. A step of
+// a run is no turn that finishes, and is held as any caller is.
+func (a *API) whileRuns(r *http.Request, write func() error) error {
+	if c := callerOf(r); c.Turn != "" && c.step == nil {
 		return write()
 	}
-	return a.cfg.Keys.WithLive(queue.DefaultTeam, refs, write)
-}
-
-// refsOf are c as the queue names it (ref) and every key it belongs to: a turn's, and
-// those of a step's run. None for a request with no key.
-func (a *API) refsOf(c *caller) ([]string, error) {
-	ref := c.ref()
-	if ref == "" {
-		return nil, nil
-	}
-	refs := append([]string{ref}, c.from.Owners...)
-	if c.step != nil || c.Turn == "" || a.cfg.Queue == nil {
-		return refs, nil
-	}
-	keys, err := a.cfg.Queue.TurnKeys(queue.DefaultTeam, c.Turn)
-	return append(refs, keys...), err
+	return a.withLive(r, write)
 }
 
 // writeRevoked writes 401 when err is queue.ErrTreeRevoked, and 409 when it is

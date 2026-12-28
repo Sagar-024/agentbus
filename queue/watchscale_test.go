@@ -10,7 +10,7 @@ import (
 )
 
 // #219: every ask_agent, review_turn and run_command opens a session and
-// leaves a standing on over it (api.reportToOpener). Control's tick read the
+// leaves a standing on over it (api.reportBackOn). Control's tick read the
 // record once per standing on and wrote a row per on for each turn that
 // ended: on the person's control, 429 ons cost 4.6% CPU while idle on Dec 3,
 // and there are over 600 now. The tick's work must follow the live set (ons

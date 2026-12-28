@@ -53,7 +53,13 @@ func (a *API) askUpdate(w http.ResponseWriter, r *http.Request) {
 	if !c.decideIn(a, w, "askUpdate", c.Session) {
 		return
 	}
-	switch err := a.cfg.Queue.AskUpdate(queue.DefaultTeam, c.Turn); {
+	// A turn takes files into its own copy until it ends. A step asks for the turn
+	// that started its run, as any other write of its.
+	var by *queue.By
+	if c.step != nil {
+		by = c.actor()
+	}
+	switch err := a.cfg.Queue.AskUpdate(queue.DefaultTeam, c.Turn, by); {
 	case a.writeKeyEnded(w, r, err):
 	case errors.Is(err, queue.ErrNotFound):
 		writeError(w, http.StatusConflict, updateNoTurn)

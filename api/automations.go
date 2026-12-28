@@ -306,7 +306,7 @@ func (a *API) addAutomation(w http.ResponseWriter, r *http.Request) {
 		_, err := a.cfg.Store.AppendOnce(e)
 		return err
 	}
-	n := queue.NewAutomation{ID: id, Name: p.Package, Ref: c.ref(), Maker: c.maker(), Key: e.Automation.KeyID, Event: own.filter, From: a.cfg.Store.Last()}
+	n := queue.NewAutomation{ID: id, Name: p.Package, Maker: c.maker(), Key: e.Automation.KeyID, Event: own.filter, From: a.cfg.Store.Last()}
 	if s := p.On.Schedule; s != nil {
 		n.Timer = &queue.Timer{Every: s.Every, Cron: s.Cron, Timezone: s.Timezone}
 	}
@@ -419,15 +419,15 @@ func (a *API) getAutomation(w http.ResponseWriter, r *http.Request, name string)
 }
 
 // endAutomation is the whole removal of the automation of, as its add recorded
-// it, asked by ref, a key or a turn, or "" for control: its ons end, the record holds
+// it, asked by asker, nil for control: its ons end, the record holds
 // that it is removed, and its open runs are stopped, in one write (stopRuns). No run of
 // it starts once the record holds its removal.
 //
 // It is safe to repeat, and does nothing the second time. So it is the one
 // way an automation is removed: the reactor does it again from the record for each
 // removal (reactor.removed), and one that control stopped in is finished so.
-func (a *API) endAutomation(of *event.Automation, ref, why string, by *event.By) error {
-	return a.stopRuns(ref, of.ID, automationGone, func() (first, runs []event.Event, _ *event.By, err error) {
+func (a *API) endAutomation(of *event.Automation, asker *queue.By, why string, by *event.By) error {
+	return a.stopRuns(asker, of.ID, automationGone, func() (first, runs []event.Event, _ *event.By, err error) {
 		was, err := a.cfg.Store.EventsByID(automationRemovedID(of.ID))
 		if err != nil {
 			return nil, nil, nil, err
@@ -465,7 +465,7 @@ func (a *API) removeAutomation(w http.ResponseWriter, r *http.Request, name stri
 		return
 	}
 	if m.KeyID != "" && a.cfg.Queue != nil {
-		err := a.cfg.Queue.Rules(queue.DefaultTeam, callerRef(r), []string{m.KeyID})
+		err := a.cfg.Queue.Rules(queue.DefaultTeam, askedBy(r), []string{m.KeyID})
 		if a.notAbove(w, r, policy.Ask{Action: "removeAutomation", On: policy.Named(policy.Automation, m.Name)}, err) || a.writeKeyEnded(w, r, err) {
 			return
 		}
@@ -475,7 +475,7 @@ func (a *API) removeAutomation(w http.ResponseWriter, r *http.Request, name stri
 		}
 	}
 	// One removed since, or another added under its name: this is of m alone.
-	switch err := a.endAutomation(&m.Automation, callerRef(r), "", jobs.EventBy(callerOf(r).actor())); {
+	switch err := a.endAutomation(&m.Automation, askedBy(r), "", jobs.EventBy(askedBy(r))); {
 	case a.writeKeyEnded(w, r, err):
 	case err != nil:
 		a.internal(w)

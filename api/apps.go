@@ -54,7 +54,7 @@ func defaultApps() []toolreg.Tool {
 //     which may only narrow. workspaceAuthority holds it within the asker.
 //  2. createSession in that workspace, with report: the asker's turn opens
 //     it, so the on that reports to the asker is registered inside this
-//     call (reportToOpener), before the turn, and nothing can end unheard.
+//     call (reportBackOn), before the turn, and nothing can end unheard.
 //  3. startTurn with the agent and the prompt.
 //
 // Unlike ask_agent the agent never shares the asker's workspace, so it
@@ -141,7 +141,7 @@ func reviewTurnApp() toolreg.Tool {
 				// 2026-11-21 and 2026-11-27, no shortcuts): a session in the
 				// reviewer's workspace (the asker's, by the grant), then a turn in
 				// it. Opening the session registers the on that delivers each of
-				// its turns' replies to the asker (reportToOpener, on.go), before
+				// its turns' replies to the asker (reportBackOn, on.go), before
 				// any turn, so no reply can be missed, and it stays: whoever
 				// watches the asker's session hears the result in turn. The reviewer reads the changes through
 				// its call_api tool, not a copy. The session step hands on its

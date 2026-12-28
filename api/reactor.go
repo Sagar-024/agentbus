@@ -257,7 +257,7 @@ func (r *reactor) removed(e event.Event) error {
 	if err != nil || len(added) == 0 {
 		return err
 	}
-	return r.a.endAutomation(added[0].Automation, "", e.Error, e.By)
+	return r.a.endAutomation(added[0].Automation, nil, e.Error, e.By)
 }
 
 // keyEnded ends each open run that belongs to a key that has ended by now: e's, or
@@ -1036,7 +1036,7 @@ func (r *reactor) ended(e event.Event) error {
 		return err
 	}
 	if e.State == queue.TurnCanceled && e.Error != stepKeyEnded {
-		if _, err := r.a.stopRun(evs[0], e.By, ""); err != nil {
+		if _, err := r.a.stopRun(evs[0], e.By, nil); err != nil {
 			return err
 		}
 	}

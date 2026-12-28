@@ -17,7 +17,7 @@ func TestAKeyATurnMakesIsItsAgentsKeys(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	root, own := testRoot(t, q), agentKey(t, q, "claude")
 	j := treeJob(t, q, Links{KeyID: root.ID, KeyName: root.Name})
-	child, _, err := q.CreateKey(DefaultTeam, "made by a turn", false, policy.Spec{Allow: lines("read")}, j.Turn, "h-child", now)
+	child, _, err := q.CreateKey(DefaultTeam, "made by a turn", false, policy.Spec{Allow: lines("read")}, byRef(j.Turn), "h-child", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,11 +57,11 @@ func mustChain(t *testing.T, q *Queue, ref string) []policy.Link {
 func TestAnOnsDeliveryCarriesItsMakersKey(t *testing.T) {
 	q := keysQueue(t)
 	now := time.Unix(1_800_000_000, 0)
-	wide, _, err := q.CreateKey(DefaultTeam, "wide", false, policy.Root(), "", "h-wide", now)
+	wide, _, err := q.CreateKey(DefaultTeam, "wide", false, policy.Root(), nil, "h-wide", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	narrow, _, err := q.CreateKey(DefaultTeam, "narrow", false, policy.Spec{Allow: []policy.Rule{{Action: "read"}}}, wide.ID, "h-narrow", now)
+	narrow, _, err := q.CreateKey(DefaultTeam, "narrow", false, policy.Spec{Allow: []policy.Rule{{Action: "read"}}}, byRef(wide.ID), "h-narrow", now)
 	if err != nil {
 		t.Fatal(err)
 	}

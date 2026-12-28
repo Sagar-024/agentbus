@@ -26,7 +26,7 @@ type timerRig struct {
 
 func newTimerRig(t *testing.T) *timerRig {
 	q, c := open(t)
-	k, _, err := q.CreateKey(DefaultTeam, "timers", false, policy.Spec{}, "", "hash-timers", c.now())
+	k, _, err := q.CreateKey(DefaultTeam, "timers", false, policy.Spec{}, nil, "hash-timers", c.now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,11 +386,11 @@ func TestAStopAfterTheWriteKeepsTheTurn(t *testing.T) {
 // the same write, and tells the record. Another key's go on.
 func TestARevokedKeyEndsItsTimers(t *testing.T) {
 	x := newTimerRig(t)
-	below, _, err := x.q.CreateKey(DefaultTeam, "below", false, policy.Spec{}, x.key, "hash-below", x.c.now())
+	below, _, err := x.q.CreateKey(DefaultTeam, "below", false, policy.Spec{}, byRef(x.key), "hash-below", x.c.now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, _, err := x.q.CreateKey(DefaultTeam, "other", false, policy.Spec{}, "", "hash-other", x.c.now())
+	other, _, err := x.q.CreateKey(DefaultTeam, "other", false, policy.Spec{}, nil, "hash-other", x.c.now())
 	if err != nil {
 		t.Fatal(err)
 	}

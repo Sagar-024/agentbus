@@ -84,7 +84,7 @@ func (a *API) writeEvent(w http.ResponseWriter, r *http.Request) {
 	e := event.Event{ID: newEventID(), Kind: event.Kind(body.Kind), Time: a.cfg.Now().UTC(),
 		Session: body.Session, Turn: body.Turn, Vendor: "program", Text: body.Text, Data: body.Data, Origin: c.origin()}
 	var out event.Event
-	err := a.withLive(r, func() error {
+	err := a.whileRuns(r, func() error {
 		var err error
 		out, _, err = a.cfg.Store.Append(e)
 		return err

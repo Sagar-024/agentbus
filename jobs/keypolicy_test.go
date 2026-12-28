@@ -21,7 +21,7 @@ import (
 // turn named the key (0 of 1,451 calls on asked or delivered turns did).
 func TestKeyCarriedDownTheTreeEachWithItsPolicy(t *testing.T) {
 	e := newRetryEnv(t)
-	k, _, err := e.q.CreateKey(queue.DefaultTeam, "deploy", false, policy.Root(), "", "h-deploy", e.now())
+	k, _, err := e.q.CreateKey(queue.DefaultTeam, "deploy", false, policy.Root(), nil, "h-deploy", e.now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestKeyCarriedDownTheTreeEachWithItsPolicy(t *testing.T) {
 // key and on one asked with none.
 func TestRunnerCannotNameAKeyOrPolicy(t *testing.T) {
 	e := newOutcomeEnv(t)
-	k, _, err := e.q.CreateKey(queue.DefaultTeam, "deploy", false, policy.Root(), "", "h-deploy", time.Now())
+	k, _, err := e.q.CreateKey(queue.DefaultTeam, "deploy", false, policy.Root(), nil, "h-deploy", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

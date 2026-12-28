@@ -715,7 +715,7 @@ func (a *API) stopTurn(w http.ResponseWriter, r *http.Request, id string) {
 			writeError(w, http.StatusConflict, turnNotRunning)
 			return
 		}
-		c, err := a.cfg.Queue.CancelBy(queue.DefaultTeam, j.ID, callerRef(r))
+		c, err := a.cfg.Queue.CancelBy(queue.DefaultTeam, j.ID, askedBy(r))
 		switch {
 		case a.writeKeyEnded(w, r, err):
 			return

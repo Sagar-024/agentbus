@@ -42,10 +42,12 @@ func TestOneDoorOpensASession(t *testing.T) {
 					if opened++; fn.Name.Name != "openSession" {
 						t.Errorf("%s makes a session.created in %s: open it through openSession", set.Position(n.Pos()), fn.Name.Name)
 					}
-				case *ast.CallExpr:
-					if s, _ := n.Fun.(*ast.SelectorExpr); s != nil && s.Sel.Name == "planSession" {
-						if planned++; fn.Name.Name != "openSession" {
-							t.Errorf("%s plans a session in %s: open it through openSession", set.Position(n.Pos()), fn.Name.Name)
+				case *ast.AssignStmt: // sessionPlan.created
+					for _, l := range n.Lhs {
+						if s, _ := l.(*ast.SelectorExpr); s != nil && s.Sel.Name == "created" {
+							if planned++; fn.Name.Name != "openSession" {
+								t.Errorf("%s plans a session in %s: open it through openSession", set.Position(n.Pos()), fn.Name.Name)
+							}
 						}
 					}
 				}

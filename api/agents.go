@@ -414,7 +414,7 @@ func (a *API) removeSaved(w http.ResponseWriter, r *http.Request, id string) {
 // agentsAs is the saved agents, written by r's caller: a new agent's key is
 // made by its key, or, for a turn, by its agent's.
 func (a *API) agentsAs(r *http.Request) agents.Editor {
-	return a.cfg.Agents.As(callerRef(r), actorOf(r))
+	return a.cfg.Agents.As(askedBy(r), actorOf(r))
 }
 
 // agentFailed answers err, if there is one, and says whether it did.

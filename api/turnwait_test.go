@@ -463,7 +463,7 @@ func BenchmarkRecordWithTurnWaits(b *testing.B) {
 			var toks []string
 			for i := 0; i < n; i += MaxTurnWaitsEach {
 				toks = append(toks, fmt.Sprintf("tok_%d", i))
-				if _, _, err := keys.CreateKey(queue.DefaultTeam, fmt.Sprintf("k%d", i), false, policy.Root(), "", HashOf(toks[len(toks)-1]), time.Now()); err != nil {
+				if _, _, err := keys.CreateKey(queue.DefaultTeam, fmt.Sprintf("k%d", i), false, policy.Root(), nil, HashOf(toks[len(toks)-1]), time.Now()); err != nil {
 					b.Fatal(err)
 				}
 			}

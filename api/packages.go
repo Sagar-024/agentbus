@@ -109,7 +109,7 @@ func (a *API) checkPackage(w http.ResponseWriter, r *http.Request) {
 	// It stores nothing, but as every call but a GET it answers only a
 	// caller whose key is still live once the call is in.
 	var p packages.Package
-	live := a.withLive(r, func() error {
+	live := a.whileRuns(r, func() error {
 		if p, err = packages.Parse(data); err == nil {
 			if bad := checkToolPackage(a.routes, p); bad != nil {
 				err = bad

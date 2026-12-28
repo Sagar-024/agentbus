@@ -335,7 +335,7 @@ func TestAStopBetweenADueTimeAndItsRun(t *testing.T) {
 		cut := errTimerFault
 		x.q.StartRunsWith(queue.RunHooks{Fired: x.api.firedRun, Watches: x.api.watches, Start: func(on queue.On, f queue.Firing) (string, string, error) {
 			// What FireRun's record writes, and no commit.
-			if err := x.q.FireRun(queue.DefaultTeam, on.Action.Key, f, "ar_cut", func() error {
+			if err := x.q.FireRun(f, "ar_cut", func() error {
 				m, _, err := x.api.liveAutomation("gap_scan")
 				if err != nil {
 					return err
@@ -802,7 +802,7 @@ func (x *autoEnv) endsKey(t *testing.T, id string) { x.endsKeyBy(t, id, x.keyID(
 func (x *autoEnv) endsKeyBy(t *testing.T, id, who string) {
 	t.Helper()
 	by := json.RawMessage(`{"kind":"person","key_id":"` + who + `"}`)
-	if _, err := x.q.RevokeKeyBy(queue.DefaultTeam, id, "", by); err != nil {
+	if _, err := x.q.RevokeKeyBy(queue.DefaultTeam, id, nil, by); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -938,7 +938,7 @@ func TestSigningOutEndsNothing(t *testing.T) {
 	x := newAutoEnv(t)
 	held := makeKeyWith(t, x, token, `{}`)
 	const cookie = "abp_the_sign_in"
-	in, _, err := x.q.CreateKey(queue.DefaultTeam, "cockpit, Chrome, Dec 28", true, policy.Spec{}, held.ID, HashOf(cookie), x.at)
+	in, _, err := x.q.CreateKey(queue.DefaultTeam, "cockpit, Chrome, Dec 28", true, policy.Spec{}, queue.PersonBy(queue.Cause{}, held.ID, ""), HashOf(cookie), x.at)
 	if err != nil {
 		t.Fatal(err)
 	}

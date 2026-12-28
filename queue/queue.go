@@ -18,6 +18,7 @@ package queue
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -1218,6 +1219,27 @@ func PersonBy(c Cause, keyID, keyName string) *By {
 
 func AgentBy(c Cause, session, turn string, agent ids.AgentID) *By {
 	return &By{Kind: SenderAgent, Session: session, Turn: turn, Agent: agent, from: c}
+}
+
+// Asks makes a *By the Asker of agentrow and integrationrow.
+func (b *By) Asks() {}
+
+// cause is all that caused what b asks for. A nil By is AgentBus itself, whom
+// nothing caused.
+func (b *By) cause() Cause {
+	if b == nil {
+		return Cause{}
+	}
+	return b.from.and(Cause{Turns: []string{b.Turn, b.KeyID}})
+}
+
+// ref is who b is, by id: its turn, else its key; "" for AgentBus itself, and for
+// the person with no key.
+func (b *By) ref() string {
+	if b == nil {
+		return ""
+	}
+	return cmp.Or(b.Turn, b.KeyID)
 }
 
 // ChangesReader reads what a turn job changed, from where it is kept.
@@ -3984,13 +4006,13 @@ func (q *Queue) jobBySubject(team, turn, kinds string) (Job, error) {
 // that a continue goes on with (retry.go): the continue is stopped in its
 // place, and returned.
 func (q *Queue) Cancel(team, id string) (Job, error) {
-	return q.CancelBy(team, id, "")
+	return q.CancelBy(team, id, nil)
 }
 
-// CancelBy is Cancel asked by by, a key id (key_...) or turn id: checked in
-// the same transaction as the cancel, so a caller whose chain was revoked
-// first gets ErrTreeRevoked and cancels nothing.
-func (q *Queue) CancelBy(team, id, by string) (Job, error) {
+// CancelBy is Cancel asked by by: checked in the same transaction as the
+// cancel (askerLive), so a caller of whom a key was revoked first gets
+// ErrTreeRevoked and cancels nothing.
+func (q *Queue) CancelBy(team, id string, by *By) (Job, error) {
 	var out Job
 	err := q.tx(func(tx *sql.Tx) (err error) {
 		defer func() {
@@ -3998,7 +4020,7 @@ func (q *Queue) CancelBy(team, id, by string) (Job, error) {
 				out, err = jobOf(tx, team, id)
 			}
 		}()
-		if err := live(tx, team, []string{by}); err != nil {
+		if err := q.askerLive(tx, team, by); err != nil {
 			return err
 		}
 		c, err := goesOn(tx, team, id)

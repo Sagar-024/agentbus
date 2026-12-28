@@ -603,7 +603,7 @@ func TestSessionChangesNotReusedWhileATurnUpdates(t *testing.T) {
 	if _, _, err := q.Start(r.ID, at.ID, at.Number, 30*time.Second); err != nil {
 		t.Fatal(err)
 	}
-	if err := q.AskUpdate(queue.DefaultTeam, next.Turn); err != nil {
+	if err := q.AskUpdate(queue.DefaultTeam, next.Turn, nil); err != nil {
 		t.Fatal(err)
 	}
 	if code, out := as(t, e, token, "GET", "/api/v0/workspaces/"+session+"/changes", ""); code != 409 || !strings.Contains(out, applyUpdateInTurn) {

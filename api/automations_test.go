@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -1543,45 +1544,98 @@ func (x *autoEnv) start0(t *testing.T, bearer string) string {
 	return st.Run
 }
 
-// A step makes nothing once the key its automation belongs to has ended, though that
-// was after the step's call was let through.
+// A step belongs to the key it acts with, to its automation's and to those that started
+// its run. Once one of them has ended, or its run was stopped, it makes, changes and
+// ends nothing, though the key it acts with is live: over every write route there is, so
+// a new one cannot be forgotten.
 func TestAStepMakesNothingOnceItsKeyEnded(t *testing.T) {
 	t.Parallel()
-	x := newAutoEnv(t)
-	adds := makeKeyAs(t, x.env, token, "adds")
-	x.added(t, adds.Key, `package: late_session
-kind: automation
-version: 1
-title: Open a session
-description: Open a session.
-needs: {agents: [Scout]}
-on: {call: {}}
-steps:
-  - id: add
-    uses: call_api
-    with:
-      method: POST
-      path: /api/v0/sessions
-      body: {agent: Scout}
-`, nil)
-	x.r.stopAt = func(point, _ string) bool { return point == pointStarted }
-	st, err := x.api.runState(x.run(t, token, "late_session", `{}`))
-	if err != nil {
+	x := newWriteRoutes(t)
+	e := x.e
+	adds := makeKeyAs(t, e, token, "adds")
+	b, _ := json.Marshal(NewAutomation{File: strings.Replace(gapScan, "gap_scan", "late_step", 1)})
+	if code, raw := with(t, e, adds.Key, "POST", "/api/v0/automations", string(b)); code != http.StatusCreated {
+		t.Fatalf("add: %d %s", code, raw)
+	}
+	// step is the first step of a new run that bearer starts, at work.
+	step := func(bearer string) (run string, who *caller) {
+		t.Helper()
+		var is StartedRun
+		if code, raw := with(t, e, bearer, "POST", "/api/v0/automations/late_step/runs", `{"inputs":{"repo":"a/b"}}`); code != http.StatusAccepted || json.Unmarshal([]byte(raw), &is) != nil {
+			t.Fatalf("run: %d %s", code, raw)
+		}
+		st, err := e.api.runState(is.Run)
+		if err == nil {
+			who, err = e.api.stepCaller(st, st.steps[0].def)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return is.Run, who
+	}
+	stop := func(run string) {
+		t.Helper()
+		if code, raw := with(t, e, token, "POST", "/api/v0/automations/runs/"+run+"/stop", ""); code != http.StatusOK {
+			t.Fatalf("stop: %d %s", code, raw)
+		}
+	}
+	// A run a key started, and one a turn did, for the route that is a turn's alone.
+	stopped, byKey := step(token)
+	stop(stopped)
+	stopped, byTurn := step("tok_upd_live")
+	stop(stopped)
+	_, endedByKey := step(token)
+	_, endedByTurn := step("tok_upd_live")
+	if _, err := e.q.RevokeKey(queue.DefaultTeam, adds.ID); err != nil {
 		t.Fatal(err)
 	}
-	who, err := x.api.stepCaller(st, st.steps[0].def)
-	c, bad := x.api.callOf(st, st.steps[0].def)
-	if err != nil || bad != "" {
-		t.Fatal(err, bad)
-	}
-	if _, err := x.q.RevokeKey(queue.DefaultTeam, adds.ID); err != nil {
-		t.Fatal(err)
-	}
-	made := len(kindEvents(t, x.env, event.SessionCreated))
-	if code, raw := x.api.serveCall(context.Background(), who, c); code != http.StatusForbidden || !strings.Contains(raw, "has ended") {
-		t.Errorf("the step's call: %d %s, want 403", code, raw)
-	}
-	if n := len(kindEvents(t, x.env, event.SessionCreated)); n != made {
-		t.Errorf("%d sessions, were %d", n, made)
+	for _, c := range []struct {
+		name          string
+		byKey, byTurn *caller
+		code          int
+		why           string
+	}{
+		{"its automation's key ended", endedByKey, endedByTurn, http.StatusForbidden, keyEndedWhy},
+		{"its run was stopped", byKey, byTurn, http.StatusConflict, runOver},
+	} {
+		for i := range routes {
+			rt := &routes[i]
+			tc, there := x.cases[rt.method+" "+rt.path]
+			if rt.method == http.MethodGet || rt.public || rt.self || tc.retired {
+				continue
+			}
+			switch rt.op {
+			case "mcp": // a way to the other routes
+				continue
+			case "integrationPost", "integrationGitPost": // sends, and makes nothing: the edge's (TestAStopFindsEveryStepAtWork)
+				continue
+			}
+			t.Run(c.name+"/"+rt.op, func(t *testing.T) {
+				if !there {
+					t.Fatal("no request for this route: add one to newWriteRoutes")
+				}
+				who := c.byKey
+				if tc.turnToken {
+					who = c.byTurn
+				}
+				before := x.state()
+				r := httptest.NewRequest(rt.method, tc.path, strings.NewReader(tc.body))
+				if tc.body == "" {
+					r = httptest.NewRequest(rt.method, tc.path, nil)
+				}
+				r.Header.Set("Content-Type", "application/json")
+				for k, v := range tc.hdrs {
+					r.Header.Set(k, v)
+				}
+				rec := httptest.NewRecorder()
+				e.api.route(rec, r.WithContext(context.WithValue(r.Context(), stepKey{}, who)), who.Grant)
+				if rec.Code != c.code || !strings.Contains(rec.Body.String(), c.why) {
+					t.Errorf("%d %s, want %d: %s", rec.Code, rec.Body.String(), c.code, c.why)
+				}
+				if after := x.state(); after != before {
+					t.Errorf("it changed something:\nbefore: %s\nafter:  %s", before, after)
+				}
+			})
+		}
 	}
 }

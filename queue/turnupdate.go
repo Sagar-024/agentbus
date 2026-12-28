@@ -156,8 +156,10 @@ func (q *Queue) turnUpdating(team string, ws ids.WorkspaceID) (bool, error) {
 // job's, for its copy to take in the person's folder. ErrNotFound when no
 // such turn runs; ErrNoCopy when it runs on the person's folder;
 // ErrNotApplicable when the folder's baseline cannot be found; ErrApplyBusy
-// while an apply of the workspace has not ended.
-func (q *Queue) AskUpdate(team, turn string) error {
+// while an apply of the workspace has not ended. by is who asks when it is not the
+// turn itself, which takes files into its own copy for as long as it runs; nil when
+// it is.
+func (q *Queue) AskUpdate(team, turn string, by *By) error {
 	// Under applyMu, as an apply is planned: an apply is either in the
 	// record before the ask reads the baseline, or planned after the ask
 	// and refused (ErrUpdateInTurn).
@@ -191,7 +193,7 @@ func (q *Queue) AskUpdate(team, turn string) error {
 		return ErrNotApplicable
 	}
 	return q.tx(func(tx *sql.Tx) error {
-		if err := live(tx, team, []string{turn}); err != nil {
+		if err := q.askerLive(tx, team, by); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`INSERT INTO update_asks(team, turn, asks, base) VALUES(?,?,1,?)

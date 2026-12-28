@@ -251,17 +251,19 @@ type Store struct {
 // Editor writes the saved agents as one caller: a new agent's key is made by
 // its key, and each change's event says who made it.
 type Editor struct {
-	s   *Store
-	ref string
-	by  json.RawMessage
+	s     *Store
+	asker agentrow.Asker
+	by    json.RawMessage
 }
 
-// As is s written by the caller ref, a key's or a turn's id, which the record
-// names as by, its event.By as JSON.
-func (s *Store) As(ref string, by json.RawMessage) Editor { return Editor{s: s, ref: ref, by: by} }
+// As is s written by the caller asker, which the record names as by, its event.By
+// as JSON.
+func (s *Store) As(asker agentrow.Asker, by json.RawMessage) Editor {
+	return Editor{s: s, asker: asker, by: by}
+}
 
 func (e Editor) change(keys ...string) agentrow.Change {
-	return agentrow.Change{Ref: e.ref, By: e.by, Keys: keys}
+	return agentrow.Change{Asker: e.asker, By: e.by, Keys: keys}
 }
 
 // ErrRemoved is an agent that was removed: a turn that names it is refused,

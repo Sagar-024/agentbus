@@ -59,7 +59,7 @@ func (x *runRig) must(l Links) Job {
 // stop is a stop of run, in the record and then here.
 func (x *runRig) stop(run string) error {
 	x.stopped[run] = true
-	return x.q.Stop(DefaultTeam, "", "", func() ([]string, error) { return []string{run}, nil })
+	return x.q.Stop(DefaultTeam, nil, "", func() ([]string, error) { return []string{run}, nil })
 }
 
 func (x *runRig) want(what string, j Job, state string) {

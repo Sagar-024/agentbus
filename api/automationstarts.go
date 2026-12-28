@@ -413,7 +413,7 @@ func (a *API) startFired(on queue.On, f queue.Firing) (reason, why string, err e
 	e := event.Event{ID: runStartedID(of.Run), Time: a.cfg.Now().UTC(), IdempotencyKey: f.Key()}
 	e.RequestHash = requestHash("automation run", m.ID, string(of.Inputs))
 	a.noteKeyUse(of.KeyID)
-	err = a.cfg.Queue.FireRun(queue.DefaultTeam, of.KeyID, f, of.Run, func() error {
+	err = a.cfg.Queue.FireRun(f, of.Run, func() error {
 		// Removed since it was read.
 		if now, there, err := a.liveAutomation(m.Name); err != nil {
 			return err
@@ -468,7 +468,7 @@ func (a *API) mendStarts() error {
 			return err
 		})
 		if err == nil && half {
-			err = a.endAutomation(&m.Automation, "", addCutShort, nil)
+			err = a.endAutomation(&m.Automation, nil, addCutShort, nil)
 		}
 		if err != nil {
 			return err

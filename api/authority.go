@@ -102,7 +102,7 @@ func (a *API) ownersOf(c *caller) ([]string, error) {
 // queue.Cause is made (queue/carries.go).
 func (c *caller) cause() queue.Cause {
 	by := c.from
-	by.Turns = append([]string{c.Turn}, by.Turns...)
+	by.Turns = append([]string{c.Turn, c.KeyID}, by.Turns...) // a sign-in's own id too, which may ask only while it lasts
 	return by
 }
 

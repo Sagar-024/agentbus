@@ -15,10 +15,10 @@ package queue
 // so what is asked through one belongs to the key it holds (actingKey).
 //
 // Once one of them has ended, the work sends nothing more out through AgentBus (Live),
-// makes no new work, key or agent (runsFor), and does not start when it waits (jobLive).
-// That is all the end of a key means for it: a turn that runs is not told to stop. It
-// may finish, its other calls work until it ends (jobs/tokens.go), and its runner hands
-// in what it did.
+// makes, changes and ends nothing (runsFor, askerLive), and does not start when it waits
+// (jobLive). That is all the end of a key means for it: a turn that runs is not told to
+// stop. It may finish: it reads, writes events and takes its folder's changes into its
+// files until it ends (jobs/tokens.go), and its runner hands in what it did.
 //
 // What it may do is its agent's key's lines and those of every key above it
 // (Chain). Start pins them on the attempt, so a turn keeps the lines it started
@@ -108,30 +108,31 @@ func (q *Queue) Live(team, ref string) error {
 // where no key ends.
 func (q *Queue) KeysLive(team string, keys []string) error { return live(q.rd, team, keys) }
 
-// WithLive runs fn while holding the queue's write transaction, only if each key
-// of refs is live (an empty one, or a turn's id, always passes). Because the queue's
+// WithLive runs fn while holding the queue's write transaction, only if by may
+// still act (askerLive); nil is AgentBus itself, which always may. Because the queue's
 // transactions take the immediate write lock on its one connection, no revoke
 // can commit between the check and fn returning, so a write to another store
 // inside fn is atomic against revocation. Keep fn short (it shares the queue's
 // single writer connection with other calls) and never call back into the
 // queue from fn.
-func (q *Queue) WithLive(team string, refs []string, fn func() error) error {
+func (q *Queue) WithLive(team string, by *By, fn func() error) error {
 	return q.tx(func(tx *sql.Tx) error {
-		if err := live(tx, team, refs); err != nil {
+		if err := q.askerLive(tx, team, by); err != nil {
 			return err
 		}
 		return fn()
 	})
 }
 
-// askerLive is a KeyEnded when caller ref, a key's or a turn's id, or a key that turn
-// belongs to, has ended: such a caller makes, changes and ends nothing.
-func askerLive(tx rowReader, team, ref string) error {
-	keys, err := keysOf(tx, team, ref)
-	if err != nil {
-		return err
-	}
-	return live(tx, team, append(keys, ref))
+// askerLive is runsFor of what by asks for, when only whether it may is asked: a
+// KeyEnded when a key it belongs to has ended, and ErrRunEnded when a run it is below
+// was stopped. Such a caller makes, changes and ends nothing. Every write a caller asks
+// for asks this in its own transaction, or runsFor itself, of a By or a Maker and never
+// of an id: an id is one key of the several a caller may belong to
+// (TestNoWriteTakesItsCallerAsAnID).
+func (q *Queue) askerLive(db reader, team string, by *By) error {
+	_, err := q.runsFor(db, team, by.cause())
+	return err
 }
 
 // live walks up from the keys in refs, and says KeyEnded when one is revoked: of

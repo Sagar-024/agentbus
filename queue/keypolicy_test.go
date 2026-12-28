@@ -17,7 +17,7 @@ import (
 
 func madeKey(t *testing.T, q *Queue, name, by string, spec policy.Spec) Key {
 	t.Helper()
-	k, _, err := q.CreateKey(DefaultTeam, name, false, spec, by, "h-"+name, time.Unix(1_800_000_000, 0))
+	k, _, err := q.CreateKey(DefaultTeam, name, false, spec, byRef(by), "h-"+name, time.Unix(1_800_000_000, 0))
 	if err != nil {
 		t.Fatalf("make %s: %v", name, err)
 	}
@@ -51,7 +51,7 @@ func agentKey(t testing.TB, q *Queue, id string) string {
 // setLines gives key id the policy spec, asked by the root.
 func setLines(t testing.TB, q *Queue, id string, version int, spec policy.Spec) {
 	t.Helper()
-	if _, err := q.UpdateKey(DefaultTeam, id, testRoot(t, q).ID, version, spec, nil, time.Unix(1_800_000_100, 0)); err != nil {
+	if _, err := q.UpdateKey(DefaultTeam, id, byRef(testRoot(t, q).ID), version, spec, nil, time.Unix(1_800_000_100, 0)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -86,7 +86,7 @@ func TestAllowStaysAsWrittenInTheStore(t *testing.T) {
 		madeKey(t, q, "loses send", root.ID, policy.Spec{Forbid: lines("send")}).ID: `{"forbid":[{"action":"send"}]}`,
 	}
 	changed := madeKey(t, q, "changed", root.ID, policy.Spec{})
-	if _, err := q.UpdateKey(DefaultTeam, changed.ID, root.ID, 1, policy.Spec{Allow: []policy.Rule{}}, nil, time.Unix(1_800_000_100, 0)); err != nil {
+	if _, err := q.UpdateKey(DefaultTeam, changed.ID, byRef(root.ID), 1, policy.Spec{Allow: []policy.Rule{}}, nil, time.Unix(1_800_000_100, 0)); err != nil {
 		t.Fatal(err)
 	}
 	want[changed.ID] = `{"allow":[]}`
@@ -124,7 +124,7 @@ func TestAKeyHandsDownOnlyWhatItHas(t *testing.T) {
 	reader := madeKey(t, q, "reader", root.ID, policy.Spec{Allow: lines("read", "createKey")})
 	below := madeKey(t, q, "below", reader.ID, policy.Spec{})
 	var gap *policy.Gap
-	if _, _, err := q.CreateKey(DefaultTeam, "writer", false, policy.Spec{Allow: lines("write")}, below.ID, "h-w", time.Now()); !errors.As(err, &gap) || gap.Key != reader.ID {
+	if _, _, err := q.CreateKey(DefaultTeam, "writer", false, policy.Spec{Allow: lines("write")}, byRef(below.ID), "h-w", time.Now()); !errors.As(err, &gap) || gap.Key != reader.ID {
 		t.Fatalf("a write key below a read key: %v, want a gap at %s", err, reader.ID)
 	}
 	if _, err := q.KeyByHash("h-w"); !errors.Is(err, ErrNotFound) {
@@ -141,7 +141,7 @@ func TestUpdateKey(t *testing.T) {
 	child := madeKey(t, q, "child", asst.ID, policy.Spec{Allow: lines("read", "write")})
 	other := madeKey(t, q, "other", root.ID, policy.Spec{})
 	update := func(id, by string, version int, spec policy.Spec) error {
-		_, err := q.UpdateKey(DefaultTeam, id, by, version, spec, nil, time.Unix(1_800_000_100, 0))
+		_, err := q.UpdateKey(DefaultTeam, id, byRef(by), version, spec, nil, time.Unix(1_800_000_100, 0))
 		return err
 	}
 	var widens *KeyWidens
@@ -211,7 +211,7 @@ func TestASignInActsAsItsMaker(t *testing.T) {
 	narrow := madeKey(t, q, "narrow", root.ID, policy.Spec{Forbid: lines("send")})
 	signIn := func(hash, by string) Key {
 		t.Helper()
-		if _, _, err := q.CreateKey(DefaultTeam, "cockpit, Dec 24", true, policy.Root(), by, hash, now); err != nil {
+		if _, _, err := q.CreateKey(DefaultTeam, "cockpit, Dec 24", true, policy.Root(), byRef(by), hash, now); err != nil {
 			t.Fatal(err)
 		}
 		k, err := q.KeyByHash(hash)
@@ -230,7 +230,7 @@ func TestASignInActsAsItsMaker(t *testing.T) {
 	if !mayDo(t, q, k.ID, "startTurn", "Agent::x") {
 		t.Fatal("the sign-in starts no turn")
 	}
-	if _, err := q.UpdateKey(DefaultTeam, narrow.ID, root.ID, 1, policy.Spec{Allow: lines("read", "createKey")}, nil, time.Unix(1_800_000_100, 0)); err != nil {
+	if _, err := q.UpdateKey(DefaultTeam, narrow.ID, byRef(root.ID), 1, policy.Spec{Allow: lines("read", "createKey")}, nil, time.Unix(1_800_000_100, 0)); err != nil {
 		t.Fatal(err)
 	}
 	if mayDo(t, q, k.ID, "startTurn", "Agent::x") {
@@ -366,7 +366,7 @@ func TestTheEndOfTheAgentsKeyReachesTheNextTurn(t *testing.T) {
 	if !mayDo(t, q, running.Turn, "startTurn", "Agent::x") {
 		t.Error("the running turn lost its lines")
 	}
-	_, _, err := q.CreateKey(DefaultTeam, "late", false, policy.Spec{}, running.Turn, "h-late", time.Now())
+	_, _, err := q.CreateKey(DefaultTeam, "late", false, policy.Spec{}, byRef(running.Turn), "h-late", time.Now())
 	var ended *KeyEnded
 	if !errors.Is(err, ErrMakerRevoked) || !errors.As(err, &ended) || ended.ID != own {
 		t.Errorf("the running turn makes a key: %v, want refused, naming %s", err, own)
@@ -407,7 +407,7 @@ func TestAnAgentsKeyTakesItsLines(t *testing.T) {
 	q, _ := open(t)
 	reader := madeKey(t, q, "reader", testRoot(t, q).ID, policy.Spec{Allow: lines("read", "createAgent")})
 	add := func(id string, spec policy.Spec) error {
-		_, err := q.AddAgent(id, json.RawMessage(`{"id":"`+id+`"}`), spec, agentrow.Change{Ref: reader.ID, Keys: []string{id}})
+		_, err := q.AddAgent(id, json.RawMessage(`{"id":"`+id+`"}`), spec, agentrow.Change{Asker: byRef(reader.ID), Keys: []string{id}})
 		return err
 	}
 	var gap *policy.Gap
@@ -507,7 +507,7 @@ func TestMadeBelow(t *testing.T) {
 	a := madeKey(t, q, "a", root.ID, policy.Spec{})
 	b := madeKey(t, q, "b", a.ID, policy.Spec{})
 	other := madeKey(t, q, "other", root.ID, policy.Spec{})
-	if _, err := q.AddAgent("a_below", json.RawMessage(`{"id":"a_below"}`), policy.Spec{}, agentrow.Change{Ref: b.ID, Keys: []string{"a_below"}}); err != nil {
+	if _, err := q.AddAgent("a_below", json.RawMessage(`{"id":"a_below"}`), policy.Spec{}, agentrow.Change{Asker: byRef(b.ID), Keys: []string{"a_below"}}); err != nil {
 		t.Fatal(err)
 	}
 	turn := func(agent, folder string) Job {
@@ -643,12 +643,12 @@ func TestASignInTakesNoPolicy(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	root := testRoot(t, q)
 	mid := madeKey(t, q, "mid", root.ID, policy.Spec{})
-	k, _, err := q.CreateKey(DefaultTeam, "cockpit, Dec 24", true, policy.Spec{}, mid.ID, "h-browser", now)
+	k, _, err := q.CreateKey(DefaultTeam, "cockpit, Dec 24", true, policy.Spec{}, byRef(mid.ID), "h-browser", now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for who, by := range map[string]string{"itself": k.ID, "the key it holds": mid.ID, "the root": root.ID} {
-		_, err := q.UpdateKey(DefaultTeam, k.ID, by, 1, policy.Spec{Forbid: lines("permissions")}, nil, now)
+		_, err := q.UpdateKey(DefaultTeam, k.ID, byRef(by), 1, policy.Spec{Forbid: lines("permissions")}, nil, now)
 		var signIn *SignInKeyPolicy
 		if !errors.As(err, &signIn) || signIn.Holds != mid.ID {
 			t.Errorf("changed by %s: %v, want refused, naming %s", who, err, mid.ID)
@@ -665,7 +665,7 @@ func TestASignInsStoredLinesBindWhatItMakes(t *testing.T) {
 	for col, reads := range map[string]bool{`{"allow":[{"action":"read"},{"action":"createKey"}]}`: true, `{"forbid":[null]}`: false} {
 		q := keysQueue(t)
 		root := testRoot(t, q)
-		k, _, err := q.CreateKey(DefaultTeam, "cockpit, Dec 24", true, policy.Spec{}, root.ID, "h-browser", time.Unix(1_800_000_000, 0))
+		k, _, err := q.CreateKey(DefaultTeam, "cockpit, Dec 24", true, policy.Spec{}, byRef(root.ID), "h-browser", time.Unix(1_800_000_000, 0))
 		if err != nil {
 			t.Fatal(err)
 		}

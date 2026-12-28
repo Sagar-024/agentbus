@@ -99,14 +99,14 @@ func (q *Queue) Agents() ([]agentrow.Row, error) {
 func (q *Queue) AddAgent(id string, data json.RawMessage, spec policy.Spec, c agentrow.Change) (key string, err error) {
 	now := q.now()
 	err = q.tx(func(tx *sql.Tx) error {
-		by, err := keysOf(tx, DefaultTeam, c.Ref)
+		by, err := askerOf(c.Asker)
 		if err != nil {
 			return err
 		}
-		if err := live(tx, DefaultTeam, append(by, c.Ref)); err != nil {
+		if err := q.askerLive(tx, DefaultTeam, by); err != nil {
 			return err
 		}
-		maker, err := actingKey(tx, DefaultTeam, c.Ref)
+		maker, err := actingKey(tx, DefaultTeam, by.ref())
 		if err != nil {
 			return err
 		}
@@ -180,12 +180,26 @@ func (q *Queue) RemoveAgent(id string, c agentrow.Change) error {
 	})
 }
 
+// askerOf is the By a change of agentrow or integrationrow is asked by, nil for none.
+// Those packages know no type of the queue's, so another Asker is a fault of the code.
+func askerOf(a interface{ Asks() }) (*By, error) {
+	by, ok := a.(*By)
+	if a != nil && !ok {
+		return nil, errNoCause
+	}
+	return by, nil
+}
+
 // changeAgent is one change c of saved agent id, whose key the caller's must be or be
 // above (ErrNotAbove): the end of an agent is the end of its key.
 func (q *Queue) changeAgent(id string, c agentrow.Change, f func(*sql.Tx, time.Time) error) error {
 	now := q.now()
 	err := q.tx(func(tx *sql.Tx) error {
-		if err := askerLive(tx, DefaultTeam, c.Ref); err != nil {
+		by, err := askerOf(c.Asker)
+		if err != nil {
+			return err
+		}
+		if err := q.askerLive(tx, DefaultTeam, by); err != nil {
 			return err
 		}
 		var key string
@@ -194,7 +208,7 @@ func (q *Queue) changeAgent(id string, c agentrow.Change, f func(*sql.Tx, time.T
 		} else if err != nil {
 			return fmt.Errorf("queue: read agent: %w", err)
 		}
-		if err := rules(tx, DefaultTeam, c.Ref, []string{key}); err != nil {
+		if err := rules(tx, DefaultTeam, by, []string{key}); err != nil {
 			return err
 		}
 		if err := f(tx, now); err != nil {

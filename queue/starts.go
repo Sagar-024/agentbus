@@ -55,9 +55,8 @@ func CheckSchedule(every, cron, zone string, now time.Time) error {
 // NewAutomation is an automation to add.
 type NewAutomation struct {
 	ID, Name string
-	// Ref is the key or the turn that adds it, and Maker the same as its ons
-	// name it. Key is the key it belongs to, which that one acts with.
-	Ref   string
+	// Maker is who adds it, as its ons name them. Key is the key it belongs to,
+	// which that one acts with.
 	Maker Maker
 	Key   string
 	// Timer is its schedule and Event its event's filter; either may be nil.
@@ -72,9 +71,6 @@ type NewAutomation struct {
 func (q *Queue) AddAutomation(team string, n NewAutomation, record func() error) error {
 	now := q.now()
 	err := q.tx(func(tx *sql.Tx) error {
-		if err := live(tx, team, []string{n.Ref, n.Key}); err != nil {
-			return err
-		}
 		below, err := q.runsFor(tx, team, n.Maker.cause().and(Cause{Turns: []string{n.Key}}))
 		if err != nil {
 			return err
@@ -176,12 +172,10 @@ func (q *Queue) OnKey(team, id string) (key string, err error) {
 }
 
 // FireRun keeps that firing f started run, and has record write the run's start
-// last in the same write. ErrTreeRevoked when key, which asks for it, has ended.
-func (q *Queue) FireRun(team, key string, f Firing, run string, record func() error) error {
+// last in the same write. Whether it may still start is record's to ask, of all the
+// keys the run belongs to (RunsFor): its error keeps nothing.
+func (q *Queue) FireRun(f Firing, run string, record func() error) error {
 	return q.tx(func(tx *sql.Tx) error {
-		if err := live(tx, team, []string{key}); err != nil {
-			return err
-		}
 		if err := q.fireTx(tx, f, run); err != nil {
 			return err
 		}

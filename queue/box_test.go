@@ -125,7 +125,7 @@ func TestACommandTakesItsCallersBoxAndKey(t *testing.T) {
 	open := turn("a_open", func(*Spec) {})
 	boxed := turn("a_boxed", func(sp *Spec) { sp.AgentBox = "" })
 	copied := turn("a_copied", func(sp *Spec) { sp.Isolate = true })
-	person, _, err := q.CreateKey(DefaultTeam, "mine", false, policy.Spec{}, "", "h-mine", q.now())
+	person, _, err := q.CreateKey(DefaultTeam, "mine", false, policy.Spec{}, nil, "h-mine", q.now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestACommandDoesNoMoreThanItsCallersKey(t *testing.T) {
 				}
 				links.Chain.By = asker.Turn
 			} else {
-				k, _, err := q.CreateKey(DefaultTeam, "mine", false, policy.Spec{}, "", "h-mine", q.now())
+				k, _, err := q.CreateKey(DefaultTeam, "mine", false, policy.Spec{}, nil, "h-mine", q.now())
 				if err != nil {
 					t.Fatal(err)
 				}

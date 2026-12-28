@@ -380,10 +380,7 @@ func (a *API) createIntegration(w http.ResponseWriter, r *http.Request) {
 	rec.Added = a.cfg.Now().UTC()
 	// Bound to no secret, even with one of its name kept: a secret goes to a
 	// service only once it is set for the integration that is added.
-	c, ok := a.integrationCaller(w, r)
-	if !ok {
-		return
-	}
+	c := integrationCaller(r)
 	hold := toolsHold{a: a}
 	defer hold.end()
 	if a.integrationFailed(w, r, a.cfg.Integrations.Add(c, rec, func() error {
@@ -441,14 +438,9 @@ func (a *API) checkIntegration(r *http.Request, rec integration.Record) (Integra
 	return v, err
 }
 
-// integrationCaller is r's caller as a change of an integration names it. False when it
-// could not be read, which it has answered.
-func (a *API) integrationCaller(w http.ResponseWriter, r *http.Request) (integration.Caller, bool) {
-	refs, err := a.refsOf(callerOf(r))
-	if err != nil {
-		a.internal(w)
-	}
-	return integration.Caller{Refs: refs, By: actorOf(r)}, err == nil
+// integrationCaller is r's caller as a change of an integration names it.
+func integrationCaller(r *http.Request) integration.Caller {
+	return integration.Caller{Asker: askedBy(r), By: actorOf(r)}
 }
 
 // toolsHold is toolsMu held over the end of a change of an integration: taken
@@ -583,7 +575,7 @@ func (a *API) recordUnoffered(rec integration.Record, tools []integration.Unoffe
 func (a *API) keepTools(r *http.Request, rec integration.Record) error {
 	hold := toolsHold{a: a}
 	defer hold.end()
-	if err := a.cfg.Integrations.Refresh(integration.Caller{Refs: []string{callerRef(r)}, By: actorOf(r)}, rec, hold.start); err != nil {
+	if err := a.cfg.Integrations.Refresh(integrationCaller(r), rec, hold.start); err != nil {
 		return err
 	}
 	a.syncIntegrations(a.cfg.Integrations.List())
@@ -660,10 +652,7 @@ func (a *API) removeIntegration(w http.ResponseWriter, r *http.Request, id strin
 		writeError(w, http.StatusNotFound, noIntegrations)
 		return
 	}
-	c, ok := a.integrationCaller(w, r)
-	if !ok {
-		return
-	}
+	c := integrationCaller(r)
 	hold := toolsHold{a: a}
 	defer hold.end()
 	err := a.cfg.Integrations.Remove(c, id, func(secret string) error {
@@ -885,15 +874,22 @@ func (ic *integrationCall) event(kind event.Kind) event.Event {
 		Integration: ic.rec.Name, ToolName: ic.name, ToolID: ic.id, IntegrationKind: ic.kind, Secret: ic.rec.Secret, SecretVersion: ic.rec.SecretVersion, By: ic.by, Repository: ic.repo, IntegrationSent: ic.sent}
 }
 
-// requested records integration.requested, if the caller's key is live. Whether the
+// requested records integration.requested, unless the caller is a key that has ended
+// (whileRuns). Whether the
 // caller may still send is asked again as each request leaves
 // (integration.Edge.Live): a call of which none did has a completed that says so.
 func (ic *integrationCall) requested() error {
 	e := ic.event(event.IntegrationRequested)
-	err := ic.a.withLive(ic.r, func() error {
+	write := func() error {
 		_, _, err := ic.a.cfg.Store.Append(e)
 		return err
-	})
+	}
+	var err error
+	if ic.step != nil {
+		err = write() // the edge asks for all of a step's keys and its run, and says why not
+	} else {
+		err = ic.a.whileRuns(ic.r, write)
+	}
 	if err != nil && !errors.Is(err, queue.ErrTreeRevoked) && ic.a.cfg.Logf != nil {
 		ic.a.cfg.Logf("store.error what=%s", e.Kind)
 	}

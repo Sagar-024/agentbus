@@ -1220,7 +1220,7 @@ func TestRevokeAtHandlerEntryRefusesWrites(t *testing.T) {
 			if i == 0 {
 				hash = HashOf(oldest)
 			}
-			if _, _, err := e.q.CreateKey(queue.DefaultTeam, "cockpit", true, policy.Spec{}, "", hash, base.Add(time.Duration(i)*time.Second)); err != nil {
+			if _, _, err := e.q.CreateKey(queue.DefaultTeam, "cockpit", true, policy.Spec{}, nil, hash, base.Add(time.Duration(i)*time.Second)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -1339,7 +1339,7 @@ type failingWithLive struct {
 	err error
 }
 
-func (f *failingWithLive) WithLive(string, []string, func() error) error { return f.err }
+func (f *failingWithLive) WithLive(string, *queue.By, func() error) error { return f.err }
 
 // TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry walks every non-GET,
 // non-public, non-self route in routes. For each route it sends a valid write
@@ -1351,6 +1351,166 @@ func (f *failingWithLive) WithLive(string, []string, func() error) error { retur
 // target. Adding a new write route without covering it fails this test.
 func TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry(t *testing.T) {
 	t.Parallel()
+	x := newWriteRoutes(t)
+	e, cases, snapshotState, updRevokeKey := x.e, x.cases, x.state, x.updRevokeKey
+	seen := map[string]bool{}
+	for i := range routes {
+		rt := &routes[i]
+		if rt.method == http.MethodGet || rt.public || rt.self {
+			continue
+		}
+		key := rt.method + " " + rt.path
+		seen[key] = true
+		tc, ok := cases[key]
+		if !ok {
+			t.Fatalf("uncovered write route %s (%s): add it to TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry", key, rt.op)
+		}
+		t.Run(rt.op, func(t *testing.T) {
+			if tc.retired {
+				gone := makeKeyAs(t, e, token, "rev-"+rt.op)
+				var before string
+				rec := serveHooked(t, e, gone.Key, rt.method, tc.path, tc.body, tc.hdrs, func() {
+					if code, raw := with(t, e, token, "DELETE", "/api/v0/keys/"+gone.ID, ""); code != http.StatusNoContent {
+						t.Fatalf("revoke: %d %s", code, raw)
+					}
+					before = snapshotState()
+				})
+				if rec.Code != http.StatusGone {
+					t.Fatalf("retired %s: %d %s, want 410", key, rec.Code, rec.Body.String())
+				}
+				if after := snapshotState(); after != before {
+					t.Fatalf("retired %s mutated state:\nbefore: %s\nafter:  %s", key, before, after)
+				}
+				return
+			}
+			if tc.turnToken {
+				rec := serveHooked(t, e, "tok_upd_rev", rt.method, tc.path, tc.body, tc.hdrs, func() {
+					if _, err := e.q.RevokeKey(queue.DefaultTeam, updRevokeKey.ID); err != nil {
+						t.Fatalf("RevokeKey: %v", err)
+					}
+				})
+				// A running turn's own call works until it ends.
+				if rec.Code < 200 || rec.Code >= 300 {
+					t.Fatalf("%s (a running turn whose key was revoked): %d %s, want 2xx", key, rec.Code, rec.Body.String())
+				}
+				if code, raw := with(t, e, "tok_upd_live", rt.method, tc.path, tc.body); code < 200 || code >= 300 {
+					t.Fatalf("%s (live turn): %d %s, want 2xx", key, code, raw)
+				}
+				return
+			}
+			gone := makeKeyAs(t, e, token, "rev-"+rt.op)
+			var before string
+			rec := serveHooked(t, e, gone.Key, rt.method, tc.path, tc.body, tc.hdrs, func() {
+				if code, raw := with(t, e, token, "DELETE", "/api/v0/keys/"+gone.ID, ""); code != http.StatusNoContent {
+					t.Fatalf("revoke: %d %s", code, raw)
+				}
+				before = snapshotState()
+			})
+			if after := snapshotState(); after != before {
+				t.Fatalf("%s (revoked at handler entry) mutated state:\nbefore: %s\nafter:  %s", key, before, after)
+			}
+			if tc.mcp {
+				var v map[string]any
+				if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+					t.Fatalf("decode MCP reply: %v (%s)", err, rec.Body.String())
+				}
+				if dig(v, "result", "isError") != true || !strings.Contains(resultText(v), "HTTP 401 Unauthorized") {
+					t.Fatalf("MCP revoked reply = %v, want isError=true with HTTP 401", v)
+				}
+				live := makeKeyAs(t, e, token, "live-"+rt.op)
+				switch rt.op {
+				case "updateAgent", "removeAgent", "removeAutomation", "removeOn": // the first key made what they name
+					live.Key = token
+				}
+				mcpBefore := e.store.Last()
+				code, raw := with(t, e, live.Key, rt.method, tc.path, tc.body)
+				var liveV map[string]any
+				if code != http.StatusOK || json.Unmarshal([]byte(raw), &liveV) != nil || liveV["result"] == nil || dig(liveV, "result", "isError") == true {
+					t.Fatalf("MCP live reply: %d %s, want 200 with non-error result", code, raw)
+				}
+				recs, _, err := e.store.Page(mcpBefore, store.Filter{}, 100, store.PageBytes)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var storedMCP bool
+				for _, r := range recs {
+					if r.Kind == "x.test.mcp" {
+						storedMCP = true
+					}
+				}
+				if !storedMCP {
+					t.Fatalf("MCP live control succeeded (%s) but did not store x.test.mcp", raw)
+				}
+				return
+			}
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("%s (revoked at handler entry): %d %s, want 401", key, rec.Code, rec.Body.String())
+			}
+			// Now run the exact same request with a live key to prove it reaches
+			// the real write and the revoked attempt did not mutate the target.
+			live := makeKeyAs(t, e, token, "live-"+rt.op)
+			switch rt.op {
+			case "updateAgent", "removeAgent", "removeAutomation", "removeOn": // the first key made what they name
+				live.Key = token
+			}
+			var rd io.Reader
+			if tc.body != "" {
+				rd = strings.NewReader(tc.body)
+			}
+			path := tc.path
+			if rt.op == "updateKey" { // a key changes itself, or one below it
+				path = "/api/v0/keys/" + live.ID
+			}
+			if rt.op == "revokeKey" { // the same
+				path = "/api/v0/keys/" + makeKeyAs(t, e, live.Key, "below-"+rt.op).ID
+			}
+			req := httptest.NewRequest(rt.method, e.srv.URL+path, rd)
+			req.Header.Set("Authorization", "Bearer "+live.Key)
+			if tc.body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			for k, v := range tc.hdrs {
+				req.Header.Set(k, v)
+			}
+			liveRec := httptest.NewRecorder()
+			e.api.ServeHTTP(liveRec, req)
+			if liveRec.Code < 200 || liveRec.Code >= 300 {
+				t.Fatalf("%s (live control request): %d %s, want 2xx", key, liveRec.Code, liveRec.Body.String())
+			}
+			if tc.verifyLive != nil {
+				tc.verifyLive(t)
+			}
+		})
+	}
+	for k := range cases {
+		if !seen[k] {
+			t.Errorf("stale entry in cases: %s is no longer a non-GET authenticated route", k)
+		}
+	}
+}
+
+// routeCase is a request that a write route takes, on what newWriteRoutes made.
+type routeCase struct {
+	path       string
+	body       string
+	hdrs       map[string]string
+	retired    bool // 410 Gone route (no mutation)
+	mcp        bool // JSON-RPC envelope (200 with isError:true + HTTP 401)
+	turnToken  bool // route requires a turn token (askUpdate)
+	verifyLive func(*testing.T)
+}
+
+// writeRoutes is an env that holds what every write route needs, with a request for
+// each route by its method and path, and all that such a request could change as text.
+type writeRoutes struct {
+	e            *env
+	cases        map[string]routeCase
+	state        func() string
+	updRevokeKey MadeKey // asked for the turn of tok_upd_rev
+}
+
+func newWriteRoutes(t *testing.T) writeRoutes {
+	t.Helper()
 	base := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
 	var clockShift atomic.Int64
 	clock := func() time.Time { return base.Add(time.Duration(clockShift.Load())) }
@@ -1735,16 +1895,6 @@ func TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry(t *testing.T) {
 		t.Fatalf("seed a run: %s", seededRun)
 	}
 
-	type routeCase struct {
-		path       string
-		body       string
-		hdrs       map[string]string
-		retired    bool // 410 Gone route (no mutation)
-		mcp        bool // JSON-RPC envelope (200 with isError:true + HTTP 401)
-		turnToken  bool // route requires a turn token (askUpdate)
-		verifyLive func(*testing.T)
-	}
-
 	cases := map[string]routeCase{
 		"POST /api/v0/turns":                              {path: "/api/v0/turns", body: `{"session":"` + sMain + `","agent":"` + string(agRun.ID) + `","prompt":"hello"}`},
 		"POST /api/v0/turns/{id}/stop":                    {path: "/api/v0/turns/" + stopJob.Turn + "/stop"},
@@ -1805,140 +1955,7 @@ func TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry(t *testing.T) {
 		cases["DELETE "+p] = routeCase{path: p, retired: true}
 	}
 
-	seen := map[string]bool{}
-	for i := range routes {
-		rt := &routes[i]
-		if rt.method == http.MethodGet || rt.public || rt.self {
-			continue
-		}
-		key := rt.method + " " + rt.path
-		seen[key] = true
-		tc, ok := cases[key]
-		if !ok {
-			t.Fatalf("uncovered write route %s (%s): add it to TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry", key, rt.op)
-		}
-		t.Run(rt.op, func(t *testing.T) {
-			if tc.retired {
-				gone := makeKeyAs(t, e, token, "rev-"+rt.op)
-				var before string
-				rec := serveHooked(t, e, gone.Key, rt.method, tc.path, tc.body, tc.hdrs, func() {
-					if code, raw := with(t, e, token, "DELETE", "/api/v0/keys/"+gone.ID, ""); code != http.StatusNoContent {
-						t.Fatalf("revoke: %d %s", code, raw)
-					}
-					before = snapshotState()
-				})
-				if rec.Code != http.StatusGone {
-					t.Fatalf("retired %s: %d %s, want 410", key, rec.Code, rec.Body.String())
-				}
-				if after := snapshotState(); after != before {
-					t.Fatalf("retired %s mutated state:\nbefore: %s\nafter:  %s", key, before, after)
-				}
-				return
-			}
-			if tc.turnToken {
-				rec := serveHooked(t, e, "tok_upd_rev", rt.method, tc.path, tc.body, tc.hdrs, func() {
-					if _, err := e.q.RevokeKey(queue.DefaultTeam, updRevokeKey.ID); err != nil {
-						t.Fatalf("RevokeKey: %v", err)
-					}
-				})
-				// A running turn's own call works until it ends.
-				if rec.Code < 200 || rec.Code >= 300 {
-					t.Fatalf("%s (a running turn whose key was revoked): %d %s, want 2xx", key, rec.Code, rec.Body.String())
-				}
-				if code, raw := with(t, e, "tok_upd_live", rt.method, tc.path, tc.body); code < 200 || code >= 300 {
-					t.Fatalf("%s (live turn): %d %s, want 2xx", key, code, raw)
-				}
-				return
-			}
-			gone := makeKeyAs(t, e, token, "rev-"+rt.op)
-			var before string
-			rec := serveHooked(t, e, gone.Key, rt.method, tc.path, tc.body, tc.hdrs, func() {
-				if code, raw := with(t, e, token, "DELETE", "/api/v0/keys/"+gone.ID, ""); code != http.StatusNoContent {
-					t.Fatalf("revoke: %d %s", code, raw)
-				}
-				before = snapshotState()
-			})
-			if after := snapshotState(); after != before {
-				t.Fatalf("%s (revoked at handler entry) mutated state:\nbefore: %s\nafter:  %s", key, before, after)
-			}
-			if tc.mcp {
-				var v map[string]any
-				if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
-					t.Fatalf("decode MCP reply: %v (%s)", err, rec.Body.String())
-				}
-				if dig(v, "result", "isError") != true || !strings.Contains(resultText(v), "HTTP 401 Unauthorized") {
-					t.Fatalf("MCP revoked reply = %v, want isError=true with HTTP 401", v)
-				}
-				live := makeKeyAs(t, e, token, "live-"+rt.op)
-				switch rt.op {
-				case "updateAgent", "removeAgent", "removeAutomation", "removeOn": // the first key made what they name
-					live.Key = token
-				}
-				mcpBefore := e.store.Last()
-				code, raw := with(t, e, live.Key, rt.method, tc.path, tc.body)
-				var liveV map[string]any
-				if code != http.StatusOK || json.Unmarshal([]byte(raw), &liveV) != nil || liveV["result"] == nil || dig(liveV, "result", "isError") == true {
-					t.Fatalf("MCP live reply: %d %s, want 200 with non-error result", code, raw)
-				}
-				recs, _, err := e.store.Page(mcpBefore, store.Filter{}, 100, store.PageBytes)
-				if err != nil {
-					t.Fatal(err)
-				}
-				var storedMCP bool
-				for _, r := range recs {
-					if r.Kind == "x.test.mcp" {
-						storedMCP = true
-					}
-				}
-				if !storedMCP {
-					t.Fatalf("MCP live control succeeded (%s) but did not store x.test.mcp", raw)
-				}
-				return
-			}
-			if rec.Code != http.StatusUnauthorized {
-				t.Fatalf("%s (revoked at handler entry): %d %s, want 401", key, rec.Code, rec.Body.String())
-			}
-			// Now run the exact same request with a live key to prove it reaches
-			// the real write and the revoked attempt did not mutate the target.
-			live := makeKeyAs(t, e, token, "live-"+rt.op)
-			switch rt.op {
-			case "updateAgent", "removeAgent", "removeAutomation", "removeOn": // the first key made what they name
-				live.Key = token
-			}
-			var rd io.Reader
-			if tc.body != "" {
-				rd = strings.NewReader(tc.body)
-			}
-			path := tc.path
-			if rt.op == "updateKey" { // a key changes itself, or one below it
-				path = "/api/v0/keys/" + live.ID
-			}
-			if rt.op == "revokeKey" { // the same
-				path = "/api/v0/keys/" + makeKeyAs(t, e, live.Key, "below-"+rt.op).ID
-			}
-			req := httptest.NewRequest(rt.method, e.srv.URL+path, rd)
-			req.Header.Set("Authorization", "Bearer "+live.Key)
-			if tc.body != "" {
-				req.Header.Set("Content-Type", "application/json")
-			}
-			for k, v := range tc.hdrs {
-				req.Header.Set(k, v)
-			}
-			liveRec := httptest.NewRecorder()
-			e.api.ServeHTTP(liveRec, req)
-			if liveRec.Code < 200 || liveRec.Code >= 300 {
-				t.Fatalf("%s (live control request): %d %s, want 2xx", key, liveRec.Code, liveRec.Body.String())
-			}
-			if tc.verifyLive != nil {
-				tc.verifyLive(t)
-			}
-		})
-	}
-	for k := range cases {
-		if !seen[k] {
-			t.Errorf("stale entry in cases: %s is no longer a non-GET authenticated route", k)
-		}
-	}
+	return writeRoutes{e, cases, snapshotState, updRevokeKey}
 }
 
 // Recursive ServeHTTP dispatch through POST /api/v0/mcp (call_api -> DELETE

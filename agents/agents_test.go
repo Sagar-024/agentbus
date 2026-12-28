@@ -56,7 +56,7 @@ func openAt(t *testing.T, dir string) (*Store, *noted) {
 	if has, err := q.HasKeys(queue.DefaultTeam); err != nil {
 		t.Fatal(err)
 	} else if !has {
-		if _, _, err := q.CreateKey(queue.DefaultTeam, "root", false, policy.Spec{}, "", "hash-of-the-test-root", fixed()); err != nil {
+		if _, _, err := q.CreateKey(queue.DefaultTeam, "root", false, policy.Spec{}, nil, "hash-of-the-test-root", fixed()); err != nil {
 			t.Fatal(err)
 		}
 	}

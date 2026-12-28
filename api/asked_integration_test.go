@@ -1241,7 +1241,7 @@ func TestDeliveryRefusedIsOnTheRecord(t *testing.T) {
 		if code != 201 || json.Unmarshal([]byte(out), &sc) != nil {
 			t.Fatalf("open a session: %d %s", code, out)
 		}
-		// A session a turn opens reports to it (reportToOpener), so an on
+		// A session a turn opens reports to it (reportBackOn), so an on
 		// delivering the parent's replies into it would be a circle: remove
 		// that one first, as the 409 says.
 		code, out = as(t, e, ptok, "GET", "/api/v0/ons", "")

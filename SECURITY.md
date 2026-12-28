@@ -174,8 +174,9 @@ one of a turn's keys has ended, or a key above it:
 - **A turn that runs is not stopped, but sends nothing more through AgentBus:**
   no call of an integration, no git, no model call on an API key. It may finish
   and hand in its work.
-- **It starts and makes nothing new:** no turn, no apply or other job on your
-  folder, no key, no agent, no trigger.
+- **It starts, makes, changes and ends nothing:** no turn, no apply or other job
+  on your folder, no key, no agent, no trigger, no stop, no new name. It still
+  reads, writes events, and takes your folder's changes into its own files.
 - **A turn that waits does not start.**
 
 **A session belongs to keys too:** those of the turn, or the key, that opened it,

@@ -231,35 +231,6 @@ func (a *API) registerOn(w http.ResponseWriter, r *http.Request) {
 	a.writeShown(w, c, http.StatusCreated, &v, "registerOn")
 }
 
-// reportToOpener registers the on over a session a turn opened that delivers
-// each of its turns' ends to the opening turn's session: the one rule for who
-// hears a session's turns end (his call, 2026-11-30). It is a process's
-// parent, set at fork: whatever later starts a turn there (an ask, a follow-up
-// POST /api/v0/turns, a result AgentBus delivers into it), the opener hears
-// each end, once, and nothing else registers it. A session an API key
-// opens reports nowhere new: the person watches it. The on is the opening
-// turn's, as POST /api/v0/ons would make it: its maker is that turn, its
-// delivered turns are work that turn asked for, and that turn may remove it.
-// Its key is the session's, so a retried POST /api/v0/sessions makes no second
-// on, and does not make again one the opener removed.
-//
-// report is the opener's choice of when it hears (SessionRequest.Report):
-// done, the default, once the session's work is done; every, each turn; none,
-// never, so no on is made and the opener reads the record or registers its own.
-//
-// Prior art (_references/): Temporal records a child's parent when the child
-// starts, and its close reports to that parent (service/history,
-// transfer_queue_active_task_executor.go, RecordChildExecutionCompleted).
-// Linux sets a process's parent at fork, and its exit sends SIGCHLD there for
-// wait (kernel/exit.c, do_notify_parent). Kubernetes' Job controller hears its
-// pods end through their ownerReferences, set when it makes them.
-func (a *API) reportToOpener(session, report string, c *caller, opener *event.Origin) error {
-	if opener == nil || report == ReportNone {
-		return nil
-	}
-	return a.reportBack(session, report, "session/"+session, c, opener)
-}
-
 // reportToAsker is the same on for a turn token's turn into a session its
 // own session did not open: whoever asks hears, whoever made the session
 // (his rule, with gap b26f4f7 of 2026-12-12: turns asked into sessions made
@@ -314,8 +285,31 @@ func (a *API) reportBack(session, report, key string, c *caller, asker *event.Or
 	return err
 }
 
-// reportBackOn is reportBack's on, as the queue writes it: by
-// RegisterWatchOn, or in a first turn's job write (firstTurn).
+// reportBackOn is an on of reportBack, as the queue writes it: by RegisterWatchOn, or,
+// for a session's opener, in the write of the session (openSession, queue.Opening).
+//
+// The opener's is the on over a session a turn opened that delivers
+// each of its turns' ends to the opening turn's session: the one rule for who
+// hears a session's turns end (his call, 2026-11-30). It is a process's
+// parent, set at fork: whatever later starts a turn there (an ask, a follow-up
+// POST /api/v0/turns, a result AgentBus delivers into it), the opener hears
+// each end, once, and nothing else registers it. A session an API key
+// opens reports nowhere new: the person watches it. The on is the opening
+// turn's, as POST /api/v0/ons would make it: its maker is that turn, its
+// delivered turns are work that turn asked for, and that turn may remove it.
+// Its key is the session's, so a retried POST /api/v0/sessions makes no second
+// on, and does not make again one the opener removed.
+//
+// report is the opener's choice of when it hears (SessionRequest.Report):
+// done, the default, once the session's work is done; every, each turn; none,
+// never, so no on is made and the opener reads the record or registers its own.
+//
+// Prior art (_references/): Temporal records a child's parent when the child
+// starts, and its close reports to that parent (service/history,
+// transfer_queue_active_task_executor.go, RecordChildExecutionCompleted).
+// Linux sets a process's parent at fork, and its exit sends SIGCHLD there for
+// wait (kernel/exit.c, do_notify_parent). Kubernetes' Job controller hears its
+// pods end through their ownerReferences, set when it makes them.
 func (a *API) reportBackOn(session, report, key string, c *caller, asker *event.Origin) queue.WatchOnRequest {
 	return queue.WatchOnRequest{Event: queue.OnTurnCompleted, Filter: queue.OnFilter{Session: session}, To: asker.Session, Report: report,
 		Key: key, Maker: queue.MakerOf(c.cause(), asker.Session, asker.Turn, ""), From: a.cfg.Store.Last()}
@@ -400,7 +394,7 @@ func (a *API) removeOn(w http.ResponseWriter, r *http.Request, id string) {
 		a.internal(w)
 		return
 	}
-	switch err := a.cfg.Queue.RemoveOnBy(queue.DefaultTeam, id, callerRef(r)); {
+	switch err := a.cfg.Queue.RemoveOnBy(queue.DefaultTeam, id, c.actor()); {
 	case a.writeKeyEnded(w, r, err):
 	case a.notAbove(w, r, policy.Ask{Action: "removeOn"}, err):
 	case errors.Is(err, queue.ErrNotFound):

@@ -299,14 +299,14 @@ func (q *Queue) GetOn(team, id string) (On, error) {
 // inside the delivery's own transaction and give up the crash-safe re-delivery
 // the sweep relies on (deliver-first, deduped by on_fires, survives a restart).
 func (q *Queue) RemoveOn(team, id string) error {
-	return q.RemoveOnBy(team, id, "")
+	return q.RemoveOnBy(team, id, nil)
 }
 
-// RemoveOnBy is RemoveOn asked by by, a key id (key_...) or turn id: checked
-// in the same transaction as the removal, so a caller whose chain was revoked
+// RemoveOnBy is RemoveOn asked by by: checked
+// in the same transaction as the removal, so a caller of whom a key was revoked
 // first gets ErrTreeRevoked and removes nothing. An on belongs to keys, and one that none
 // of them is by's or below it is ErrNotAbove.
-func (q *Queue) RemoveOnBy(team, id, by string) error {
+func (q *Queue) RemoveOnBy(team, id string, by *By) error {
 	on, err := q.GetOn(team, id)
 	if err != nil {
 		return err
@@ -320,7 +320,7 @@ func (q *Queue) RemoveOnBy(team, id, by string) error {
 
 	defer q.tell()
 	return q.tx(func(tx *sql.Tx) error {
-		if err := askerLive(tx, team, by); err != nil {
+		if err := q.askerLive(tx, team, by); err != nil {
 			return err
 		}
 		if err := rules(tx, team, by, of); err != nil {

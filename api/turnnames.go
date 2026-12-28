@@ -181,7 +181,6 @@ func (a *API) firstTurn(w http.ResponseWriter, r *http.Request, body *TurnReques
 		req.IdempotencyKey = "turn/" + k.Scoped()
 	}
 	plan := &sessionPlan{}
-	opened := func(s CreateSessionResponse) { body.Session = s.Session }
 	if named {
 		ref, machine, status, msg, err := a.namedFolder(r, body.Folder, body.FolderRef, body.On)
 		if err != nil {
@@ -194,11 +193,15 @@ func (a *API) firstTurn(w http.ResponseWriter, r *http.Request, body *TurnReques
 		}
 		req.FolderRef, req.Machine = ref, machine
 	}
-	a.openSession(w, r, req, plan, opened)
-	if body.Session == "" {
+	if !a.openSession(w, r, req, plan) {
 		return
 	}
+	body.Session = plan.session
 	wsp := plan.workspace
+	if wsp.ID == "" {
+		a.internal(w) // the session its key made is in no place the record knows
+		return
+	}
 	// What askChecks asks of a session that is there, read on the plan: this
 	// turn opens this one, so only the mode is left to hold it to.
 	if asked && !withinMode(asker.g, wsp) {
@@ -226,21 +229,15 @@ func (a *API) firstTurn(w http.ResponseWriter, r *http.Request, body *TurnReques
 	if spec.Model == "" {
 		spec.AgentModel = ag.Model
 	}
-	job, created, err := a.cfg.Queue.CreateOpeningTurn(queue.DefaultTeam, k, spec, links,
-		queue.Opening{Ons: plan.ons, Record: func() error {
-			if err := a.recordPlan(plan); err != nil || a.afterRecord == nil {
-				return err
-			}
-			return a.afterRecord()
-		}})
+	job, created, err := a.cfg.Queue.CreateOpeningTurn(queue.DefaultTeam, k, spec, links, a.opening(plan))
 	a.answerQueued(w, r, job, created, err)
 }
 
-// sessionPlan is the session a one-call first turn opens, planned and not
-// yet written (openSession with a plan): what recordPlan writes in the turn's
-// job write, and only there.
+// sessionPlan is a session to open, planned and not yet written (openSession):
+// what recordPlan writes in the one write that opens it, alone or with its first
+// turn, and only there.
 type sessionPlan struct {
-	// workspace is the workspace the turn runs in, as planned: read from the
+	// workspace is the workspace its turns run in, as planned: read from the
 	// record when it is there, else as wsEvent will make it.
 	workspace store.Workspace
 	// scratch, for a session with no folder, is the session whose scratch it
@@ -251,11 +248,12 @@ type sessionPlan struct {
 	// created is the session.created to write, with its key and hash; nil
 	// when the key already made the session.
 	created *event.Event
-	// session is the session's id; agent and harness its agent, to bind.
+	// session is the session's id; agent its agent, to bind, and own that agent as
+	// it is, empty for a session that has it already.
 	session string
 	agent   ids.AgentID
-	harness string
-	// ons are the ons over the session, written in the job's transaction.
+	own     agents.Agent
+	// ons are the ons over the session, written in the same transaction.
 	ons []queue.WatchOnRequest
 }
 
@@ -277,56 +275,19 @@ func (p *sessionPlan) planWorkspace(e event.Event) {
 	}
 }
 
-// planSession is openSession's last step with a plan: the session its key
-// already made (its earlier write was kept though its job was not: the
-// fault CreateOpeningTurn names), or the one resolve makes, put in plan with
-// its agent and its opener's on, and handed to done. Nothing is written.
-func (a *API) planSession(w http.ResponseWriter, c *caller, body SessionRequest, own *agents.Agent, asker *event.Origin, hash, id string, plan *sessionPlan,
-	resolve func() (event.Event, bool), done func(CreateSessionResponse)) {
-	sID := ""
-	if body.IdempotencyKey != "" {
-		made, hitHash, found, err := a.cfg.Store.CreatedByKey(event.SessionCreated, "$.session", body.IdempotencyKey)
-		if err != nil {
-			a.internal(w)
-			return
+// opening is p as the queue writes it, whole or not at all.
+func (a *API) opening(p *sessionPlan) queue.Opening {
+	return queue.Opening{Ons: p.ons, Record: func() error {
+		if err := a.recordPlan(p); err != nil || a.afterRecord == nil {
+			return err
 		}
-		if found && hitHash != hash {
-			writeError(w, http.StatusConflict, sessionConflict)
-			return
-		}
-		if found {
-			sID = made
-			wsID, found, err := a.cfg.Store.WorkspaceOf(ids.SessionID(made))
-			if err == nil && found {
-				plan.workspace, plan.scratch, _, _, found, err = a.place(wsID)
-			}
-			if err != nil || !found {
-				a.internal(w)
-				return
-			}
-		}
-	}
-	if sID == "" {
-		e, ok := resolve()
-		if !ok {
-			return
-		}
-		e.IdempotencyKey, e.RequestHash = body.IdempotencyKey, hash
-		plan.created, sID = &e, id
-	}
-	plan.session = sID
-	if body.Agent != "" {
-		plan.agent, plan.harness = body.Agent, own.Harness
-	}
-	if asker != nil && body.Report != ReportNone {
-		plan.ons = append(plan.ons, a.reportBackOn(sID, body.Report, "session/"+sID, c, asker))
-	}
-	done(CreateSessionResponse{Session: sID, Workspace: plan.workspace.ID})
+		return a.afterRecord()
+	}}
 }
 
-// recordPlan writes plan to control's record: called by the turn's job write
-// in its transaction (queue.Opening.Record), so it never calls the queue.
-// Each write is idempotent, so a retry after a write whose job was not kept
+// recordPlan writes plan to control's record: called in the queue's transaction
+// (queue.Opening.Record), so it never calls the queue.
+// Each write is idempotent, so a retry after a write the queue did not keep
 // writes nothing twice.
 func (a *API) recordPlan(p *sessionPlan) error {
 	if p.wsEvent != nil {
@@ -344,7 +305,7 @@ func (a *API) recordPlan(p *sessionPlan) error {
 		}
 	}
 	if p.agent != "" {
-		bound, err := a.cfg.Store.SetSessionAgent(ids.SessionID(p.session), p.agent, p.harness, a.cfg.Now())
+		bound, err := a.cfg.Store.SetSessionAgent(ids.SessionID(p.session), p.agent, p.own.Harness, a.cfg.Now())
 		if err != nil {
 			return err
 		}
@@ -405,7 +366,7 @@ func turnScope(c *caller) string {
 }
 
 // errPlanTaken: the record already holds another session for the plan's key,
-// or another agent for its session. Answered 500, as no request can make it.
+// or another agent for its session. No first turn can make it, which answers 500.
 var errPlanTaken = errors.New("api: the planned session is taken")
 
 // namedFolder is the folder a turn names, by its name or its reference, and

@@ -215,7 +215,7 @@ func TestXProcAKeyEndsBeforeControlHearsOfIt(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer q.Close()
-		if _, err := q.RevokeKeyBy(queue.DefaultTeam, owner.ID, "", json.RawMessage(`{"kind":"person","key_id":"key_who"}`)); err != nil {
+		if _, err := q.RevokeKeyBy(queue.DefaultTeam, owner.ID, nil, json.RawMessage(`{"kind":"person","key_id":"key_who"}`)); err != nil {
 			t.Fatal(err)
 		}
 	})

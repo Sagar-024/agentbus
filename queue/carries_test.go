@@ -17,6 +17,18 @@ import (
 	"github.com/staysup/agentbus/policy"
 )
 
+// byRef is caller ref, a key's or a turn's id, nothing else having caused what it asks
+// for; nil for "".
+func byRef(ref string) *By {
+	switch {
+	case ref == "":
+		return nil
+	case isKey(ref):
+		return PersonBy(Cause{}, ref, "")
+	}
+	return AgentBy(Cause{}, "", ref, "")
+}
+
 // makesWork is SQL that writes a job, an on or what they carry.
 var makesWork = regexp.MustCompile(`(?i)\b(INSERT|REPLACE)\b[^;]*\bINTO\s+(jobs|ons|carries)\b`)
 
@@ -489,7 +501,7 @@ func TestTheEndOfAKeyStopsNoRunningWork(t *testing.T) {
 	x := newRunRig(t)
 	x.q.ReadReplyWith(func(_, _ string) (string, error) { return "the answer", nil })
 	key := func(name, by string) Key {
-		k, _, err := x.q.CreateKey(DefaultTeam, name, false, policy.Spec{}, by, "h-"+name, x.c.now())
+		k, _, err := x.q.CreateKey(DefaultTeam, name, false, policy.Spec{}, byRef(by), "h-"+name, x.c.now())
 		if err != nil {
 			t.Fatal(err)
 		}

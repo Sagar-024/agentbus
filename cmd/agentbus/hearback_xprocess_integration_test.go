@@ -18,7 +18,7 @@ import (
 // with POST /api/v0/sessions by a coordinator's turn, its turn started with
 // POST /api/v0/turns, and no on was registered, so its end, and a review result
 // later delivered into it, went nowhere. Opening a session with a turn token
-// now registers that on (api/on.go, reportToOpener).
+// now registers that on (api/on.go, reportBackOn).
 
 // hearTurn is a turn as GET /api/v0/turns lists it, with its origin.
 type hearTurn struct {

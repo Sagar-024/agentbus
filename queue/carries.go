@@ -96,10 +96,7 @@ func (l Links) cause() Cause {
 	if l.Because != nil {
 		c.Ons = append(c.Ons, l.Because.On)
 	}
-	if by := l.ApplyBy; by != nil {
-		c = c.and(by.from).and(Cause{Turns: []string{by.Turn, by.KeyID}})
-	}
-	return c
+	return c.and(l.ApplyBy.cause())
 }
 
 // carry is one thing work carries: a key, a run, or the name of an automation on
@@ -161,7 +158,7 @@ func carriesBut(kind, id string) string {
 
 // runsFor is what work caused by c carries, or ErrRunEnded when one of its runs
 // was stopped, or a KeyEnded when a key it belongs to has ended: the one check of who
-// asks. It is asked in the write that makes the work, and a run is stopped under the
+// asks, for work and for every other write a caller asks for (askerLive). It is asked in the write that makes the work, and a run is stopped under the
 // same lock, so of the two one is always first: the work is refused, or stopTx finds it.
 func (q *Queue) runsFor(db reader, team string, c Cause) (carried, error) {
 	out := carried{read: true}
@@ -276,19 +273,19 @@ func makeWork(tx *sql.Tx, id string, below carried, insert string, args ...any) 
 	return res, nil
 }
 
-// Stop is a stop of runs as one write, asked by ref. In one hold of the queue's lock
+// Stop is a stop of runs as one write, asked by by. In one hold of the queue's lock
 // the ons of automation go off, for a removal of one, record writes the stop and the
 // ends of the runs it reaches in control's record, all at once, and what carries the
 // runs it answers is stopped (stopTx); the queue commits last. So nothing starts, ends
 // or is stopped by another in between, and work asked for after it is refused
 // (runsFor). Should control stop between the two commits, the record holds the stop,
 // and the reactor does it again from there: it is safe to repeat.
-func (q *Queue) Stop(team, ref, automation string, record func() (runs []string, err error)) error {
+func (q *Queue) Stop(team string, by *By, automation string, record func() (runs []string, err error)) error {
 	q.watchMu.Lock()
 	defer q.watchMu.Unlock()
 	defer q.tell()
 	return q.tx(func(tx *sql.Tx) error {
-		if err := live(tx, team, []string{ref}); err != nil {
+		if err := q.askerLive(tx, team, by); err != nil {
 			return err
 		}
 		if automation != "" {

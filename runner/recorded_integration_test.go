@@ -173,7 +173,7 @@ func (w *tracked) update(how string) queue.UpdateResult {
 	w.t.Helper()
 	if how == turnLost {
 		at := w.begin()
-		if err := w.q.AskUpdate(queue.DefaultTeam, at.job.Turn); err != nil {
+		if err := w.q.AskUpdate(queue.DefaultTeam, at.job.Turn, nil); err != nil {
 			w.t.Fatal(err)
 		}
 		ask, err := w.q.AttemptUpdate(w.rn.ID, at.a.ID, at.a.Number)

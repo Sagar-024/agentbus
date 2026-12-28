@@ -367,8 +367,8 @@ agent makes no keys, unless you take `forbid permissions` off its key.
 Revoking a key ends it and every key and agent made below it, from their next use.
 What a key makes belongs to it. So a turn belongs to its agent's key and to every key of whoever
 asked for it, all the way up: when A asks B and B asks C, C's turn belongs to the keys of all three.
-Once one of them has ended, a turn that runs is not stopped: it may finish and hand in its work, but it sends nothing more through AgentBus and starts
-nothing new. One that waits does not start. `GET /api/v0/keys/{id}/made` lists what ends first, and
+Once one of them has ended, a turn that runs is not stopped: it may finish and hand in its work, but it sends nothing more through AgentBus, and starts,
+makes, changes and ends nothing. One that waits does not start. `GET /api/v0/keys/{id}/made` lists what ends first, and
 apart from it the turns that run on, for you to stop. An agent whose key ended, or that you removed,
 takes no new turn: the refusal names the key to a caller that may read it.
 

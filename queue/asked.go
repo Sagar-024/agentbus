@@ -70,18 +70,51 @@ func (q *Queue) CreateTurnLinked(team, key string, spec Spec, links Links, deliv
 	return q.create(team, KindTurn, key, spec, links, string(spec.Session), deliver)
 }
 
-// Opening is what a turn that opens its own session (a one-call first turn,
-// POST /api/v0/turns with a folder) writes only if its job is made: the ons
-// over the new session, and the session itself in control's record.
+// Opening is a new session, as one write: the ons over it, and the session itself
+// in control's record. OpenSession writes one alone, and CreateOpeningTurn one with
+// its first turn, only if that turn's job is made.
 type Opening struct {
-	// Ons are written in the job's transaction (registerWatchOnTx).
+	// Ons are written in the queue's transaction (registerWatchOnTx).
 	Ons []WatchOnRequest
-	// Record writes the session to control's record, from inside the job's
+	// Record writes the session to control's record, last in that
 	// transaction, as WithLive nests a write: it must never call the queue.
 	// An error makes nothing and is returned. Its writes must be idempotent,
-	// as a retry runs it again when the record took them and the job's
+	// as a retry runs it again when the record took them and the queue's
 	// commit then failed.
 	Record func() error
+}
+
+// openTx writes open in tx. The caller holds watchMu, taken before the writer as every
+// on write takes it (RegisterWatchOn, FireOns). An on that would deliver in a circle is
+// left out: a session already opened, whose request is sent again, may hear its opener.
+func (q *Queue) openTx(tx *sql.Tx, team string, open Opening) error {
+	for _, w := range open.Ons {
+		_, err := q.registerWatchOnTx(tx, team, w)
+		if err != nil && !errors.Is(err, errFound) && !errors.Is(err, ErrCycle) {
+			return err
+		}
+	}
+	if open.Record != nil {
+		return open.Record()
+	}
+	return nil
+}
+
+// OpenSession writes open, a session with no turn yet, if by may still act: all of it
+// is there, or nothing, and no key ends in between.
+func (q *Queue) OpenSession(team string, by *By, open Opening) error {
+	q.watchMu.Lock()
+	defer q.watchMu.Unlock()
+	err := q.tx(func(tx *sql.Tx) error {
+		if err := q.askerLive(tx, team, by); err != nil {
+			return err
+		}
+		return q.openTx(tx, team, open)
+	})
+	if err == nil {
+		q.tell()
+	}
+	return err
 }
 
 // opening is what createAt takes of a turn a caller asked for by POST
@@ -118,23 +151,10 @@ func (q *Queue) CreateOpeningTurn(team string, k Asked, spec Spec, links Links, 
 		return Job{}, false, ErrBadState // a request named by nothing
 	}
 	if len(open.Ons) > 0 {
-		// The order every on write takes (RegisterWatchOn, FireOns): watchMu,
-		// then the writer.
 		q.watchMu.Lock()
 		defer q.watchMu.Unlock()
 	}
-	then := func(tx *sql.Tx) error {
-		for _, w := range open.Ons {
-			_, err := q.registerWatchOnTx(tx, team, w)
-			if err != nil && !errors.Is(err, errFound) {
-				return err
-			}
-		}
-		if open.Record != nil {
-			return open.Record()
-		}
-		return nil
-	}
+	then := func(tx *sql.Tx) error { return q.openTx(tx, team, open) }
 	return q.createAt(team, KindTurn, k.Key, spec, links, string(spec.Session), nil, nil, nil, &opening{asked: k, write: then})
 }
 

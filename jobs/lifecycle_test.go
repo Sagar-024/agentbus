@@ -384,7 +384,7 @@ func TestAgentRemovalGoesToEachMachine(t *testing.T) {
 func TestARevokedKeyTakesTheHomesBelowIt(t *testing.T) {
 	l := newLifeRig(t)
 	r := l.machine()
-	k, _, err := l.q.CreateKey(queue.DefaultTeam, "maker", false, policy.Spec{}, "", "h-maker", l.clock())
+	k, _, err := l.q.CreateKey(queue.DefaultTeam, "maker", false, policy.Spec{}, nil, "h-maker", l.clock())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,8 +399,8 @@ func TestARevokedKeyTakesTheHomesBelowIt(t *testing.T) {
 		})
 		return ag.ID
 	}
-	one, two := mk(l.saved.As(k.ID, nil), "One"), mk(l.saved.As(k.ID, nil), "Two")
-	beside := mk(l.saved.As("", nil), "Beside")
+	one, two := mk(l.saved.As(queue.PersonBy(queue.Cause{}, k.ID, ""), nil), "One"), mk(l.saved.As(queue.PersonBy(queue.Cause{}, k.ID, ""), nil), "Two")
+	beside := mk(l.saved.As(nil, nil), "Beside")
 	if _, err := l.q.RevokeKey(queue.DefaultTeam, k.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -575,7 +575,7 @@ func TestOnlyTheKeysEndRemovesAnAgentsHome(t *testing.T) {
 	if _, err := l.saved.Update(kept.ID, agents.Fields{Name: "Kept two", Harness: "claude", Access: agents.Subscription}); err != nil {
 		t.Fatal(err)
 	}
-	k, _, err := l.q.CreateKey(queue.DefaultTeam, "script", false, policy.Spec{}, "", "h-script", l.clock())
+	k, _, err := l.q.CreateKey(queue.DefaultTeam, "script", false, policy.Spec{}, nil, "h-script", l.clock())
 	if err != nil {
 		t.Fatal(err)
 	}

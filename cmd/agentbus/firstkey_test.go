@@ -123,7 +123,7 @@ func TestOldKeyHiddenByItsHash(t *testing.T) {
 	raw := make([]byte, 32)
 	rand.Read(raw)
 	old := hex.EncodeToString(raw)
-	k, _, err := q.CreateKey(queue.DefaultTeam, firstKeyName, false, policy.Root(), "", api.HashOf(old), time.Now())
+	k, _, err := q.CreateKey(queue.DefaultTeam, firstKeyName, false, policy.Root(), nil, api.HashOf(old), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

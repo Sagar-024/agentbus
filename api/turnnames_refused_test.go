@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/staysup/agentbus/event"
+	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/run"
+	"github.com/staysup/agentbus/testwait"
 )
 
 // left is what a one-call first turn may have written: sessions,
@@ -320,5 +323,112 @@ func TestOneCallFirstTurnRetryAfterAgentDeletedGetsItsTurn(t *testing.T) {
 	})
 	if code, _, raw := postTurnBody(t, e, `{"agent":"Copier","folder":"solo","prompt":"other","idempotency_key":"k-gone-agent"}`); code != http.StatusConflict {
 		t.Fatalf("the key with another prompt: %d %s, want 409", code, raw)
+	}
+}
+
+// revokesAfter is a key store that runs then once a hold of its lock is over.
+type revokesAfter struct {
+	KeyStore
+	then func()
+}
+
+func (k revokesAfter) WithLive(team string, by *queue.By, fn func() error) error {
+	defer k.then()
+	return k.KeyStore.WithLive(team, by, fn)
+}
+
+// openedBy is a turn's token, whose turn a key asked for, that key, and how many
+// sessions and ons there have been, ended ones too.
+func openedBy(t *testing.T) (x *autoEnv, bearer string, asks MadeKey, count func() (sessions, ons int)) {
+	t.Helper()
+	x = newAutoEnv(t)
+	asks = makeKeyAs(t, x.env, token, "asks")
+	code, raw := with(t, x.env, asks.Key, "POST", "/api/v0/turns", `{"agent":"Scout","prompt":"hi"}`)
+	var st Started
+	if code != http.StatusAccepted || decodeInto(raw, &st) != nil {
+		t.Fatalf("%d %s", code, raw)
+	}
+	return x, "tok_" + st.Turn, asks, func() (int, int) {
+		x.settle(t)
+		return len(kindEvents(t, x.env, event.SessionCreated)), len(kindEvents(t, x.env, event.OnRegistered))
+	}
+}
+
+const opensOne = `{"agent":"Steward","idempotency_key":"k-open"}`
+
+// A session, its agent and the on that tells its opener are one write: a revoke that
+// lands as it is written waits for all of it, and so finds all of it. The same request
+// sent again is told of that session, and makes nothing.
+func TestARevokeFindsASessionWholeOrNotAtAll(t *testing.T) {
+	t.Parallel()
+	x, bearer, asks, count := openedBy(t)
+	sessions, ons := count()
+	var once sync.Once
+	revoked := make(chan error, 1)
+	revoke := func() {
+		_, err := x.q.RevokeKey(queue.DefaultTeam, asks.ID)
+		revoked <- err
+	}
+	// After a write that held the lock for the session alone, and in the one that has all.
+	x.api.cfg.Keys = revokesAfter{x.api.cfg.Keys, func() { once.Do(revoke) }}
+	x.api.afterRecord = func() error {
+		once.Do(func() { go revoke() })
+		return nil
+	}
+	code, raw := with(t, x.env, bearer, "POST", "/api/v0/sessions", opensOne)
+	var made CreateSessionResponse
+	if code != http.StatusCreated || decodeInto(raw, &made) != nil {
+		t.Errorf("open: %d %s, want 201", code, raw)
+	}
+	if err := testwait.Recv(t, "the revoke", revoked); err != nil {
+		t.Fatal(err)
+	}
+	if s, o := count(); s != sessions+1 || o != ons+1 {
+		t.Errorf("%d sessions and %d ons more, want one of each", s-sessions, o-ons)
+	}
+	if ag, bound, err := x.store.SessionAgent(ids.SessionID(made.Session)); err != nil || !bound || ag != agentIDOf(t, x.env, "Steward") {
+		t.Errorf("its agent: %s %v %v", ag, bound, err)
+	}
+	code, raw = with(t, x.env, bearer, "POST", "/api/v0/sessions", opensOne)
+	var again CreateSessionResponse
+	if code != http.StatusCreated || decodeInto(raw, &again) != nil || again != made {
+		t.Errorf("sent again: %d %s, want %+v", code, raw, made)
+	}
+	code, raw = with(t, x.env, bearer, "POST", "/api/v0/sessions", `{"agent":"Steward","idempotency_key":"k-late"}`)
+	if code != http.StatusForbidden || !strings.Contains(raw, "has ended") {
+		t.Errorf("another one after the revoke: %d %s, want 403", code, raw)
+	}
+	if s, o := count(); s != sessions+1 || o != ons+1 {
+		t.Errorf("%d sessions and %d ons more after the revoke, want one of each", s-sessions, o-ons)
+	}
+}
+
+// What a fault can leave is the session without its on. The same request again makes
+// the on, and no second session.
+func TestASessionOpenedAgainAfterAFaultGetsItsOn(t *testing.T) {
+	t.Parallel()
+	x, bearer, _, count := openedBy(t)
+	sessions, ons := count()
+	fail := true
+	x.api.afterRecord = func() error {
+		if fail {
+			return errors.New("the commit failed")
+		}
+		return nil
+	}
+	if code, raw := with(t, x.env, bearer, "POST", "/api/v0/sessions", opensOne); code != http.StatusInternalServerError {
+		t.Fatalf("a failed write: %d %s, want 500", code, raw)
+	}
+	if s, o := count(); s != sessions+1 || o != ons {
+		t.Fatalf("the fault left %d sessions and %d ons, want one and none: the test needs it so", s-sessions, o-ons)
+	}
+	fail = false
+	for range 2 {
+		if code, raw := with(t, x.env, bearer, "POST", "/api/v0/sessions", opensOne); code != http.StatusCreated {
+			t.Fatalf("again: %d %s", code, raw)
+		}
+		if s, o := count(); s != sessions+1 || o != ons+1 {
+			t.Errorf("%d sessions and %d ons more, want one of each", s-sessions, o-ons)
+		}
 	}
 }
