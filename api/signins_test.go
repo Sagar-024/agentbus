@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/event"
+	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/store"
+	"github.com/staysup/agentbus/testwait"
 )
 
 // signInWith trades a code made with key for a sign-in's token.
@@ -182,5 +184,82 @@ func TestWhoMayEndASignInOnTheAPI(t *testing.T) {
 	}
 	if code, _ := with(t, e, browser, "GET", "/api/v0/sessions", ""); code != http.StatusUnauthorized {
 		t.Errorf("a sign-in of the revoked key: %d, want 401", code)
+	}
+}
+
+// A line may name a key by its id or by its name, and ending a sign-in of it asks both,
+// as revoking it does.
+func TestEndingASignInAsksItsKeysName(t *testing.T) {
+	t.Parallel()
+	e := newJobsEnv(t)
+	for _, c := range []struct {
+		name, policy string
+		want         int
+	}{
+		{"forbidden by name", `{"forbid":[{"action":"revokeKey","on":"Key::forbidden by name"}]}`, http.StatusForbidden},
+		{"allowed by name", `{"allow":[{"action":"getKey"},{"action":"createKey"},{"action":"revokeKey","on":"Key::allowed by name"}]}`, http.StatusNoContent},
+	} {
+		code, raw := with(t, e, token, "POST", "/api/v0/keys", `{"name":"`+c.name+`","policy":`+c.policy+`}`)
+		var held MadeKey
+		if code != http.StatusCreated || json.Unmarshal([]byte(raw), &held) != nil {
+			t.Fatalf("%s: make the key: %d %s", c.name, code, raw)
+		}
+		s, _, err := e.q.CreateSignIn(queue.DefaultTeam, "cockpit", queue.PersonBy(queue.Cause{}, held.ID, held.Name, ""), HashOf("browser of "+c.name), nil, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code, raw := with(t, e, held.Key, "DELETE", "/api/v0/keys/"+held.ID+"/signins/"+s.ID, ""); code != c.want {
+			t.Errorf("%s: %d %s, want %d", c.name, code, raw, c.want)
+		}
+	}
+}
+
+// An agent's own key is among those its revoke ends: its sign-ins count once.
+func TestAnAgentsKeyCountsItsSignInsOnce(t *testing.T) {
+	t.Parallel()
+	e := newJobsEnv(t)
+	code, raw := with(t, e, token, "POST", "/api/v0/agents", `{"name":"Counted","harness":"claude","access":"subscription","mode":"copy"}`)
+	var ag SavedAgent
+	if code/100 != 2 || json.Unmarshal([]byte(raw), &ag) != nil || ag.KeyID == "" {
+		t.Fatalf("make an agent: %d %s", code, raw)
+	}
+	if _, _, err := e.q.CreateSignIn(queue.DefaultTeam, "cockpit", queue.PersonBy(queue.Cause{}, ag.KeyID, "", ""), HashOf("its browser"), nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	code, raw = with(t, e, token, "GET", "/api/v0/keys/"+ag.KeyID+"/made", "")
+	var m KeyMade
+	if code != http.StatusOK || json.Unmarshal([]byte(raw), &m) != nil || m.Ends.SignIns != 1 {
+		t.Errorf("what a revoke of the agent's key ends: %d %s, want its one sign-in", code, raw)
+	}
+}
+
+// A turn asked for in the browser names the sign-in beside its key, from its asking to
+// its end.
+func TestATurnNamesTheSignInItWasAskedThrough(t *testing.T) {
+	t.Parallel()
+	e := keyStack(t)
+	held := makeKeyAs(t, e, token, "held")
+	browser := signInWith(t, e, held.Key)
+	signIn := me(t, e, browser).SignIn.ID
+	ref, machine := e.folderRef(t, t.TempDir())
+	sess := e.makeSession(t, e.makeWorkspace(t, ref, machine, true))
+	code, raw := with(t, e, browser, "POST", "/api/v0/turns", `{"session":"`+sess+`","agent":"claude","prompt":"hi"}`)
+	var st Started
+	if code/100 != 2 || json.Unmarshal([]byte(raw), &st) != nil || st.Turn == "" {
+		t.Fatalf("start a turn in the browser: %d %s", code, raw)
+	}
+	for _, kind := range []event.Kind{event.TurnAsked, event.TurnEnded} {
+		testwait.Until(t, string(kind), func() bool {
+			for _, ev := range recorded(t, e, kind) {
+				if ev.Turn != st.Turn {
+					continue
+				}
+				if ev.KeyID != held.ID || ev.SignIn == nil || ev.SignIn.ID != signIn {
+					t.Fatalf("%s: key %s, sign-in %+v, want %s through %s", kind, ev.KeyID, ev.SignIn, held.ID, signIn)
+				}
+				return true
+			}
+			return false
+		})
 	}
 }

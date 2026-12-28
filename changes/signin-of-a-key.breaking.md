@@ -11,6 +11,7 @@
   0.7.7 no longer works. Work made through it goes on, now under its key.
 - **Policy lines and timers that named a sign-in's key match nothing now.**
   Name the key the browser signs in with instead, and sign in again.
-- Up to 10 sign-ins per key; an eleventh ends the one used longest ago, and a
-  sign-in in use goes after those never used (thanks to #708).
+- Up to 10 sign-ins per key; an eleventh ends the one used longest ago. Use is
+  kept to the minute, and in the same minute one never used goes first (thanks
+  to #708).
 - A key's name may now start with the word cockpit.

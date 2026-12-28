@@ -155,7 +155,7 @@ func (a *API) firstTurn(w http.ResponseWriter, r *http.Request, body *TurnReques
 	if asked {
 		links = askedLinks(asker.g)
 	}
-	links.KeyID, links.KeyName = who.KeyID, who.KeyName
+	links.KeyID, links.KeyName, links.SignIn = who.KeyID, who.KeyName, who.SignIn
 	ag, ok := a.turnAgent(w, body.Agent, k)
 	if !ok {
 		return

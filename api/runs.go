@@ -190,7 +190,7 @@ func (a *API) run(w http.ResponseWriter, r *http.Request) {
 	}
 	// The person through an API key: control binds it to the turn's events,
 	// from its own table, so the turn's from names it.
-	links.KeyID, links.KeyName = who.KeyID, who.KeyName
+	links.KeyID, links.KeyName, links.SignIn = who.KeyID, who.KeyName, who.SignIn
 	if !sessionID.MatchString(body.Session) {
 		writeError(w, http.StatusBadRequest, "session is required and must match "+sessionID.String())
 		return

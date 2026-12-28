@@ -207,6 +207,22 @@ func TestAnOldSignInRowGivesNoAccess(t *testing.T) {
 	if err := q.tx(func(tx *sql.Tx) error { return jobLive(tx, DefaultTeam, turn.ID) }); err != nil {
 		t.Errorf("a turn asked through it that waits: %v, want it to start", err)
 	}
+	// The browser signed out, or past the old limit, before the upgrade: the same.
+	if _, err := q.db.Exec(`UPDATE api_keys SET revoked = ? WHERE id = ?`, nanos(now), old); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Live(DefaultTeam, turn.Turn); err != nil {
+		t.Errorf("a turn asked through it, once it was revoked: %v, want it to go on", err)
+	}
+	if err := q.tx(func(tx *sql.Tx) error { return jobLive(tx, DefaultTeam, turn.ID) }); err != nil {
+		t.Errorf("a turn asked through it that waits, once it was revoked: %v, want it to start", err)
+	}
+	if _, err := q.RevokeKey(DefaultTeam, root.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Live(DefaultTeam, turn.Turn); !errors.Is(err, ErrTreeRevoked) {
+		t.Errorf("a turn asked through it, once the key it was a sign-in of ended: %v, want ErrTreeRevoked", err)
+	}
 }
 
 // A key holds at most MaxSignIns live sign-ins, each key apart: one more ends

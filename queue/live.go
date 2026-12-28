@@ -376,7 +376,9 @@ const jobKeysSQL = `SELECT cancel, COALESCE(json_extract(spec, '$.agent_key'), '
 	(SELECT json_group_array(name) FROM carries WHERE id = jobs.id AND kind = 'key') FROM jobs WHERE `
 
 // keysOf are the keys that what caller ref makes belongs to: a turn's (jobKeys), or a
-// key itself.
+// key itself. Work asked through a sign-in from before 0.7.7 names that sign-in's row,
+// which is no key (isKeyRow): it belongs to the key the row was made by, so it goes on
+// whether or not the browser was signed out since.
 func keysOf(db rowReader, team, ref string) (keys []string, err error) {
 	if ref == "" {
 		return nil, nil
@@ -384,6 +386,10 @@ func keysOf(db rowReader, team, ref string) (keys []string, err error) {
 	if !isKey(ref) {
 		keys, _, err = jobKeys(db, team, "turn", ref)
 		return keys, err
+	}
+	err = db.QueryRow(`SELECT made_by FROM api_keys WHERE team = ? AND id = ? AND made_by IS NOT NULL AND NOT (`+isKeyRow+`)`, team, ref).Scan(&ref)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("queue: read key: %w", err)
 	}
 	return []string{ref}, nil
 }

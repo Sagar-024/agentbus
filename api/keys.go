@@ -637,7 +637,12 @@ func (a *API) endSignIn(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	c, signIn := callerOf(r), r.PathValue("signin")
-	ask := policy.Ask{Action: "revokeKey", On: policy.Named(policy.KeyType, id)}
+	ask := policy.Ask{Action: "revokeKey"}
+	var err error
+	if ask.On, ask.Also, err = a.keyNames(id); err != nil { // a line may name the key by its name
+		a.internal(w)
+		return
+	}
 	if c.SignIn != signIn && !c.decideAsk(a, w, ask) {
 		return
 	}
@@ -730,7 +735,9 @@ func (a *API) getKeyMade(w http.ResponseWriter, r *http.Request, id string) {
 	if a.cfg.Keys.Live(queue.DefaultTeam, id) == nil {
 		ending := []string{id}
 		for _, k := range ks {
-			ending = append(ending, k.ID)
+			if k.ID != id { // an agent's own key is among them (MadeBelow)
+				ending = append(ending, k.ID)
+			}
 		}
 		if out.Ends.SignIns, err = a.cfg.Keys.CountSignIns(queue.DefaultTeam, ending); err != nil {
 			a.internal(w)
