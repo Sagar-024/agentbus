@@ -162,6 +162,11 @@ func (claude) Info() Info {
 		// 0.6.11, 2026-12-02: a walled turn in the real home reached it.
 		LoginCommand: "claude auth login",
 		Keychain:     []string{"Claude Code-credentials"},
+		// Its sign-in ran out: "OAuth access token has expired.
+		// Re-authenticate to continue." (seen 2026-12-28 on Linux, a boxed
+		// turn on the person's own login, which can read the login but not
+		// save a renewed one; its version was not noted; #545).
+		SignInExpired: "OAuth access token has expired",
 		// Anthropic's API takes a key in x-api-key
 		// (docs.anthropic.com/en/api/overview, read 2026-11-13).
 		APIKey: &APIKey{Name: "anthropic", Label: "Anthropic API key", URL: "https://api.anthropic.com", Header: "X-Api-Key", Format: FormatAnthropic},
