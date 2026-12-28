@@ -47,7 +47,6 @@ const (
 	commandNoStart      = "control's record holds no start of your turn, so it cannot say what a command of your turn may do, and the command does not run"
 	commandBadLine      = "command is required: from 1 byte to 16 KiB, no NUL byte"
 	commandBadTimeout   = "timeout_minutes must be from 1 to 240"
-	commandNoWorkspace  = "your session has no workspace to run a command in"
 )
 
 // refuseLimit refuses a command that would get more than its turn may do.

@@ -226,7 +226,7 @@ func (q *Queue) SessionFolder(team, session string) (ref, machine string, repo b
 }
 
 // B15: IsReview and ReviewLinked retired with the review kind. A review is a
-// normal turn (the review_turn app), so there is no "is this a review session"
+// normal turn (asked with ask_agent), so there is no "is this a review session"
 // query and no review-specific create path.
 
 // deliverResult builds and queues the turn that carries job j's result to
@@ -573,7 +573,7 @@ func ResultPrompt(j Job, c *workspace.Changes, reply string, ran time.Duration, 
 	}
 	r, _ := ReadResult(j.Result)
 	var b strings.Builder
-	// B15: a review is a normal turn (the review_turn app); its verdict, if
+	// B15: a review is a normal turn (asked with ask_agent); its verdict, if
 	// any, is the reviewer's reply, not a field core parses.
 	id := agentName(j.Spec)
 	var about []string

@@ -41,7 +41,7 @@ func askEnvWith(t *testing.T, perm string) (*env, string) {
 	dir := t.TempDir()
 	// The fake waits for its release, or for the test's end.
 	script := `p=$(cat); echo '{"type":"result","session_id":"sid-'$$'"}'; ` +
-		`case "$p" in "[AgentBus notice: "*) printf '%s' "$p" > "$D/delivered-$$"; exit 0;; quick|"Review a change"*|"Review the changes"*) exit 0;; esac; ` +
+		`case "$p" in "[AgentBus notice: "*) printf '%s' "$p" > "$D/delivered-$$"; exit 0;; quick|"Review PR"*) exit 0;; esac; ` +
 		argsDump(`"$D/args-$p"`) + copyTools("tools-$p") + `env > "$D/env-$p.tmp"; pwd > "$D/pwd-$p.tmp"; mv "$D/pwd-$p.tmp" "$D/pwd-$p"; mv "$D/env-$p.tmp" "$D/env-$p"; ` +
 		holdUntil(`$D/release-$p`)
 	wire := func(agent, baseURL string, _ run.Access) (run.Launch, error) {
@@ -367,99 +367,6 @@ func onWatches(t *testing.T, e *env, tok, session string) []string {
 	return watched
 }
 
-// The review_turn app end to end: it starts a review turn (ask_agent with a
-// review prompt naming the reviewed turn) and delivers the reviewer's reply to
-// the asking session. The verdict is that reply; core parses nothing.
-func TestReviewTurnAppDelivers(t *testing.T) {
-	t.Parallel()
-	e, dir := askEnv(t)
-	folder := t.TempDir()
-	os.WriteFile(filepath.Join(folder, "a.txt"), []byte("one\n"), 0o644)
-	// The turn to review: a normal turn that ends with a change.
-	w := e.firstTurn(t, folder, "claude", "work", true)
-	tokenOf(t, dir, "work")
-	os.WriteFile(filepath.Join(pwdOf(t, dir, "work"), "a.txt"), []byte("two\n"), 0o644)
-	release(dir, "work")
-	waitEnded(t, e, w.Turn)
-
-	// A live follow-up turn in that session drives the review (the real shape:
-	// you review a turn that has ended, from a turn that is still running).
-	startTurn(t, e, `{"agent":"claude","session":"`+w.Session+`","prompt":"drive"}`)
-	tok := tokenOf(t, dir, "drive")
-	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"review_turn","arguments":{"turn":"` + w.Turn + `","agent":"codex"}}}`
-	code, out := as(t, e, tok, "POST", "/api/v0/mcp", call)
-	if code != 200 {
-		t.Fatalf("review_turn call: %d %s", code, out)
-	}
-	var env struct {
-		Result struct {
-			Content []struct {
-				Text string `json:"text"`
-			} `json:"content"`
-			IsError bool `json:"isError"`
-		} `json:"result"`
-	}
-	if json.Unmarshal([]byte(out), &env) != nil || env.Result.IsError || len(env.Result.Content) == 0 {
-		t.Fatalf("review_turn failed: %s", out)
-	}
-	var r struct{ Turn, Session string }
-	if json.Unmarshal([]byte(env.Result.Content[0].Text), &r) != nil || r.Turn == "" {
-		t.Fatalf("review_turn output %q", env.Result.Content[0].Text)
-	}
-	// The reviewer's reply is delivered to the driving turn's session (w's),
-	// behind the drive turn, which must end first.
-	release(dir, "drive")
-	got := deliverUntil(t, e, w.Session, 1)
-	if got[0].Origin == nil || got[0].Origin.Turn != r.Turn {
-		t.Fatalf("the review reply was not delivered: %+v", got)
-	}
-}
-
-// review_turn with no turn reviews the asker's workspace's whole unapplied set:
-// the app still starts a review turn and delivers its reply, with no turn id in
-// the call. The reviewer's prompt points at the workspace changes route.
-func TestReviewTurnAppNoTurnDelivers(t *testing.T) {
-	t.Parallel()
-	e, dir := askEnv(t)
-	folder := t.TempDir()
-	os.WriteFile(filepath.Join(folder, "a.txt"), []byte("one\n"), 0o644)
-	// A turn that ends with a change, then a live follow-up turn drives the review.
-	w := e.firstTurn(t, folder, "claude", "work", true)
-	tokenOf(t, dir, "work")
-	os.WriteFile(filepath.Join(pwdOf(t, dir, "work"), "a.txt"), []byte("two\n"), 0o644)
-	release(dir, "work")
-	waitEnded(t, e, w.Turn)
-
-	startTurn(t, e, `{"agent":"claude","session":"`+w.Session+`","prompt":"drive"}`)
-	tok := tokenOf(t, dir, "drive")
-	// No turn argument: the whole unapplied set is reviewed.
-	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"review_turn","arguments":{"agent":"codex"}}}`
-	code, out := as(t, e, tok, "POST", "/api/v0/mcp", call)
-	if code != 200 {
-		t.Fatalf("review_turn call: %d %s", code, out)
-	}
-	var env struct {
-		Result struct {
-			Content []struct {
-				Text string `json:"text"`
-			} `json:"content"`
-			IsError bool `json:"isError"`
-		} `json:"result"`
-	}
-	if json.Unmarshal([]byte(out), &env) != nil || env.Result.IsError || len(env.Result.Content) == 0 {
-		t.Fatalf("review_turn (no turn) failed: %s", out)
-	}
-	var r struct{ Turn, Session string }
-	if json.Unmarshal([]byte(env.Result.Content[0].Text), &r) != nil || r.Turn == "" {
-		t.Fatalf("review_turn (no turn) output %q", env.Result.Content[0].Text)
-	}
-	release(dir, "drive")
-	got := deliverUntil(t, e, w.Session, 1)
-	if got[0].Origin == nil || got[0].Origin.Turn != r.Turn {
-		t.Fatalf("the review reply was not delivered: %+v", got)
-	}
-}
-
 // ask_agent's startTurn step does not wait for a runner (POST /turns never
 // waits, C1 2026-11-25): it returns once the turn is recorded, so registerOn runs in
 // the same tool call even while the turn is only queued. Here the asked session
@@ -746,8 +653,8 @@ func TestOnsDoNotCountAsAskedWork(t *testing.T) {
 }
 
 // The coordinator's case (0.6.8, landing gap of 2026-11-27): a coordinator
-// asks a builder with ask_agent, and the builder asks for a review with
-// review_turn. The one on ask_agent registered over the builder's session
+// asks a builder with ask_agent, and the builder asks a reviewer with
+// ask_agent, naming what to review. The one on ask_agent registered over the builder's session
 // carries the builder's work to the coordinator once, when it is done (0.6.11):
 // not the builder's own turn, which ended with the review out, but the later
 // turn that carries the review's result. No on is registered by hand. Before
@@ -765,9 +672,9 @@ func TestReviewResultReachesWhoAskedForTheWork(t *testing.T) {
 	release(dir, "coord")
 	btok := tokenOf(t, dir, "builder")
 	code, out := as(t, e, btok, "POST", "/api/v0/mcp",
-		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"review_turn","arguments":{"agent":"codex"}}}`)
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ask_agent","arguments":{"agent":"codex","prompt":"Review PR #1 at commit abc"}}}`)
 	if code != 200 || strings.Contains(out, `"isError":true`) {
-		t.Fatalf("review_turn from the builder: %d %s", code, out)
+		t.Fatalf("the review asked by the builder: %d %s", code, out)
 	}
 	release(dir, "builder")
 	// The builder hears the review; then the coordinator hears the builder
@@ -904,8 +811,8 @@ func TestAskFanOutAndDeliver(t *testing.T) {
 		}
 	}
 
-	// B15: the review route is gone; a review is the review_turn app (its own
-	// end-to-end test). A follow-up turn still continues the asker's session, and
+	// B15: the review route is gone; a review is ask_agent with a prompt that
+	// names what to review. A follow-up turn still continues the asker's session, and
 	// a stop of asked work in the tree is allowed.
 	j1, err := e.q.JobByTurn(queue.DefaultTeam, c1.Turn)
 	if err != nil || j1.Ended == nil {

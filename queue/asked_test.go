@@ -350,7 +350,7 @@ func TestAskedRetryAcrossTurns(t *testing.T) {
 }
 
 // B15: TestSessionRootOfReview and TestReviewIsALeaf retired. A review is a
-// normal turn (the review_turn app), so there is no review kind, no review
+// normal turn (asked with ask_agent), so there is no review kind, no review
 // session named by control, and no IsReview leaf — the asked-work tree and caps
 // cover a review exactly as they cover any asked turn.
 

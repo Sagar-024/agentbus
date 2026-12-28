@@ -83,21 +83,17 @@ Inside a turn: never wait for a turn you asked for. Its result comes to you.
 
 Inside a turn: you have more tools for this, each of which describes itself. `ask_agent` asks one that
 should see your work. `start_agent` starts one on work of its own, which never holds up your session: use
-it for a builder. `review_turn` has a turn of yours checked, best by another vendor's model. Say what you
-started, then end your turn. **Each result comes back to your session as a later turn**, once. These are
-not your harness's own subagents. When you need an answer from the person, ask it in your reply.
+it for a builder. To have work checked, ask a reviewer with `ask_agent` and name what to review, such as
+"review PR #12 at commit abc123", best another vendor's model. Say what you started, then end your turn.
+**Each result comes back to your session as a later turn**, once. These are not your harness's own
+subagents. When you need an answer from the person, ask it in your reply.
 
 Inside a turn: you send turns only to your own session, those it opened, and those below them. Your key
 may let you read, stop and rename others. That is not a reason to: touch another agent's work only when asked.
 
-From outside, asking is starting a turn. To have turn T checked, open a session that is marked as T's
-review, then start its turn, whose prompt names T and asks for findings. The reviewer's own key must let it
-read T: `reviews` gives it nothing. Here `agent` takes an id only, never a name:
-
-```
-call_api POST /api/v0/sessions
-{"agent":"<the reviewer's id>","folder_ref":"<the same folder's ref>","reviews":"T","idempotency_key":"<new>"}
-```
+From outside, asking is starting a turn. To have work checked, start a turn on the reviewer whose prompt
+names what to review, such as a pull request, and asks for findings. The reviewer reads it with what its
+own key lets it.
 
 ## Automations
 

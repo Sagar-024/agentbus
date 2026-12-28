@@ -119,8 +119,8 @@ func TestPersistedFolderToolNotServed(t *testing.T) {
 	if _, ok := e.api.servedByName("read_file"); ok {
 		t.Error("a persisted read_file tool is still served after rebuild")
 	}
-	if got := len(listToolSummaries(t, e)); got != 8 {
-		t.Errorf("%d served tools, want 8 (the persisted folder tool must not show)", got)
+	if got := len(listToolSummaries(t, e)); got != 7 {
+		t.Errorf("%d served tools, want 7 (the persisted folder tool must not show)", got)
 	}
 }
 
@@ -128,10 +128,10 @@ func TestDefaultRemovedAndReaddedBehavesTheSame(t *testing.T) {
 	t.Parallel()
 	e := mcpEnv(t)
 	// The built-in tools are three packages, ask_agent, run_automation and
-	// run_command, the three apps, start_agent, review_turn and update_files, and
-	// read_api and call_api.
-	if got := len(listToolSummaries(t, e)); got != 8 {
-		t.Fatalf("%d built-in tools, want 8", got)
+	// run_command, the two apps, start_agent and update_files, and read_api and
+	// call_api.
+	if got := len(listToolSummaries(t, e)); got != 7 {
+		t.Fatalf("%d built-in tools, want 7", got)
 	}
 	before := toolEntry(t, e, mcpWriteTok, "ask_agent")
 	if before == nil {

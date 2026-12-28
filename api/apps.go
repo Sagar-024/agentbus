@@ -40,7 +40,7 @@ import (
 // default. They are built in code, but checkApp validates them at New so an
 // edit to a route they step through cannot leave a default app unservable.
 func defaultApps() []toolreg.Tool {
-	return []toolreg.Tool{startAgentApp(), reviewTurnApp(), updateFilesApp()}
+	return []toolreg.Tool{startAgentApp(), updateFilesApp()}
 }
 
 // startAgentApp is start_agent: start an agent in a fresh copy of the
@@ -106,94 +106,6 @@ func startAgentApp() toolreg.Tool {
 		}},
 	}
 }
-
-// reviewTurnApp is review_turn: ask another agent to review a turn, then deliver
-// its reply (B15). Review is ask_agent with a review prompt; the verdict IS the
-// delivered reply — core parses nothing. The reviewer runs as a normal asked
-// turn and reads the reviewed turn and its diff through its call_api tool,
-// rather than running in a copy of that turn's workspace: a review is a turn,
-// not a second kind of turn.
-func reviewTurnApp() toolreg.Tool {
-	return toolreg.Tool{
-		Name: "review_turn",
-		Description: "Ask a saved AgentBus agent (any vendor) to review your changes. " +
-			"With no turn it reviews your workspace's whole unapplied set (every change applying would write to the person's folder, across turns) — this is what you want for \"review my changes\". " +
-			"With a turn (its id) it reviews that one turn's diff instead. In a session with no folder, name a turn: there is no unapplied set. " +
-			"The reviewer reads the changes through its call_api tool and replies with its findings, so pick an agent whose harness takes AgentBus's tools (GET /api/v0/harnesses says which). " +
-			"It reads what its own key lets it, your session's work among it. A reviewer whose mode is narrower than your workspace's reviews from a workspace of its own mode, as ask_agent's asked agent does, and its writes stay there. " +
-			"A turn your key may not read is refused. " +
-			askedTimeLimit +
-			"The reply comes back to your session as a later turn: do not wait or poll for it. " +
-			"Review with a different vendor than wrote the work, so a reviewer does not share the author's blind spots.",
-		Inputs: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"turn":  map[string]any{"type": "string", "description": "Optional. One turn to review (its id). Omit to review your workspace's whole unapplied set."},
-				"agent": map[string]any{"type": "string", "description": "The saved agent to review it (from GET /api/v0/agents)."},
-			},
-			"required":             []any{"agent"},
-			"additionalProperties": false,
-		},
-		Where: toolreg.WhereControl,
-		Run: toolreg.Run{Kind: toolreg.RunApp, App: &toolreg.App{
-			Steps: []toolreg.Step{
-				// Two calls in sequence over the public API (his rules,
-				// 2026-11-21 and 2026-11-27, no shortcuts): a session in the
-				// reviewer's workspace (the asker's, by the grant), then a turn in
-				// it. Opening the session registers the on that delivers each of
-				// its turns' replies to the asker (reportBackOn, on.go), before
-				// any turn, so no reply can be missed, and it stays: whoever
-				// watches the asker's session hears the result in turn. The reviewer reads the changes through
-				// its call_api tool, not a copy. The session step hands on its
-				// workspace (the asker's own, by the grant) so the no-turn prompt
-				// can name it.
-				// It names the reviewer, so a reviewer whose mode is narrower
-				// than the asker's workspace reviews from a workspace of its own
-				// mode (askedWorkspace), and what it reviews, so its token may
-				// read that turn, or the asker's unapplied set, and nothing more
-				// of the asker's (reviewReads).
-				{StepID: "session", OperationID: "createSession",
-					RequestBody: map[string]any{"agent": "$inputs.agent",
-						"reviews": map[string]any{"if_present": "$inputs.turn", "then": "$inputs.turn", "else": ReviewsChanges}},
-					Outputs: map[string]string{"session": "$response.body#/session", "workspace": "$response.body#/workspace",
-						"reviews_workspace": "$response.body#/reviews_workspace"}},
-				{StepID: "start", OperationID: "startTurn",
-					RequestBody: map[string]any{
-						"session": "$steps.session.outputs.session",
-						"agent":   "$inputs.agent",
-						// A named turn reviews that turn's diff; no turn reviews the
-						// workspace's whole unapplied set (the same GET the Apply panel
-						// shows). The reviewer's token may read its own workspace's
-						// changes (atWorkspace), and its workspace is the asker's.
-						"prompt": map[string]any{
-							"if_present": "$inputs.turn",
-							"then": "Review a change another agent made in turn {$inputs.turn}. Read the turn at " +
-								"GET /api/v0/turns/{$inputs.turn} and its diff at GET /api/v0/turns/{$inputs.turn}/diff with " +
-								"your call_api tool (a large diff is cut: read its files one by one at GET /api/v0/turns/{$inputs.turn}/changes). " +
-								"If the ended turn's diff has files null, it ran in a direct workspace: " + reviewDirect +
-								"Reply with your findings, most serious first, and say plainly whether the change is safe to apply.",
-							"else": "Review the changes another agent made in your workspace and has not applied yet — " +
-								"the whole set applying would write to the person's folder. Read them at " +
-								"GET /api/v0/workspaces/{$steps.session.outputs.reviews_workspace}/changes with " +
-								"your call_api tool: " +
-								"each changed file with its diff, across every unapplied turn. " +
-								"If it answers isolated false, the workspace is direct: " + reviewDirect +
-								"Reply with your findings, most serious first, and say plainly whether the changes are safe to apply.",
-						},
-					},
-					Outputs: map[string]string{"turn": "$response.body#/turn", "session": "$response.body#/session", "message": "$response.body#/message",
-						"state": "$response.body#/state", "steer": "$response.body#/steer"}},
-			},
-			Outputs: map[string]string{"turn": "$steps.start.outputs.turn", "session": "$steps.start.outputs.session", "workspace": "$steps.session.outputs.workspace", "message": "$steps.start.outputs.message"},
-		}},
-	}
-}
-
-// reviewDirect is the review prompt's word on a direct workspace (sandbox
-// false): its turns change the person's folder in place and AgentBus keeps no
-// record of those changes, so there is no diff to read from it.
-const reviewDirect = "AgentBus keeps no record of its changes and gives you no diff. " +
-	"The changes are already in the folder you run in, so find them there yourself. "
 
 // opIndex is the route table by operationId, built at New so an app's step
 // resolves the operation it names without the route table referring to itself.
@@ -512,9 +424,8 @@ func (a *API) resolveStep(s toolreg.Step, args map[string]any, caller string, st
 // a string with {$...} parts has each substituted as text.
 func resolveValue(v any, args map[string]any, caller string, stepOut map[string]map[string]any) (any, string) {
 	// A conditional value chooses "then" or "else" by whether "if_present"
-	// resolves to a non-empty string (toolreg's grammar). review_turn uses it:
-	// a named turn picks the turn's diff, an absent one the workspace's whole
-	// unapplied set.
+	// resolves to a non-empty string (toolreg's grammar), so an optional input
+	// can pick between two values.
 	if c, ok := toolreg.AsConditional(v); ok {
 		cond, why := resolveValue(c["if_present"], args, caller, stepOut)
 		if why != "" {

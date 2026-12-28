@@ -162,8 +162,7 @@ type SessionRequest struct {
 	Scratch        string      `json:"scratch,omitempty" doc:"For a new session that names no workspace and no folder: where it works. own: a new, empty scratch folder of its own, with agent (400 without). Opened by a turn token, it is on the asking turn's machine, recorded as the session is made, so a path the asker names means the same there; with machine, on that machine instead (a turn that works in a copy may name only its own, 403). Only that machine runs its turns: while it is offline or busy they wait, and when it cannot run the agent (its tool is not installed or not signed in there, or it lacks the wall) the turn ends failed with what is missing. Opened by an API key with no machine, it is on the machine that takes its first turn, as without scratch. asker: the asking turn's own scratch, as a turn token with neither opens; 409 when the asking turn works in a folder, and 400 for an API key, which has no asker. Absent: as before. Sent with workspace, folder or folder_ref it is 400; machine goes with own only. ask_agent sends it."`
 	Title          string      `json:"title,omitempty" doc:"An optional name for the session, at most 120 characters. GET /api/v0/sessions shows it until a later rename or, without a title, the first message replaces it."`
 	IdempotencyKey string      `json:"idempotency_key,omitempty" doc:"Optional, 1 to 128 characters of A-Z, a-z, 0-9 and . _ : -. A retry with the same key returns the session the key first created and makes nothing new."`
-	Agent          ids.AgentID `json:"agent,omitempty" doc:"Optional: the session's agent, set as the session is made (event session.agent), so its row shows it from the start. A saved agent, by its id or its name (GET /api/v0/agents), or shell for a session of commands. Without it, the session's first agent's turn sets it. Every agent turn in the session then runs on it, and a turn naming another is refused with 409; a command runs in any session and changes nothing. A session whose agent is shell takes commands only. A removed or unknown agent is refused with 400. For a turn token that leaves workspace out, it also picks the workspace: When that agent's mode is narrower than your workspace's, AgentBus makes a new workspace of the agent's mode, recorded as made by your turn and marked asked, and opens the session there, so the agent never runs with more room than its mode. That is a copy agent asked from a workspace that works in the folder as it is: it gets a copy of the same folders as they are, which hold your work. Its copy is put away when a turn of it ends with nothing left to apply. An agent whose mode AgentBus does not know is refused with 409 before anything is made. Otherwise the session opens in your workspace, as without it. ask_agent and review_turn send it."`
-	Reviews        string      `json:"reviews,omitempty" doc:"Optional, for a review session: a turn id, or changes for your own workspace's unapplied set. It records what the session reviews, and gives its turns no read their key does not. A turn your key may not read is refused with 403; changes is for a turn token only. review_turn sends it."`
+	Agent          ids.AgentID `json:"agent,omitempty" doc:"Optional: the session's agent, set as the session is made (event session.agent), so its row shows it from the start. A saved agent, by its id or its name (GET /api/v0/agents), or shell for a session of commands. Without it, the session's first agent's turn sets it. Every agent turn in the session then runs on it, and a turn naming another is refused with 409; a command runs in any session and changes nothing. A session whose agent is shell takes commands only. A removed or unknown agent is refused with 400. For a turn token that leaves workspace out, it also picks the workspace: When that agent's mode is narrower than your workspace's, AgentBus makes a new workspace of the agent's mode, recorded as made by your turn and marked asked, and opens the session there, so the agent never runs with more room than its mode. That is a copy agent asked from a workspace that works in the folder as it is: it gets a copy of the same folders as they are, which hold your work. Its copy is put away when a turn of it ends with nothing left to apply. An agent whose mode AgentBus does not know is refused with 409 before anything is made. Otherwise the session opens in your workspace, as without it. ask_agent sends it."`
 	Report         string      `json:"report,omitempty" doc:"For a session a turn token opens: when the opening turn's session hears back. done (the default): once, when this session's work is done, with its latest turn's reply; a turn that ends while this session still has something of its own in flight (a turn queued or running, a result delivered into it and not yet read, an ask, review or command it started that has not come back) reports nothing, and a turn that fails or is stopped with nothing in flight reports too. every: each turn's reply as it ends. none: never; read the record (GET /api/v0/turns?session=) or register an on (POST /api/v0/ons). The new session is then below none, so an archive of the opening turn's session leaves it alone. An API key's sessions report to no session whatever it says."`
 }
 
@@ -175,9 +174,6 @@ type CreateSessionResponse struct {
 	Session   string `json:"session" doc:"The new session's id. Name it as session on POST /api/v0/turns to run its turns."`
 	Workspace string `json:"workspace,omitempty" doc:"The workspace the session's turns run in. Absent for a session with no folder: it works in scratch."`
 	Title     string `json:"title,omitempty" doc:"The session's name, when one was given."`
-	// ReviewsWorkspace names the workspace a review of changes reads, so the
-	// review prompt can name it when the session opened in another.
-	ReviewsWorkspace string `json:"reviews_workspace,omitempty" doc:"For a session made with reviews changes: the workspace whose unapplied set it reviews, your own. Absent otherwise."`
 }
 
 // SessionCreated is the former name of CreateSessionResponse.
@@ -947,18 +943,13 @@ func (a *API) createSession(w http.ResponseWriter, r *http.Request) {
 		a.internal(w)
 		return
 	}
-	_, reviews, err := a.cfg.Store.SessionReviews(plan.session)
-	if err != nil {
-		a.internal(w)
-		return
-	}
 	if _, scratch, err := a.cfg.Store.ScratchAt(ids.WorkspaceID(ws)); err != nil {
 		a.internal(w)
 		return
 	} else if scratch {
 		ws = "" // it has a scratch, and no workspace
 	}
-	writeJSON(w, http.StatusCreated, CreateSessionResponse{Session: plan.session, Workspace: ws, Title: title, ReviewsWorkspace: reviews})
+	writeJSON(w, http.StatusCreated, CreateSessionResponse{Session: plan.session, Workspace: ws, Title: title})
 }
 
 // checkReport is the one check of a report a request sends, on POST
@@ -1164,17 +1155,6 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 			parts = append(parts, "narrow")
 		}
 	}
-	if _, command := agents.Command(body.Agent); command && body.Reviews != "" {
-		writeError(w, http.StatusBadRequest, "reviews needs an agent that reads: "+string(body.Agent)+" runs commands")
-		return false
-	}
-	reviewsTurn, reviewsWS, ok := a.sessionReviews(w, c, body.Reviews)
-	if !ok {
-		return false
-	}
-	if body.Reviews != "" {
-		parts = append(parts, "reviews="+body.Reviews)
-	}
 	hash := requestHash(parts...)
 	id := queue.NewID("")
 	if body.IdempotencyKey != "" {
@@ -1222,7 +1202,7 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 			owner := ids.SessionID(id)
 			plan.workspace, plan.scratch = scratchPlace(owner, scratchOn), owner
 			return event.Event{ID: "sc_" + id, Kind: event.SessionCreated, Time: a.cfg.Now().UTC(), Session: id, Workspace: id, Machine: scratchOn,
-				Title: title, Origin: from, Owners: owners, ReviewsTurn: reviewsTurn, ReviewsWorkspace: reviewsWS}, true
+				Title: title, Origin: from, Owners: owners}, true
 		}
 		// A workspace still being made (its folder is being checked)
 		// takes the session: its turns wait for the workspace
@@ -1271,7 +1251,7 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 			}
 		}
 		return event.Event{ID: "sc_" + id, Kind: event.SessionCreated, Time: a.cfg.Now().UTC(),
-			Session: id, Workspace: ws.ID, Title: title, Origin: from, Owners: owners, ReviewsTurn: reviewsTurn, ReviewsWorkspace: reviewsWS}, true
+			Session: id, Workspace: ws.ID, Title: title, Origin: from, Owners: owners}, true
 	}
 	found := false
 	if body.IdempotencyKey != "" {
@@ -1545,73 +1525,6 @@ func (a *API) folderPlace(w http.ResponseWriter, r *http.Request, c *caller, bod
 		return sessionPlace{}, false
 	}
 	return sessionPlace{folderRef: res.FolderRef, machine: machine}, true
-}
-
-// Refusals of an asked or review session. Fixed wording.
-const (
-	reviewsBad       = "reviews must be a turn id, or changes for your own workspace's unapplied set"
-	reviewsChangesBy = "reviews changes names your own workspace's unapplied set, so only an agent's turn token may send it"
-	reviewsNoFolder  = "your session has no folder, so it has no changes to review: name a turn to review, or ask an agent to look at the files in your scratch"
-)
-
-// ReviewsChanges is SessionRequest.Reviews's word for the asking turn's own
-// workspace's unapplied set.
-const ReviewsChanges = "changes"
-
-// sessionReviews checks a session's reviews and answers what the session.created
-// records: the turn, or the workspace whose changes it reviews. A turn must be
-// one c may read: a review grants nothing c does not hold. false once it has
-// answered why not.
-func (a *API) sessionReviews(w http.ResponseWriter, c *caller, reviews string) (turn, ws string, ok bool) {
-	switch {
-	case reviews == "":
-		return "", "", true
-	case reviews == ReviewsChanges:
-		if c.Turn == "" || c.Session == "" {
-			writeError(w, http.StatusBadRequest, reviewsChangesBy)
-			return "", "", false
-		}
-		own, found, err := a.workspaceOf(c.Session)
-		if err != nil {
-			a.internal(w)
-			return "", "", false
-		}
-		if !found {
-			writeError(w, http.StatusConflict, commandNoWorkspace)
-			return "", "", false
-		}
-		if _, scratch, err := a.cfg.Store.ScratchAt(own); err != nil {
-			a.internal(w)
-			return "", "", false
-		} else if scratch {
-			writeError(w, http.StatusConflict, reviewsNoFolder)
-			return "", "", false
-		}
-		// The review reads the workspace's unapplied changes: every
-		// session's work in it.
-		if !a.decideWorkspace(w, c, "workspaceChanges", own) {
-			return "", "", false
-		}
-		return "", string(own), true
-	case !sessionID.MatchString(reviews):
-		writeError(w, http.StatusBadRequest, reviewsBad)
-		return "", "", false
-	}
-	s, err := a.sessionOfTurn(reviews, "")
-	if err != nil && !errors.Is(err, queue.ErrNotFound) {
-		a.internal(w)
-		return "", "", false
-	}
-	if s == "" {
-		writeError(w, http.StatusNotFound, noTurn)
-		return "", "", false
-	}
-	// The review reads the turn: the caller's policy decides getTurn on its
-	// session.
-	if !c.decideIn(a, w, "getTurn", s) {
-		return "", "", false
-	}
-	return reviews, "", true
 }
 
 // typedFolderShape is whether a typed folder has a usable shape: absolute, or

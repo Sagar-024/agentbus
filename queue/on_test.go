@@ -419,7 +419,7 @@ func TestOnMainTokenOverShellDeliversNothing(t *testing.T) {
 }
 
 // B15: TestOnAtomicWithAsk retired. Starting a turn no longer registers an on
-// in the same transaction; the ask_agent and review_turn apps register it
+// in the same transaction; ask_agent registers it
 // through the public registerOn API, each step idempotent on a retry.
 
 // The on lives in the record, not in memory, so a control restart delivers the

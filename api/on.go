@@ -5,8 +5,8 @@ package api
 // this" (queue/watchon.go). The public on watches an event kind on the record
 // with a filter: for now turn.completed, filtered by session, so every turn of
 // that session that ends from now on has its reply delivered to a session as
-// that session's next turn. ask_agent and review_turn compose it themselves
-// (apps.go). The on over one turn, and POST /api/v0/turns' delivery, were
+// that session's next turn. ask_agent composes it itself
+// (packagetool.go). The on over one turn, and POST /api/v0/turns' delivery, were
 // removed in 0.6.8 (ARCHITECTURE, "no shortcuts in the API"): both answer 410.
 // The other public on is a timer: every or cron, and the turn it starts
 // (timer.go).

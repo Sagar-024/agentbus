@@ -698,8 +698,8 @@ func TestDiscardResetsTheCopyAndLeavesTheFolder(t *testing.T) {
 	}
 }
 
-// B15: TestReviewRunsInItsOwnCopy retired. A review is a normal turn (the
-// review_turn app), running in a fresh copy like any asked turn and reading the
+// B15: TestReviewRunsInItsOwnCopy retired. A review is a normal turn (asked
+// with ask_agent), running in a fresh copy like any asked turn and reading the
 // reviewed turn's diff through call_api; there is no review kind or verdict.
 // An attempt whose lease ran out is stale: its next heartbeat says so, and
 // the runner stops its turn and finishes nothing, as the queue has already

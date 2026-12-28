@@ -215,7 +215,7 @@ var tags = []struct {
 	{name: "Packages", doc: "A package is a named, versioned definition: a shortcut for the fields of one kind's create request. It runs nothing, holds no credential and grants nothing: the lines an agent package needs only narrow what its maker holds. Adding one is that kind's own create call with from, such as POST /api/v0/agents with from and with, under that call's own rules. The built-in packages come from the public registry repository, StaysUp/agentbus-registry, bundled into each release."},
 	{name: "Tools", doc: "The tools control serves to agents: the built-in ones and the person's own, in one stored format. List, add and remove them. Adding or removing one is at permissions."},
 	{name: "Automations", doc: "An automation is a file of steps, each one call of one tool: a tool package, an integration's tool or call_api. Each starts once the steps it needs have ended, by default the one written before it. Add one from its file, run it with its inputs or let a schedule or an event start it, and read each step of a run. It belongs to the key that added it, and ends with that key."},
-	{name: "Reactions", doc: "An on is a standing instruction: when an event happens, do something. The on you register watches an event kind on the record with a filter: every turn.completed in one session, delivered to another session as its next turn. Register one, list it and remove it here. The other on is a timer: when a time comes, control starts a turn. A session a turn opens (POST /api/v0/sessions with a turn token) gets one at its opening, delivering to the opening turn's session: that is how ask_agent, review_turn and run_command hear back. Control also keeps ons of its own: built-in ons that put a copy away once its work is applied or discarded and it has been quiet. A row on control; nothing waits."},
+	{name: "Reactions", doc: "An on is a standing instruction: when an event happens, do something. The on you register watches an event kind on the record with a filter: every turn.completed in one session, delivered to another session as its next turn. Register one, list it and remove it here. The other on is a timer: when a time comes, control starts a turn. A session a turn opens (POST /api/v0/sessions with a turn token) gets one at its opening, delivering to the opening turn's session: that is how ask_agent and run_command hear back. Control also keeps ons of its own: built-in ons that put a copy away once its work is applied or discarded and it has been quiet. A row on control; nothing waits."},
 	{name: "Settings", doc: "The settings' state, and the subscriptions control holds for runners. Changing or reading a subscription is at permissions; the rest, and each subscription's plan usage (GET /api/v0/plan-usage), is a read."},
 	{name: "API keys", doc: "The person's API keys. The first one is the root key, which holds everything. A key is made from another and starts with all that one may do; its policy only takes away, so no key is wider than the key above it. Every agent has a key of its own, made with it, that has no value: its turns act with it. A key's policy has a version and changes with PATCH. A key is shown once, only its hash is kept, and it works until revoked. Any key may be revoked, the last one too, and its revoke ends every key and code below it, each refused at its next use; a turn that belongs to it may finish, and sends nothing more through AgentBus; agentbus open on the machine signs the person in again with no key. Every call made with one is recorded under its name. Where the person keeps a key is theirs: a password manager, the Keychain, an environment variable or a 0600 file."},
 	{name: "Events", doc: "The record as a live stream, for a cockpit, an export or a program, and a program's own events."},
@@ -298,7 +298,7 @@ var routes = slices.Concat([]route{
 		idDoc:   turnIDDoc,
 		tag:     "Turns",
 		summary: "Get a turn",
-		doc: "One turn, from the moment it is asked for: its state, its agent, prompt and reply, its cost, and why its model calls failed (failed_calls). A review is a normal turn (the review_turn tool): what it found is its reply.\n\n" +
+		doc: "One turn, from the moment it is asked for: its state, its agent, prompt and reply, its cost, and why its model calls failed (failed_calls). A review is a normal turn, asked with ask_agent: what it found is its reply.\n\n" +
 			"A turn's state is A2A's task state (0.6.14 renamed them): submitted (asked for, no runner has started it; was queued), working (its agent runs; was running), completed (was finished), failed, or canceled (someone stopped it; was stopped). AgentBus sets every one itself, from its queue and the record; no agent sets a state, and an agent with a question asks it in its reply. A record from a 0.6.14 development build may hold an agent's input-required mark: it is not read, and the turn reads its job's state (completed once it ended well). A session has no state of its own: it shows its latest turn's.\n\n" +
 			"A turn can answer more than once (Claude Code resumes after its own background command ends): replies holds every answer, oldest first, with its text and time, and reply is the text of the last. " +
 			"To wait for a turn to end, send wait=25 and call again while its state is submitted or working, with no sleep between: each call answers as soon as the turn ends, or after that many seconds with the turn as it stands. " +
@@ -481,9 +481,10 @@ var routes = slices.Concat([]route{
 	// Apply is a workspace operation, on POST /api/v0/workspaces/{id}/apply: a
 	// turn works in its workspace's copy, so its changes reach the folder only
 	// by an apply of the workspace. There is no per-turn apply route.
-	// B15: the review route is removed. Review is a default app (review_turn,
-	// apps.go) — ask_agent with a review prompt — so core holds no review route,
-	// kind, verdict or recipe. A review is a normal turn.
+	// B15: the review route is removed, and review_turn after it (12-28): a
+	// review is ask_agent with a prompt that names what to review, so core
+	// holds no review route, tool, kind, verdict or recipe. A review is a
+	// normal turn.
 	{method: "GET", path: "/api/v0/turns/{id}/calls/{call}", op: "callContext", level: policy.Read, in: inTurn, res: policy.Session,
 		idDoc:   turnIDDoc,
 		tag:     "Turns",

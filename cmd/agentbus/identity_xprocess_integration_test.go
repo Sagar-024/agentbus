@@ -73,7 +73,7 @@ func TestXProcTurnEventIdentity(t *testing.T) {
 		return started
 	}
 	asked := app(1, "ask_agent", map[string]any{"agent": worker, "prompt": "hello", "report": "none"})
-	review := app(2, "review_turn", map[string]any{"agent": reviewer, "turn": root.Turn})
+	review := app(2, "ask_agent", map[string]any{"agent": reviewer, "prompt": "Review PR #1 at commit abc"})
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}

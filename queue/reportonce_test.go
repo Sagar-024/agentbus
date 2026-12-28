@@ -88,8 +88,7 @@ func (x *reportRig) end(a Attempt, j Job, status string) {
 }
 
 // ask has turn by (running in its session) ask for work in a new session,
-// watched by an on into by's session, as ask_agent, review_turn and
-// run_command do.
+// watched by an on into by's session, as ask_agent and run_command do.
 func (x *reportRig) ask(by Job, depth int) Job {
 	x.t.Helper()
 	j, err := askTurn(x.q, asked(string(by.Session), by.Turn, x.coord.Session, depth), "")

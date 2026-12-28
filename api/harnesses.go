@@ -41,7 +41,7 @@ type Harness struct {
 	UsesLogin bool `json:"uses_login" doc:"True when an agent on it can use the tool's own login on the machine that runs the turn (an access whose uses_login is true). False: it has no login to sign in to, as OpenCode, which runs on a key, and the shell, which reaches no model: a client shows no sign-in for it, and runners[].login reads unknown with reason no_login."`
 	// ForAgents is false for a harness with no model (Info.NoModel).
 	ForAgents bool `json:"for_agents" doc:"True when an agent can be saved on it. False for the shell, which runs commands and reaches no model: a turn names it (run_command runs one), and no agent is saved on it."`
-	Tools     bool `json:"tools" doc:"True when its turns get AgentBus's tools (ask_agent, review_turn, run_command, call_api), the only way an agent reaches AgentBus. False: its turns still answer and their replies reach whoever asked, but they cannot ask, review or read the record, so it cannot be a reviewer."`
+	Tools     bool `json:"tools" doc:"True when its turns get AgentBus's tools (ask_agent, run_command, call_api), the only way an agent reaches AgentBus. False: its turns still answer and their replies reach whoever asked, but they cannot ask, review or read the record, so it cannot be a reviewer."`
 }
 
 // AlwaysOff is one thing of a harness's own that every turn has off.

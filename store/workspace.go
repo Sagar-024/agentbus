@@ -42,7 +42,7 @@ type Workspace struct {
 	// of its checkpoints (workspace.created's made_from). Nil for one made from
 	// its folders.
 	// Asked: AgentBus made it for an asked session (event.Event.Asked).
-	Asked bool                 `json:"asked,omitempty" doc:"True for a workspace AgentBus made for an asked agent whose mode was narrower than its asker's workspace (ask_agent, review_turn). Its copy is put away when a turn of it ends with nothing left to apply. Absent otherwise."`
+	Asked bool                 `json:"asked,omitempty" doc:"True for a workspace AgentBus made for an asked agent whose mode was narrower than its asker's workspace (ask_agent). Its copy is put away when a turn of it ends with nothing left to apply. Absent otherwise."`
 	From  *event.WorkspaceFrom `json:"from,omitempty" doc:"For a workspace made from another workspace's copy: that workspace and the checkpoint its copy starts from. Its changes are kept in the record and never applied to the folders. Absent for a workspace made from its folders."`
 	// HeadTurn is the workspace's latest turn that recorded a changeset
 	// (turn.changed), the turn an apply would go up to. Empty when no turn of
@@ -316,23 +316,6 @@ func (s *Store) SessionWorkspace(session string) (workspace, title string, found
 		return "", "", false, fmt.Errorf("store: read session workspace: %w", err)
 	}
 	return ws.String, t.String, true, nil
-}
-
-// SessionReviews reads what a review session reviews, from its
-// session.created: the one turn (ReviewsTurn), or the one workspace whose
-// unapplied set it reviews (ReviewsWorkspace). Both are empty for any other
-// session.
-func (s *Store) SessionReviews(session string) (turn, workspace string, err error) {
-	var t, w sql.NullString
-	err = s.r.QueryRow(`SELECT json_extract(data, '$.reviews_turn'), json_extract(data, '$.reviews_workspace') FROM events
-		WHERE kind = ? AND session = ? ORDER BY seq LIMIT 1`, string(event.SessionCreated), session).Scan(&t, &w)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", nil
-	}
-	if err != nil {
-		return "", "", fmt.Errorf("store: read session reviews: %w", err)
-	}
-	return t.String, w.String, nil
 }
 
 // SessionOpening is what session's session.created says of who opened it: its

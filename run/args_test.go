@@ -104,7 +104,7 @@ func TestTurnTextSaysWhereItWorks(t *testing.T) {
 			}
 			// Never untrue for the turn, and never a fact the guide or a
 			// tool owns: no route, no app, no apply rule.
-			for _, s := range append(tc.deny, "/apply", "you cannot", "may apply", "/api/v0/", "run_command", "ask_agent", "review_turn", "{mode}", "{tools}") {
+			for _, s := range append(tc.deny, "/apply", "you cannot", "may apply", "/api/v0/", "run_command", "ask_agent", "start_agent", "{mode}", "{tools}") {
 				if strings.Contains(got, s) {
 					t.Errorf("%s, tools %v: says %q:\n%s", tc.name, tools, s, got)
 				}

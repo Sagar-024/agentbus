@@ -453,8 +453,8 @@ step_copy() {
 }
 
 step_review() {
-  # As review_turn asks: a session in the workspace, then a turn on the
-  # reviewer with the review prompt.
+  # A review is a turn on the reviewer that names what to review: a
+  # session in the workspace, then a turn with the review prompt.
   api POST /api/v0/sessions "{\"workspace\":\"$copy_ws\"}"
   session=$(field session)
   [ "$code" = 201 ] && [ -n "$session" ] || { why="POST /api/v0/sessions answered $code: $resp"; return 1; }

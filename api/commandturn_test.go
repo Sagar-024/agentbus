@@ -104,14 +104,13 @@ func TestWhatABareHarnessNameLeft(t *testing.T) {
 }
 
 // A command is no agent: none is saved on the shell or called by its name, no
-// package makes one, no list has it, and it reviews nothing.
+// package makes one, and no list has it.
 func TestAShellIsNoAgent(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	for what, c := range map[string]struct{ path, body, want string }{
 		"an agent on it":       {"/api/v0/agents", `{"name":"Runs","harness":"shell","access":"none","mode":"direct"}`, "runs commands, and no agent is saved on it"},
 		"an agent of its name": {"/api/v0/agents", `{"name":"Shell","harness":"claude","access":"subscription","mode":"direct"}`, "is a command's"},
-		"a review by it":       {"/api/v0/sessions", `{"agent":"shell","reviews":"t_x"}`, "runs commands"},
 	} {
 		if code, raw := with(t, e, token, "POST", c.path, c.body); code != http.StatusBadRequest || !strings.Contains(raw, c.want) {
 			t.Errorf("%s: %d %s, want 400 with %q", what, code, raw, c.want)

@@ -649,8 +649,8 @@ func TestIsolatedSubfolderKeptAcrossTurnsAndReview(t *testing.T) {
 	if r := readReport(t, report); real(r.Cwd) != real(want) {
 		t.Fatalf("next turn ran in %s, want %s", r.Cwd, want)
 	}
-	// B15: the review-route step retired here; review is the review_turn app,
-	// a normal turn. The subfolder-across-turns behaviour is what this test
+	// B15: the review-route step retired here; a review is ask_agent with a
+	// prompt that names what to review, a normal turn. The subfolder-across-turns behaviour is what this test
 	// covers.
 	if code := callAPI(t, svc, tok, "PATCH", "/api/v0/sessions/"+j.Session, map[string]any{"closed": true}, nil); code/100 != 2 {
 		t.Fatalf("archive: %d", code)
@@ -709,5 +709,5 @@ func TestRetryAfterAgentEditGetsTheSameTurn(t *testing.T) {
 }
 
 // B15: TestReviewBySavedAgent retired. A reviewer is resolved exactly as any
-// turn's agent (review_turn is ask_agent with a review prompt), covered by the
+// turn's agent (a review is ask_agent with a review prompt), covered by the
 // turn-creation and agent-resolution tests.

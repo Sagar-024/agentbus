@@ -408,8 +408,7 @@ func checkAppRun(t *Tool) string {
 //
 // that resolves to "then" when "if_present" resolves to a non-empty string and
 // to "else" otherwise. It lets one app answer a call that gives an optional
-// input and one that omits it (review_turn: a named turn, or the workspace's
-// whole unapplied set). "then" and "else" are themselves values, so each may
+// input and one that omits it. "then" and "else" are themselves values, so each may
 // embed its own {$...} references. A plain object with no "if_present" key
 // holds values: each of its fields is resolved as a value (0.6.8, so an app can
 // send POST /api/v0/ons a filter naming the session an earlier step made), and

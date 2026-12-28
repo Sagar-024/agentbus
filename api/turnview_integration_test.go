@@ -93,10 +93,9 @@ func TestSearchLeavesOutTheSearchingTurn(t *testing.T) {
 	}
 }
 
-// B15: TestReviewIsATurn retired with the review route and kind. Review is now
-// a default app (review_turn), exercised end to end by TestReviewTurnAppDelivers
-// in asked_integration_test.go; a review turn shows as an ordinary turn with no
-// verdict or findings field on it.
+// B15: TestReviewIsATurn retired with the review route and kind. A review is
+// ask_agent with a prompt that names what to review, and its turn shows as an
+// ordinary turn with no verdict or findings field on it.
 
 // PATCH /sessions/{id} closed true is the retired close: it now archives the
 // session (B14) by recording a session.archived event. This

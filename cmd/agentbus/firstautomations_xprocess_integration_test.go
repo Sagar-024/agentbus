@@ -384,7 +384,7 @@ func TestXProcTheFirstAutomations(t *testing.T) {
 			}
 		}
 		for tool, args := range map[string]map[string]any{"ask_agent": {"agent": "Steward", "prompt": "go"}, "run_command": {"command": "true"}, "run_automation": {"name": "gap_scan"},
-			"start_agent": {"agent": "Steward", "prompt": "go"}, "review_turn": {"agent": "Steward"}} {
+			"start_agent": {"agent": "Steward", "prompt": "go"}} {
 			if isErr, text := mcpTool(t, x, tok, tool, args); !isErr || !strings.Contains(text, "may not") {
 				t.Errorf("%s called %s: %s", who, tool, text)
 			}

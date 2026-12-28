@@ -115,7 +115,7 @@ func TestMCPInitialize(t *testing.T) {
 }
 
 // B15 (his call, 2026-11-19): apps are for agents only. A turn token sees the
-// apps (ask_agent, review_turn); the MAIN token does not — it reaches the API
+// apps (ask_agent, start_agent); the MAIN token does not — it reaches the API
 // directly. The read-tool copies are gone (read via call_api), so none of
 // those is listed, nor continue_session.
 func TestMCPToolListFollowsTheToken(t *testing.T) {
@@ -123,14 +123,14 @@ func TestMCPToolListFollowsTheToken(t *testing.T) {
 	e := mcpEnv(t)
 	// A turn token sees the apps.
 	turn := toolNames(t, e, mcpWriteTok)
-	for _, app := range []string{"ask_agent", "review_turn"} {
+	for _, app := range []string{"ask_agent", "start_agent"} {
 		if !slices.Contains(turn, app) {
 			t.Errorf("turn token: %s missing from %v", app, turn)
 		}
 	}
 	// The main token sees no app.
 	main := toolNames(t, e, token)
-	for _, app := range []string{"ask_agent", "review_turn"} {
+	for _, app := range []string{"ask_agent", "start_agent"} {
 		if slices.Contains(main, app) {
 			t.Errorf("main token lists the app %s; apps are for agents only: %v", app, main)
 		}

@@ -64,7 +64,7 @@ func TestTurnTokenReadsWhatItsKeyMay(t *testing.T) {
 
 	// Case 2: the coordinator makes a Copy workspace, runs a builder there,
 	// then asks a reviewer, whose session opens in the coordinator's own
-	// workspace (as review_turn does). The reviewer reads the builder's turn.
+	// workspace (as ask_agent does). The reviewer reads the builder's turn.
 	code, out := as(t, e, coord, "POST", "/api/v0/workspaces", `{"folder_ref":"`+ref2+`"}`)
 	if code != 201 {
 		t.Fatalf("make the copy: %d %s", code, out)

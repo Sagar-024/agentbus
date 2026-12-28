@@ -34,7 +34,7 @@ func TestPersonAskAndReviewEventIdentity(t *testing.T) {
 	root := e.firstTurn(t, t.TempDir(), caller, "root", true)
 	tok := tokenOf(t, dir, "root")
 	asked, askedSession := callAskAgent(t, e, tok, fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ask_agent","arguments":{"agent":%q,"prompt":"quick"}}}`, worker))
-	review, reviewSession := callAskAgent(t, e, tok, fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"review_turn","arguments":{"agent":%q,"turn":%q}}}`, reviewer, root.Turn))
+	review, reviewSession := callAskAgent(t, e, tok, fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ask_agent","arguments":{"agent":%q,"prompt":"Review PR #1 at commit abc"}}}`, reviewer))
 	release(dir, "root")
 	for _, turn := range []string{root.Turn, asked, review} {
 		waitEnded(t, e, turn)

@@ -245,8 +245,8 @@ func TestTurnNumber(t *testing.T) {
 	}
 }
 
-// B15: TestReviewRefusals retired with the review route. Its request-validation
-// is now the review_turn app's input schema plus each step's own route checks.
+// B15: TestReviewRefusals retired with the review route; review_turn, which
+// took its place, is gone too (12-28).
 // The runner protocol is described on its own, never in the client API's
 // description, and both pages and both plain files are served without the
 // token.

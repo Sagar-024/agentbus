@@ -144,8 +144,8 @@ func queueTurn(t *testing.T, svc *service, tok string, spec map[string]any) queu
 	return j
 }
 
-// B15: the reviewTurn helper retired with the review route. Review is the
-// review_turn app; its end-to-end coverage is in the api package.
+// B15: the reviewTurn helper retired with the review route. A review is
+// ask_agent with a prompt that names what to review.
 
 // jobOfTurn is the job of a turn, from svc's own queue.
 func jobOfTurn(t *testing.T, svc *service, turn string) queue.Job {

@@ -352,7 +352,4 @@ func TestAScratchIsNoWorkspace(t *testing.T) {
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("a session in it by its id: %d %s", resp.StatusCode, raw)
 	}
-	if code, raw := callAs(t, e, "tok_scratch", "POST", "/api/v0/sessions", `{"reviews":"changes"}`); code != http.StatusConflict || !strings.Contains(raw, "no folder") {
-		t.Errorf("a review of its changes: %d %s", code, raw)
-	}
 }

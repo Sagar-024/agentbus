@@ -92,8 +92,8 @@ const (
 	Lost = "lost"
 )
 
-// Job kinds. B15: there is no review kind — a review is a normal turn, run by
-// the review_turn app (ask_agent with a review prompt).
+// Job kinds. B15: there is no review kind — a review is a normal turn, asked
+// with ask_agent and a prompt that names what to review.
 const (
 	KindTurn = "turn"
 	// KindApply puts a session's changes, up to one turn, into the person's
@@ -4191,7 +4191,6 @@ func (q *Queue) Removed(runnerID, session, removalErr string) error {
 	return nil
 }
 
-// B15: Review, ReviewAs and review retired. A review is a normal turn started
-// by the review_turn app (ask_agent with a review prompt, api/apps.go); the
-// reviewer reads the reviewed turn and its diff through call_api. Core holds
+// B15: Review, ReviewAs and review retired. A review is a normal turn asked
+// with ask_agent and a prompt that names what to review. Core holds
 // no review job kind, prompt or workspace recipe.
