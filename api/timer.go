@@ -371,7 +371,7 @@ func (a *API) checkTimerTurn(w http.ResponseWriter, c *caller, body TurnRequest)
 			id = bound
 		}
 	}
-	if ag, ok = a.turnAgent(w, id, queue.Asked{}); !ok {
+	if ag, ok = a.turnAgent(w, id, ids.SessionID(body.Session), queue.Asked{}); !ok {
 		return ag, false
 	}
 	if h, known := harness.Get(ag.Harness); known && h.Info().NoModel {

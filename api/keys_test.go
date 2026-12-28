@@ -793,7 +793,7 @@ func TestARunningTurnOutlivesItsKeys(t *testing.T) {
 		t.Fatalf("remove the agent: %d %s", code, raw)
 	}
 	calls("after its agent was removed")
-	ask("after its agent was removed", "was removed; pick another")
+	ask("after its agent was removed", "To go on, start a new session")
 	for path, body := range map[string]string{
 		"/api/v0/keys":   `{"name":"too late"}`,
 		"/api/v0/agents": `{"name":"Too late","harness":"claude","access":"subscription","mode":"copy"}`,
@@ -811,7 +811,7 @@ func TestARunningTurnOutlivesItsKeys(t *testing.T) {
 	}
 	// The person's own next turn on the removed agent says so, and names no key.
 	code, raw := with(t, e, token, "POST", "/api/v0/turns", `{"session":"`+sid+`","prompt":"again"}`)
-	if code != http.StatusForbidden || strings.Contains(raw, ag.KeyID) || !strings.Contains(raw, "was removed; pick another") {
+	if code != http.StatusForbidden || strings.Contains(raw, ag.KeyID) || !strings.Contains(raw, "To go on, start a new session and ask its agent to continue from session "+sid+".") || strings.Contains(raw, "pick another") {
 		t.Errorf("a turn of the removed agent: %d %s, want 403 naming no key", code, raw)
 	}
 }
