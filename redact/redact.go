@@ -375,12 +375,23 @@ func allStarts(re *regexp.Regexp, s string) [][2]int {
 }
 
 // rest is the place of the text from i to its end, or nothing when that is
-// exactly Marker: hidden already.
+// exactly Marker: hidden already, or when a JSON name's value starts at i and is
+// empty (emptyValue).
 func rest(s string, i int) (int, int) {
-	if i >= len(s) || s[i:] == Marker {
+	if i >= len(s) || s[i:] == Marker || emptyValue(s, i) {
 		return 0, 0
 	}
 	return i, len(s)
+}
+
+// emptyValue says the text from i is an empty string of JSON, the value of the
+// quoted name before it, and that the value ends there: "NAME":"" and then a comma
+// or a brace. Such a name gives no secret, so what follows it is told by the other
+// names and shapes. AgentBus's own line that signs an agent's home in to claude
+// holds such names, and is copied and run (harness.HomeLoginLine).
+func emptyValue(s string, i int) bool {
+	v, ok := strings.CutPrefix(s[i:], `""`)
+	return ok && strings.HasSuffix(s[:i], `":`) && (strings.HasPrefix(v, ",") || strings.HasPrefix(v, "}"))
 }
 
 var pemLine = regexp.MustCompile(`-----(BEGIN|END) ([A-Z0-9 ]+)-----`)
