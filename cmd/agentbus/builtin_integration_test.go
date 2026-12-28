@@ -48,11 +48,17 @@ func TestRetireNamesTheNewBuildWhileControlStillReadsAway(t *testing.T) {
 	// answer (Codex on #845: a control that stopped after the runner retired
 	// was never noticed, and the runner stayed for good).
 	was := asked.Load()
-	testwait.Until(t, "two more looks at control", func() bool { return asked.Load() > was+2 })
-	select {
-	case <-s.giveUp:
+	gaveUp := func() bool {
+		select {
+		case <-s.giveUp:
+			return true
+		default:
+			return false
+		}
+	}
+	testwait.Until(t, "two more looks at control", func() bool { return asked.Load() > was+2 || gaveUp() })
+	if gaveUp() {
 		t.Fatal("the retired runner gave up on a control away for a second")
-	default:
 	}
 	gone.Store(int64(jobs.Lease))
 	testwait.Recv2(t, "the retired runner gives up", s.giveUp)
