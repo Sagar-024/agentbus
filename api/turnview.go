@@ -599,6 +599,10 @@ func (a *API) getSession(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	out.Session.State, out.Session.Runner = states[id], runners[rec.Scratch]
+	if err := a.withMine(callerOf(r), []*Session{&out.Session}); err != nil {
+		a.internal(w)
+		return
+	}
 	if err := a.withTitles(callerOf(r), []**event.Origin{&out.Session.Origin}); err != nil {
 		a.internal(w)
 		return

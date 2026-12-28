@@ -695,6 +695,9 @@ type Session struct {
 	// read (sessionStates). A session stores no state of its own (his rule,
 	// 0.6.14): one owner, the turn, so the view cannot drift from it.
 	State string `json:"state,omitempty" doc:"The state of the session's latest turn (the one asked for last), as GET /api/v0/turns/{id} gives it: submitted, working, completed, failed or canceled. Read from that turn when the session is read; a session stores no state of its own, and a list's store and after do not pin it. Absent for a session this service ran no turn of, such as one first seen from a terminal, and on a runner's service."`
+	// Mine is whether the caller's key started the session (withMine), worked
+	// out for each request: never stored, and no key id goes with it.
+	Mine bool `json:"mine" doc:"True when the key you call with started the session, or a key below it that is not an agent's, or a browser sign-in of either; false otherwise, always sent. Who started it: the key on its session.created, when no turn opened it; for a session from before 0.7.6, the key that asked for its first turn; for one from before there were keys, the first key. A revoked key still started what it started, and a sign-in from before 0.7.7 counts as the key it signed in with. False for every session a turn, a step of an automation or a command began (one with an origin, or agent shell). An agent's turn reads it for its agent's key: true only for a session a key below that key, one its agent's turns made, began; false for any session a turn opened, its own included. False on a runner's service, which keeps no keys."`
 }
 
 // snapshot is a page of sessions, each with closed and archived set from the
@@ -821,9 +824,13 @@ func (a *API) sessions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	snap.Sessions = kept
-	origins := make([]**event.Origin, len(kept))
+	origins, rows := make([]**event.Origin, len(kept)), make([]*Session, len(kept))
 	for i := range kept {
-		origins[i] = &kept[i].Origin
+		origins[i], rows[i] = &kept[i].Origin, &kept[i]
+	}
+	if err := a.withMine(c, rows); err != nil {
+		a.internal(w)
+		return
 	}
 	if err := a.withTitles(c, origins); err != nil {
 		a.internal(w)

@@ -50,6 +50,10 @@ type Session struct {
 	// what an archive follows (openBelowSQL). Origin is the first turn's, which
 	// another session may have asked for.
 	OpenedBy string `json:"opened_by,omitempty" doc:"The session that opened this one by asking for work or handing over a command. Archiving that session archives this one too. Absent when no session did, when a turn opened it with report none, and when a step of an automation's run did: it is below none. It can differ from origin, which is of the first turn."`
+	// OwnerKeys are the keys its first session.created names (event.Owners),
+	// empty for a session from before 0.7.6. Never sent: who started a
+	// session is told only as the API's mine, worked out for each caller.
+	OwnerKeys []string `json:"-"`
 	// Usage sums the model.responded events that carried usage. It is nil when
 	// none did: absent usage is unknown, never zero.
 	Usage *event.Usage `json:"usage" doc:"Sums the replies that carried usage. Null when none did: unknown, never zero."`
