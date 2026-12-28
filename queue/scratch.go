@@ -9,9 +9,8 @@ package queue
 //
 // A scratch asked for with scratch own whose first agent runs in the box is
 // boxed (scratchBoxed): its row says so from its first start, and never
-// changes. Everything that runs in it runs in the box, and its runner starts
-// the wall in the wall's own folder, so srt's guard of .git sits there and git
-// works in the scratch as in any folder (#849).
+// changes. Everything that runs in it runs in the box, and git works in it
+// as in any folder (#849), whatever builds the box.
 //
 // From then on the session belongs to that runner's machine. The fact is the
 // copies row of the scratch's id, as a copy's place is: the row that already

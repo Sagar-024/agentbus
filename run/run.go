@@ -466,10 +466,11 @@ type Request struct {
 	Boxed bool
 	// BoxedScratch, for a turn in a boxed scratch (queue.Spec.ScratchBoxed),
 	// is the runner's folder of scratches, which Folder is one of; empty for
-	// every other turn. Its wall lifts srt's guard of git's names from the
-	// scratch (Wall.Lift): the wall starts in its own folder, and its starter
-	// changes into Folder. A Folder that is not plain under it (a link on the
-	// way) gets no wall, and the turn does not start.
+	// every other turn. Git works there as in any folder: its wall keeps no
+	// guard of git's names in the scratch (Wall.Lift). The wall starts in its
+	// own folder, and its starter changes into Folder. A Folder that is not
+	// plain under it (a link on the way) gets no wall, and the turn does not
+	// start.
 	BoxedScratch string
 	// WallNoSockets is the shape of a walled turn's wall: Unix sockets closed
 	// (wall.Result.NoSockets). The runner takes it from the one reading of
@@ -1661,9 +1662,9 @@ func (e *Engine) start(t turn) (*Turn, error) {
 	cmd.Args = append([]string{l.Path}, all...)
 	cmd.Dir = t.folder
 	// The harness starts inside the wall: the launcher runs it there, in the
-	// copy, where srt anchors its own denies (.git/hooks, .git/config). In a
+	// copy, where the box guards git's names (.git/hooks, .git/config). In a
 	// boxed scratch (Wall.Lift) the launcher starts in the wall's own folder,
-	// so srt anchors them there, where nothing is written, and the wall's
+	// so git works in the scratch as in any folder, and the wall's
 	// starter changes into the scratch.
 	// A turn with no wall says so: its level is direct, so the record tells
 	// it from one stored before levels were recorded.

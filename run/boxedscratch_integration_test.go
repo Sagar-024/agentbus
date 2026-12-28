@@ -16,7 +16,7 @@ import (
 
 // A turn in a boxed scratch (Request.BoxedScratch) hands its wall the folder
 // of scratches (Wall.Lift), and its command line starts in the wall's own
-// folder, where srt anchors its guard of git's names, never in the scratch.
+// folder, never in the scratch, so git works there as in any folder.
 // Any other turn in the folder as it is starts in its folder, as always.
 func TestBoxedScratchStartsTheWallInItsOwnFolder(t *testing.T) {
 	t.Setenv("HOME", realDir(t))
