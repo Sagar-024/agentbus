@@ -21,9 +21,8 @@ import (
 // it retires, then waits for its jobs to end, for another signal, or for the
 // limit, and stops. sig carries the signals the run still gets.
 func (s *service) finishOnTerm(c config, sig <-chan os.Signal, say func(string, ...any)) int {
-	n := s.busy()
 	s.leave("signal")
-	say("%s", finishingLine(n, c.finishWithin))
+	say("%s", finishingLine(c.finishWithin))
 	limit := time.NewTimer(c.finishWithin)
 	defer limit.Stop()
 	select {
@@ -46,14 +45,13 @@ func (s *service) finishOnTerm(c config, sig <-chan os.Signal, say func(string, 
 	return 0
 }
 
-// finishingLine is what a runner with -finish-within says on SIGTERM, with
-// the n jobs it runs then.
-func finishingLine(n int, within time.Duration) string {
-	if n == 0 {
-		return "SIGTERM: no job is running; agentbus runner stops"
-	}
-	return fmt.Sprintf("SIGTERM: taking no more jobs; the %s running may finish, for at most %s, then agentbus runner stops. Send SIGTERM again, or Ctrl-C, to stop them now",
-		jobsWord(n), within)
+// finishingLine is what a runner with -finish-within says on SIGTERM. It
+// names no count of jobs: a take control answers as the runner retires may
+// still start one after any count was read, and the runner waits for it too
+// (CodeRabbit on #856). The log's runner.retiring line has the count it read.
+func finishingLine(within time.Duration) string {
+	return fmt.Sprintf("SIGTERM: taking no more jobs; agentbus runner stops once the jobs it took have ended, at once if none runs, for at most %s. Send SIGTERM again, or Ctrl-C, to stop them now",
+		within)
 }
 
 // jobsWord is "1 job" or "n jobs".

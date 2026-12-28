@@ -376,12 +376,17 @@ func (s *service) spawnRunner(rc config) error {
 // retireEvery is how often the built-in runner checks whether to leave.
 const retireEvery = 500 * time.Millisecond
 
-// watchRetire closes retire, once, when up's built-in runner should leave:
-// control is away and no agent of its runs, or up now runs another build, or
-// the same build with other options (runnerOptions). The
-// runner then takes no more jobs and leaves once its agents ended. A turn's end
-// it could not send while control is away is kept on disk for the next runner
-// (runner/pending.go), so it never waits on control to leave.
+// watchRetire retires up's built-in runner, and makes it give up on control,
+// when it should leave. It retires (runner.Config.Retire) once up runs another
+// build, or the same build with other options (runnerOptions): it takes no
+// more jobs, and those it took go on as on any runner, so the next runner is
+// the new build. It gives up (runner.Config.GiveUp) once control is away and
+// no agent of its runs, as when up stopped for good, so it leaves no process
+// behind: it retires too, drops a start control has not answered, and keeps
+// on disk a turn's end it could not send while control is away, for the next
+// runner (runner/pending.go), so it never waits on control to leave. A runner
+// that retired for a new build gives up the same way when control goes away
+// after.
 //
 // A new build is read first. It is a fact on disk. Away is a guess: it stays
 // set from the takes that failed while up was gone until a call is answered
@@ -395,10 +400,13 @@ func (s *service) watchRetire(c config, agents func() int, away func() time.Dura
 		time.Sleep(retireEvery)
 		if b, err := os.ReadFile(file); err == nil && len(b) > 0 && string(b) != c.builtin.build {
 			s.leave("new_build")
-			return
 		}
 		if away() > 0 && agents() == 0 {
 			s.leave("control_away")
+			s.giveUpOnce.Do(func() {
+				s.log.Printf("runner.giving_up why=control_away running=%d", s.busy())
+				close(s.giveUp)
+			})
 			return
 		}
 	}

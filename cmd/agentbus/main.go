@@ -682,6 +682,8 @@ type service struct {
 	stopSupervise func()
 	retire        chan struct{}
 	retireOnce    sync.Once
+	giveUp        chan struct{} // up's built-in runner's runner.Config.GiveUp
+	giveUpOnce    sync.Once
 	busy          func() int // the runner's jobs running now (runner.Busy)
 	stopSweep     func()
 	sweepDone     chan struct{}
@@ -1760,16 +1762,19 @@ func (s *service) startRunner(c config, self, enrollToken string, svcLog *logfil
 			}
 			return true
 		}}
-	// up's built-in runner retires on its own (watchRetire), and leaves when
-	// control is away at its start; a runner with -finish-within retires on
-	// SIGTERM (finishOnTerm), and waits for control at its start as every
+	// up's built-in runner retires on its own (watchRetire), and gives up on
+	// a control that is gone, at its start too; a runner with -finish-within
+	// retires on SIGTERM (finishOnTerm), and waits for control as every
 	// runner does.
 	builtinProc := c.builtin != nil && c.builtin.process
 	if builtinProc || c.finishWithin > 0 {
 		retire := make(chan struct{})
 		cfg.Retire, s.retire = retire, retire
 	}
-	cfg.LeaveWhenAway = builtinProc
+	if builtinProc {
+		giveUp := make(chan struct{})
+		cfg.GiveUp, s.giveUp = giveUp, giveUp
+	}
 	// The runner's own store, which its folder side shares: one handle, so
 	// its sweep and the folder side's touches share one lock.
 	store, err := blobs.Open(filepath.Join(c.home, cacheDir))

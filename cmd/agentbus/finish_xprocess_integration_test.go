@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/staysup/agentbus/runner"
 	"github.com/staysup/agentbus/testwait"
@@ -102,9 +103,6 @@ func TestXProcRunnerFinishesItsTurnOnSIGTERM(t *testing.T) {
 	x := f.x
 	first := f.running(t)
 	f.term(t)
-	if !strings.Contains(x.logText(), "SIGTERM: taking no more jobs; the 1 job running may finish, for at most 3h0m0s") {
-		t.Error("the runner did not say it lets its turn finish")
-	}
 	// Sent once the runner retired: its takes have ended, so it is queued.
 	second := f.turn(t, "second")
 	if err := os.WriteFile(f.release, nil, 0o600); err != nil {
@@ -112,6 +110,10 @@ func TestXProcRunnerFinishesItsTurnOnSIGTERM(t *testing.T) {
 	}
 	if code := f.gone(t); code != 0 {
 		t.Errorf("the runner exited %d, want 0", code)
+	}
+	// Read once the runner is gone: all of its stderr is collected then.
+	if !strings.Contains(x.logText(), finishingLine(3*time.Hour)) {
+		t.Error("the runner did not say it lets its turn finish")
 	}
 	if state, why := x.turnOf(first); state != "completed" {
 		t.Fatalf("the running turn ended %s (%s), want completed", state, why)
@@ -175,6 +177,8 @@ func TestXProcRunnerStopsItsTurnsOnASecondSIGTERM(t *testing.T) {
 
 // A runner with -finish-within and no job leaves at once on SIGTERM: the
 // test would wait out the 3 hours, to the binary's timeout, if it did not.
+// What it says names no count of jobs, which a take answered as it retires
+// could make wrong (CodeRabbit on #856: it said "no job is running").
 func TestXProcRunnerWithNoTurnLeavesAtOnceOnSIGTERM(t *testing.T) {
 	t.Parallel() // its own control, runner and data folders
 	f := startFinishRunner(t, "3h")
@@ -182,7 +186,8 @@ func TestXProcRunnerWithNoTurnLeavesAtOnceOnSIGTERM(t *testing.T) {
 	if code := f.gone(t); code != 0 {
 		t.Errorf("the runner exited %d, want 0", code)
 	}
-	if !strings.Contains(f.x.logText(), "SIGTERM: no job is running; agentbus runner stops") {
-		t.Error("the runner did not say it stops with no job running")
+	// Read once the runner is gone: all of its stderr is collected then.
+	if log := f.x.logText(); !strings.Contains(log, finishingLine(3*time.Hour)) || strings.Contains(log, "no job is running") {
+		t.Error("the runner did not say it takes no more jobs, or claimed a count of none")
 	}
 }

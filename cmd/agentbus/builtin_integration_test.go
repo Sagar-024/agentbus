@@ -34,7 +34,7 @@ func TestRetireNamesTheNewBuildWhileControlStillReadsAway(t *testing.T) {
 	defer lg.Close()
 	retire := make(chan struct{})
 	none := func() int { return 0 }
-	s := &service{log: lg, retire: retire, busy: none}
+	s := &service{log: lg, retire: retire, giveUp: make(chan struct{}), busy: none}
 	c := config{home: home, builtin: &builtinRunner{build: "old", process: true}}
 	away := func() time.Duration { return time.Second }
 	go s.watchRetire(c, none, away)
