@@ -334,8 +334,9 @@ func actsForAgent(kind string) bool { return kind == KindTurn || kind == KindExe
 
 // jobKeys are the keys the job of team whose column by, its id or its turn, is ref
 // belongs to, none for no job, and whether it was stopped: one read by its index. It
-// carries them all (carries.go). One made before jobs did has those it names: the key it
-// acts with and the one it was asked with.
+// carries them all (carries.go). One made before jobs did carries none, or those of its
+// run alone, so the two its job names always count: the key it acts with and the one it
+// was asked with.
 func jobKeys(db rowReader, team, by, ref string) (keys []string, stopped bool, err error) {
 	var own, asked, carried string
 	err = db.QueryRow(jobKeysSQL+by+` = ? AND team = ?`, ref, team).Scan(&stopped, &own, &asked, &carried)
@@ -348,13 +349,14 @@ func jobKeys(db rowReader, team, by, ref string) (keys []string, stopped bool, e
 	if err != nil {
 		return nil, false, fmt.Errorf("queue: read job: %w", err)
 	}
-	if len(keys) == 0 && asked != "" {
-		if keys, err = keysOf(db, team, asked); err != nil {
-			return nil, false, err
-		}
+	named, err := keysOf(db, team, asked)
+	if err != nil {
+		return nil, false, err
 	}
-	if own != "" && !slices.Contains(keys, own) {
-		keys = append(keys, own)
+	for _, k := range append(named, own) {
+		if k != "" && !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
 	}
 	return keys, stopped, nil
 }

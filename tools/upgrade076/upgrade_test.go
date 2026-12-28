@@ -30,18 +30,20 @@ import (
 type fixture struct{ Agents, Sessions, Keys, Turns, Waiting map[string]string }
 
 // folder075 is a data folder 0.7.5 wrote. A session on claude has a turn, and one
-// that waits; a person's line and an agent's run_command ran on the shell, and a
-// person's command waited and was stopped; codex is named by a key's line alone,
+// that waits; and was stopped; a person's line and an agent's run_command ran on the shell,
+// and a person's command waited and was stopped; codex is named by a key's line alone,
 // agy by nothing.
 func folder075(t *testing.T) (string, fixture) {
 	t.Helper()
-	home, fx := folderWithCommand(t)
-	change(t, home, `UPDATE jobs SET state = 'cancelled', ended = updated WHERE turn = ?`, fx.Waiting["shell"])
+	home, fx := folderWaiting(t)
+	for _, turn := range fx.Waiting {
+		change(t, home, `UPDATE jobs SET state = 'cancelled', ended = updated WHERE turn = ?`, turn)
+	}
 	return home, fx
 }
 
-// folderWithCommand is folder075 while the person's command still waits.
-func folderWithCommand(t *testing.T) (string, fixture) {
+// folderWaiting is folder075 while the turn and the person's command still wait.
+func folderWaiting(t *testing.T) (string, fixture) {
 	t.Helper()
 	home := t.TempDir()
 	f, err := os.Open("testdata/v075.tar.gz")
@@ -196,7 +198,7 @@ func accepted(t *testing.T, home string) string {
 // what is over reads the same. Run twice, it changes nothing.
 func TestTheUpgrade(t *testing.T) {
 	t.Parallel()
-	home, fx := folder075(t)
+	home, _ := folder075(t)
 	const over = `SELECT * FROM jobs WHERE ended IS NOT NULL ORDER BY id`
 	was := map[string]string{}
 	for _, r := range rows(t, home, `SELECT id, key FROM agents`) {
@@ -251,11 +253,6 @@ func TestTheUpgrade(t *testing.T) {
 		if err := q.Live(queue.DefaultTeam, was[id]); !errors.Is(err, queue.ErrTreeRevoked) {
 			t.Errorf("%s's key: %v, want it ended", id, err)
 		}
-	}
-	// The turn that waits names the agent.
-	turn, err := q.JobByTurn(queue.DefaultTeam, fx.Waiting["claude"])
-	if err != nil || turn.Spec.AgentID != "claude" || turn.Spec.AgentKey != was["claude"] || turn.Spec.AgentBox != policy.BoxNone || turn.Spec.Wall != "" {
-		t.Errorf("the turn that waits: %+v %v", turn.Spec, err)
 	}
 	for _, want := range []string{"claude is a saved agent now", "codex is a saved agent now", "Agent::codex", "agy was never used here", "shell runs commands, and is no agent"} {
 		if !strings.Contains(said, want) {
@@ -450,23 +447,23 @@ func TestItRefuses(t *testing.T) {
 	})
 	t.Run("a turn that runs", func(t *testing.T) {
 		home, fx := folder075(t)
-		change(t, home, `UPDATE jobs SET state = 'running' WHERE turn = ?`, fx.Waiting["claude"])
+		change(t, home, `UPDATE jobs SET state = 'running', ended = NULL WHERE turn = ?`, fx.Waiting["claude"])
 		refused(t, home, "work has not ended: turn "+fx.Waiting["claude"])
 	})
-	t.Run("a command that waits", func(t *testing.T) {
-		home, fx := folderWithCommand(t)
+	t.Run("a turn and a command that wait", func(t *testing.T) {
+		home, fx := folderWaiting(t)
+		refused(t, home, "turn "+fx.Waiting["claude"]+" of session ", " waits; ", "let it end or stop it")
+		change(t, home, `UPDATE jobs SET state = 'cancelled', ended = updated WHERE turn = ?`, fx.Waiting["claude"])
 		refused(t, home, "work has not ended: command "+fx.Waiting["shell"], " waits. Start the release you had again, let it end or stop it")
 		change(t, home, `UPDATE jobs SET kind = 'exec', spec = json_remove(spec, '$.agent') WHERE turn = ?`, fx.Waiting["shell"])
 		refused(t, home, "work has not ended: command "+fx.Waiting["shell"], " waits")
 		change(t, home, `UPDATE jobs SET state = 'cancelled', ended = updated WHERE turn = ?`, fx.Waiting["shell"])
 		upgraded(t, home)
 	})
-	t.Run("a turn that waits in a workspace made for a command", func(t *testing.T) {
+	t.Run("a workspace made for a command, with nothing waiting in it", func(t *testing.T) {
 		home, fx := folder075(t)
 		ws := one(t, home, `SELECT json_extract(spec, '$.workspace') FROM jobs WHERE turn = ?`, fx.Waiting["claude"])
 		frozen(t, home, ws)
-		refused(t, home, "work has not ended: turn "+fx.Waiting["claude"], " waits in workspace "+ws, "let it end or stop it")
-		change(t, home, `UPDATE jobs SET state = 'cancelled', ended = updated WHERE turn = ?`, fx.Waiting["claude"])
 		if said := upgraded(t, home); !strings.Contains(said, "never made a copy of their own: "+ws+".") {
 			t.Errorf("it says %q", said)
 		}

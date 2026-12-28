@@ -479,8 +479,11 @@ func (q *Queue) Keys(team string) ([]Key, error) {
 }
 
 var (
-	// ErrNotAbove: a key's policy is changed by itself or by a key above it.
-	ErrNotAbove = errors.New("queue: only the key itself or a key above it changes its policy")
+	// ErrNotAbove: a key is changed and ended by itself or by a key above it.
+	ErrNotAbove = errors.New("queue: only the key itself or a key above it changes or ends it")
+	// ErrAbove: an agent whose key is above the caller's is not the caller's to change
+	// or remove.
+	ErrAbove = errors.New("queue: the agent's key is above the caller's")
 	// ErrSignInKey: a sign-in's key has no policy to change (*SignInKeyPolicy).
 	ErrSignInKey = errors.New("queue: a sign-in's key holds no policy of its own")
 	// ErrRootKey: the root key's policy is changed by the root key alone.
@@ -718,7 +721,8 @@ func (q *Queue) RevokeKey(team, id string) (Key, error) {
 // RevokeKeyBy is RevokeKey asked by by, a key id or turn id: checked in the
 // same transaction before id is revoked, so a caller whose own key was revoked
 // first gets ErrTreeRevoked and revokes nothing. Revoking one's own live key
-// still succeeds, because by is checked first. actor is who asks, as the
+// still succeeds, because by is checked first. A key ends itself and those below it,
+// no other (ErrNotAbove); by "" is AgentBus itself. actor is who asks, as the
 // record's by.
 //
 // A revoke marks the one key, and ends the ons that belong to it or to a key below it
@@ -732,13 +736,32 @@ func (q *Queue) RevokeKeyBy(team, id, by string, actor json.RawMessage) (Key, er
 			return err
 		}
 		var err error
-		k, err = q.revokeTx(tx, team, id, actor)
-		return err
+		if k, err = q.revokeTx(tx, team, id, actor); err != nil || by == "" {
+			return err
+		}
+		// Asked last, so a key that is not there is ErrNotFound: an error undoes it all.
+		acts, err := actingKey(tx, team, by)
+		if err != nil {
+			return err
+		}
+		if ok, err := covers(tx, team, acts, id); err != nil || !ok {
+			return cmp.Or(err, ErrNotAbove)
+		}
+		return nil
 	})
 	if err == nil {
 		q.tell()
 	}
 	return k, err
+}
+
+// covers says key above is key id, or one above it.
+func covers(tx *sql.Tx, team, above, id string) (ok bool, err error) {
+	if err = tx.QueryRow(`WITH RECURSIVE up(id) AS (SELECT ?1 UNION SELECT k.made_by FROM up CROSS JOIN api_keys k ON k.id = up.id AND k.team = ?2)
+		SELECT EXISTS (SELECT 1 FROM up WHERE id = ?3)`, id, team, above).Scan(&ok); err != nil {
+		return false, fmt.Errorf("queue: read the keys above a key: %w", err)
+	}
+	return ok, nil
 }
 
 // revokeTx marks key id revoked, and its key.revoked due, and ends the ons that belong

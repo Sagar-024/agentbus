@@ -128,7 +128,7 @@ func (q *Queue) AddAgent(id string, data json.RawMessage, spec policy.Spec, c ag
 // SetAgent replaces agent id's data. Its key stays, and forbids each of lose too
 // from then on, in the same transaction: both land, or neither.
 func (q *Queue) SetAgent(id string, data json.RawMessage, lose []policy.Rule, c agentrow.Change) error {
-	return q.changeAgent(c, func(tx *sql.Tx, now time.Time) error {
+	return q.changeAgent(id, c, func(tx *sql.Tx, now time.Time) error {
 		if err := agentLosesTx(tx, id, lose, c.By, now); err != nil {
 			return err
 		}
@@ -164,7 +164,7 @@ func agentLosesTx(tx *sql.Tx, id string, rules []policy.Rule, by json.RawMessage
 // RemoveAgent removes agent id and ends its key, and with it every key made
 // below it (live.go), in one transaction. Its data stays in its row.
 func (q *Queue) RemoveAgent(id string, c agentrow.Change) error {
-	return q.changeAgent(c, func(tx *sql.Tx, now time.Time) error {
+	return q.changeAgent(id, c, func(tx *sql.Tx, now time.Time) error {
 		if err := oneRow(tx.Exec(`UPDATE agents SET state = ?, updated = ? WHERE id = ? AND state = ?`, agentrow.Removed, nanos(now), id, agentrow.Saved)); err != nil {
 			return err
 		}
@@ -180,10 +180,15 @@ func (q *Queue) RemoveAgent(id string, c agentrow.Change) error {
 	})
 }
 
-func (q *Queue) changeAgent(c agentrow.Change, f func(*sql.Tx, time.Time) error) error {
+// changeAgent is one change c of saved agent id. The agent's key must not be above the
+// caller's (ErrAbove): whoever runs below an agent does not rule it.
+func (q *Queue) changeAgent(id string, c agentrow.Change, f func(*sql.Tx, time.Time) error) error {
 	now := q.now()
 	err := q.tx(func(tx *sql.Tx) error {
 		if err := live(tx, DefaultTeam, []string{c.Ref}); err != nil {
+			return err
+		}
+		if err := notAboveTx(tx, id, c.Ref); err != nil {
 			return err
 		}
 		if err := f(tx, now); err != nil {
@@ -193,6 +198,28 @@ func (q *Queue) changeAgent(c agentrow.Change, f func(*sql.Tx, time.Time) error)
 	})
 	if err == nil {
 		q.tell()
+	}
+	return err
+}
+
+// notAboveTx is ErrAbove when the key of saved agent id is above the one caller ref
+// acts with. An agent may still change itself.
+func notAboveTx(tx *sql.Tx, id, ref string) error {
+	acts, err := actingKey(tx, DefaultTeam, ref)
+	if err != nil || acts == "" {
+		return err
+	}
+	var key string
+	err = tx.QueryRow(`SELECT key FROM agents WHERE id = ? AND state = ?`, id, agentrow.Saved).Scan(&key)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && key == acts {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("queue: read agent: %w", err)
+	}
+	above, err := covers(tx, DefaultTeam, key, acts)
+	if err == nil && above {
+		err = ErrAbove
 	}
 	return err
 }

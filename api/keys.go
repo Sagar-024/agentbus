@@ -282,10 +282,10 @@ var apiKeyRoutes = []route{
 			"A turn that belongs to an ended key makes nothing new: a turn it asks for, a folder job such as an apply, a discard or a preview, an on, a run, a key or an agent is refused with 403, which names the ended key to a caller that may read it (getKey). So is a new turn on an agent whose key has ended. A turn or folder job that still waits is cancelled, with reason revoked, when a runner would take it. " +
 			"A cockpit sign-in is a login for the key above it: what is made or asked for through it belongs to that key, so revoking the sign-in ends none of it. " +
 			"The ons that belong to the key, or to one below it, end with it: timers, watches, and what starts an automation. So do the automations it or they added: nothing starts one again. An automation that a turn added belongs to that turn's agent's key; when only the key that asked for the turn ends, its schedule and event end, and it can still be called. A run that belongs to an ended key ends canceled and starts no further step; its turns that run are held as any other. " +
-			"A key may revoke itself. What was done stays in the record under each key's name, and one key.revoked event says who revoked this key. " +
-			"Any key may be revoked, the one sending this, the last one and the root key included, so a leaked key can always be shut off. The root key is the first one, and made_by leads every other key to it: revoking it ends them all, the agents' too. What stays: the machines it approved, and what its turns did. After a leak, look for what the key did: the record names it on the turns it started and the keys it made, and the service log names it on every call it made. GET /api/v0/keys/{id}/made lists the turns that run on. With every key revoked, run agentbus open on the machine: its sign-in link needs no key. No body is read. " +
+			"A key revokes itself and the keys below it; any other is refused with 403. What was done stays in the record under each key's name, and one key.revoked event says who revoked this key. " +
+			"Any key may be revoked, the last one and the root key included, the root key by itself, so a leaked key can always be shut off. The root key is the first one, and made_by leads every other key to it: revoking it ends them all, the agents' too. What stays: the machines it approved, and what its turns did. After a leak, look for what the key did: the record names it on the turns it started and the keys it made, and the service log names it on every call it made. GET /api/v0/keys/{id}/made lists the turns that run on. With every key revoked, run agentbus open on the machine: its sign-in link needs no key. No body is read. " +
 			"The caller's policy must allow revokeKey on the key, an action at permissions.",
-		replies: []reply{{status: 204, doc: "Revoked.", empty: true}, fail(403, "The caller's policy refuses revokeKey: rule names the line."), fail(404, "No such key, or it is already revoked."),
+		replies: []reply{{status: 204, doc: "Revoked.", empty: true}, fail(403, "The caller's policy refuses revokeKey, or the key is neither the caller's own nor below it: rule says which."), fail(404, "No such key, or it is already revoked."),
 			noKeys, storeFailed},
 		serve: (*API).revokeKey},
 }
@@ -744,6 +744,9 @@ func (a *API) revokeKey(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	case errors.Is(err, queue.ErrNotFound):
 		writeError(w, http.StatusNotFound, "no such key, or it is already revoked")
+		return
+	case errors.Is(err, queue.ErrNotAbove):
+		a.refuse(w, callerOf(r), policy.Ask{Action: "revokeKey", On: policy.Named(policy.KeyType, id)}, policy.Decision{Rule: "only the key itself, or a key above it, revokes it"})
 		return
 	case err != nil:
 		a.internal(w)

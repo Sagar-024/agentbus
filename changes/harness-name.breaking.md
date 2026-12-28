@@ -7,6 +7,6 @@
 - It stops, changing nothing, where something could do more than before: when the
   shell's own key had ended or held lines, or when a key's line would not say the
   same of a tool that needs a new name. It says what to do.
-- It also stops while a turn runs or a command waits, and while a turn waits in a
-  workspace made for a command whose copy was never made. Let it end or stop it
-  first. It names the other such workspaces, and goes on.
+- It also stops while a turn or a command runs or waits. Let it end or stop it
+  first. It names the workspaces made for a command whose copy was never made,
+  and goes on.

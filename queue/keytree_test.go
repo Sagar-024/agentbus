@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -285,6 +286,44 @@ func TestAChainBelongsToEveryKeyInIt(t *testing.T) {
 	}
 }
 
+// Whoever acts below an agent's key neither changes nor removes that agent. One beside
+// it may, as its key's lines say, and an agent may change itself.
+func TestNobodyBelowAnAgentRulesIt(t *testing.T) {
+	q := keysQueue(t)
+	add := func(id, by string) string {
+		t.Helper()
+		key, err := q.AddAgent(id, json.RawMessage(`{}`), policy.Spec{}, agentrow.Change{Ref: by})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	above := add("a_above", testRoot(t, q).ID)
+	below := add("a_below", above)
+	beside := add("a_beside", testRoot(t, q).ID)
+	lose := policy.CopyLines()
+	if err := q.SetAgent("a_above", json.RawMessage(`{"x":1}`), lose, agentrow.Change{Ref: below}); !errors.Is(err, ErrAbove) {
+		t.Errorf("changed from below: %v", err)
+	}
+	if err := q.RemoveAgent("a_above", agentrow.Change{Ref: below}); !errors.Is(err, ErrAbove) {
+		t.Errorf("removed from below: %v", err)
+	}
+	if k, err := q.Key(DefaultTeam, above); err != nil || k.Version != 1 {
+		t.Errorf("its key after both: %+v %v", k, err)
+	}
+	for _, by := range []string{above, beside} {
+		if err := q.SetAgent("a_above", json.RawMessage(`{"x":2}`), nil, agentrow.Change{Ref: by}); err != nil {
+			t.Errorf("changed by %s: %v", by, err)
+		}
+	}
+	if err := q.RemoveAgent("a_below", agentrow.Change{Ref: above}); err != nil {
+		t.Errorf("removed from above: %v", err)
+	}
+	if err := q.RemoveAgent("a_above", agentrow.Change{Ref: beside}); err != nil {
+		t.Errorf("removed from beside: %v", err)
+	}
+}
+
 // A job made before work carried its keys has those it names, and no more.
 func TestAnOlderJobHasTheKeysItNames(t *testing.T) {
 	q := keysQueue(t)
@@ -295,6 +334,37 @@ func TestAnOlderJobHasTheKeysItNames(t *testing.T) {
 	}
 	if keys, err := q.TurnKeys(DefaultTeam, j.Turn); err != nil || len(keys) != 2 || keys[0] != asks.ID || keys[1] != j.Spec.AgentKey {
 		t.Errorf("it belongs to %v %v, want %s and %s", keys, err, asks.ID, j.Spec.AgentKey)
+	}
+	// One below a run, from a build that kept the run's keys alone.
+	if _, err := q.db.Exec(`INSERT INTO carries(id, kind, name) VALUES(?, 'key', 'key_run')`, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	if keys, err := q.TurnKeys(DefaultTeam, j.Turn); err != nil || !slices.Equal(keys, []string{"key_run", asks.ID, j.Spec.AgentKey}) {
+		t.Errorf("below a run it belongs to %v %v, want the key that asked too", keys, err)
+	}
+}
+
+// The end of a key finds its ons among the live ones, never through the work it has done.
+func TestAKeysEndReadsNoHistory(t *testing.T) {
+	q := keysQueue(t)
+	rows, err := q.db.Query("EXPLAIN QUERY PLAN "+endKeyOnsSQL, "key_x", DefaultTeam, 1, OnKeyEnded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	got := strings.Join(plan, "\n")
+	if err := rows.Err(); err != nil || !strings.Contains(got, "ons USING INDEX ons_into (team=?)") ||
+		!strings.Contains(got, "(id=? AND kind=?") || strings.Contains(got, "carries_name") {
+		t.Errorf("it reads: %v\n%s", err, got)
 	}
 }
 

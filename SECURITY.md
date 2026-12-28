@@ -61,7 +61,9 @@ own policy takes away. Made with no policy, it may do all of it.
 the root key to the one that acts, lets it. So a key is never wider than the key
 above it, whatever its own policy says. AgentBus also refuses to make a key, or
 change one, with a line the keys above do not cover. A key may narrow itself,
-never widen itself. A key above it may give back what it took away.
+never widen itself. A key above it may give back what it took away. A key ends
+itself and those below it, never one above or beside it, and no agent changes or
+removes one whose key is above its own.
 
 **A turn acts with one key: its agent's.** Whoever asks is checked once, when
 they ask: may their key start that agent. After that no line of the key that

@@ -806,7 +806,7 @@ var routes = slices.Concat([]route{
 		idDoc:   "A saved agent's id. Another shape gets 404.",
 		tag:     "Agents",
 		summary: "Edit an agent",
-		doc: "Replace a saved agent's fields; its id stays. The same rules as saving one, but mode and box may be left out: then the agent keeps its own. box \"\" puts it back in the box. " +
+		doc: "Replace a saved agent's fields; its id stays. The same rules as saving one, but mode and box may be left out: then the agent keeps its own. box \"\" puts it back in the box. An agent whose key is above the caller's is refused with 403. " +
 			"Every session of the agent runs its next turn on the agent as edited. The record keeps what each past turn ran on.",
 		body:    AgentRequest{},
 		replies: []reply{ok(200, SavedAgent{}, "Saved."), badRequest, fail(404, "No such agent."), storeFailed},
@@ -815,7 +815,7 @@ var routes = slices.Concat([]route{
 		idDoc:   "A saved agent's id. Another shape gets 404.",
 		tag:     "Agents",
 		summary: "Remove an agent",
-		doc: "Remove a saved agent and end its key, with every key made below it, in one write. Its sessions stay in the record, and take no more turns: a turn that waits is cancelled when a runner would take it, and one that runs may finish, and sends nothing more through AgentBus. An agent it made stays in the list, and takes no more turns either. " +
+		doc: "Remove a saved agent and end its key, with every key made below it, in one write. One whose key is above the caller's is refused with 403. Its sessions stay in the record, and take no more turns: a turn that waits is cancelled when a runner would take it, and one that runs may finish, and sends nothing more through AgentBus. An agent it made stays in the list, and takes no more turns either. " +
 			"An agent with a home of its own (home agent) has it removed from every machine it ran on, with the login it holds there, once its running turns end; a machine that is off does it when it is back. Each records files.removed with removed.agent. " +
 			"A turn that names it afterwards is refused with 403, \"was removed; pick another\". No body is read.",
 		replies: []reply{{status: 204, doc: "Removed.", empty: true}, badRequest, fail(404, "No such agent."), storeFailed},

@@ -261,12 +261,15 @@ const belowSQL = `WITH RECURSIVE below(id) AS (
 
 // endKeyOnsTx ends the ons that belong to key, or to a key made below it, in the write
 // that revokes key: those that ask with it, timers and those whose action is an
-// automation, and those below a run of it (carries.go).
+// automation, and those below a run of it (carries.go). It reads the live ons and what
+// each carries, so a key with a long history ends as fast as a new one.
 func endKeyOnsTx(tx *sql.Tx, team, key string, now time.Time) error {
-	if _, err := tx.Exec(belowSQL+`UPDATE ons SET off = ?3, off_why = ?4 WHERE team = ?2 AND off IS NULL
-			AND ((due IS NOT NULL OR action IS NOT NULL) AND COALESCE(json_extract(action, '$.key'), json_extract(timer, '$.key')) IN (SELECT id FROM below)
-				OR id IN (SELECT c.id FROM below b CROSS JOIN carries c ON c.kind = 'key' AND c.name = b.id))`, key, team, nanos(now), OnKeyEnded); err != nil {
+	if _, err := tx.Exec(endKeyOnsSQL, key, team, nanos(now), OnKeyEnded); err != nil {
 		return fmt.Errorf("queue: end a key's ons: %w", err)
 	}
 	return nil
 }
+
+const endKeyOnsSQL = belowSQL + `UPDATE ons INDEXED BY ons_into SET off = ?3, off_why = ?4 WHERE team = ?2 AND off IS NULL
+			AND ((due IS NOT NULL OR action IS NOT NULL) AND COALESCE(json_extract(action, '$.key'), json_extract(timer, '$.key')) IN (SELECT id FROM below)
+				OR EXISTS (SELECT 1 FROM carries c WHERE c.id = ons.id AND c.kind = 'key' AND +c.name IN (SELECT id FROM below)))`

@@ -231,8 +231,7 @@ func (u *upgrade) noneRuns(db *sql.DB) error {
 			return err
 		}
 		what := "turn " + id
-		command := kind == queue.KindExec || agents.IsCommand(harness)
-		if command {
+		if kind == queue.KindExec || agents.IsCommand(harness) {
 			what = "command " + id
 		}
 		if kind == queue.KindUpdate {
@@ -249,14 +248,10 @@ func (u *upgrade) noneRuns(db *sql.DB) error {
 		case queue.Running:
 			what += " runs"
 		default:
-			frozen := slices.Contains(u.frozen, workspace)
-			if kind == queue.KindUpdate || !command && !frozen {
+			if kind == queue.KindUpdate {
 				return nil
 			}
 			what += " waits"
-			if frozen {
-				what += " in workspace " + workspace + ", which was made for a command and has no copy yet"
-			}
 		}
 		which = append(which, what)
 		return nil
@@ -538,11 +533,6 @@ func (u *upgrade) save(tx *sql.Tx, r row, said *strings.Builder) error {
 	}
 	keys, _ := json.Marshal([]string{r.id})
 	if err := u.exec(tx, `INSERT INTO agent_changes (id, time, keys, due) VALUES (?, ?, ?, ?)`, queue.NewID("evt_"), u.now.UnixNano(), string(keys), u.owe()); err != nil {
-		return err
-	}
-	if err := u.exec(tx, `UPDATE jobs SET spec = json_set(spec, '$.agent_id', ?, '$.agent_name', ?)
-		WHERE kind = ? AND ended IS NULL AND COALESCE(json_extract(spec, '$.agent_id'), '') = '' AND json_extract(spec, '$.agent') = ?`,
-		r.id, name, queue.KindTurn, r.id); err != nil {
 		return err
 	}
 	fmt.Fprintf(said, "%s is a saved agent now, called %s, with the key it had (%s): %s. It runs as before.\n", r.id, name, r.key, r.why)

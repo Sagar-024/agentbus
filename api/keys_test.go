@@ -653,6 +653,33 @@ func TestRevokeTakesTheKeysBelow(t *testing.T) {
 	}
 }
 
+// A key ends itself and those below it: never one above it or beside it. An agent does
+// not change or remove the one its key was made under either.
+func TestNothingEndsAKeyAboveIt(t *testing.T) {
+	t.Parallel()
+	e := newJobsEnv(t)
+	root, _ := listKeysAs(t, e, token)
+	mid := makeKeyAs(t, e, token, "mid")
+	low := makeKeyAs(t, e, mid.Key, "low")
+	beside := makeKeyAs(t, e, token, "beside")
+	for name, id := range map[string]string{"the root": root.Keys[0].ID, "the one above": mid.ID, "one beside": beside.ID} {
+		if code, raw := with(t, e, low.Key, "DELETE", "/api/v0/keys/"+id, ""); code != http.StatusForbidden || !strings.Contains(raw, "a key above it, revokes it") {
+			t.Errorf("low revoking %s: %d %s, want 403", name, code, raw)
+		}
+	}
+	if evs := kindEvents(t, e, event.KeyRevoked); len(evs) != 0 {
+		t.Errorf("refused, and yet recorded: %+v", evs)
+	}
+	if code, raw := with(t, e, low.Key, "DELETE", "/api/v0/keys/key_0123456789abcdef", ""); code != http.StatusNotFound {
+		t.Errorf("a key that is not there: %d %s, want 404", code, raw)
+	}
+	for _, k := range []MadeKey{low, mid} {
+		if code, raw := with(t, e, mid.Key, "DELETE", "/api/v0/keys/"+k.ID, ""); code != http.StatusNoContent {
+			t.Errorf("mid revoking %s: %d %s, want 204", k.Name, code, raw)
+		}
+	}
+}
+
 // kindEvents are e's record's events of kind, in order.
 func kindEvents(t *testing.T, e *env, kind event.Kind) []event.Event {
 	t.Helper()
@@ -1871,6 +1898,9 @@ func TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry(t *testing.T) {
 			if rt.op == "updateKey" { // a key changes itself, or one below it
 				path = "/api/v0/keys/" + live.ID
 			}
+			if rt.op == "revokeKey" { // the same
+				path = "/api/v0/keys/" + makeKeyAs(t, e, live.Key, "below-"+rt.op).ID
+			}
 			req := httptest.NewRequest(rt.method, e.srv.URL+path, rd)
 			req.Header.Set("Authorization", "Bearer "+live.Key)
 			if tc.body != "" {
@@ -1902,8 +1932,8 @@ func TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry(t *testing.T) {
 func TestMCPCallAPIKeyRevokeDoesNotDeadlock(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
-	spare := makeKeyAs(t, e, token, "spare")
 	self := makeKeyAs(t, e, token, "self")
+	spare := makeKeyAs(t, e, self.Key, "spare")
 
 	v := callAPI(t, e, self.Key, "DELETE", "/api/v0/keys/"+spare.ID, "")
 	if dig(v, "result", "isError") == true || resultText(v) != "HTTP 204 No Content" {
@@ -1931,14 +1961,15 @@ func TestMCPCallAPIKeyRevokeDoesNotDeadlock(t *testing.T) {
 	}
 }
 
-// A Direct turn may revoke the key above it: the call answers 204 without a
-// deadlock on jobs.db, over HTTP and through the tool server, its tool.served is
-// in the record, and the turn's open stream goes on.
-func TestADirectTurnMayRevokeItsOwnKey(t *testing.T) {
+// A turn may not revoke the key it was asked with. When the person does, the turn's
+// open stream goes on. It may revoke the one it acts with, its agent's: through the tool
+// server too that answers 204 without a deadlock on jobs.db, and its tool.served is in
+// the record.
+func TestATurnRevokesItsOwnKeyAlone(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	e.api.cfg.Ping = time.Hour
-	mk := func(name, tok string) (MadeKey, string) {
+	mk := func(name, tok string) (MadeKey, queue.Job) {
 		t.Helper()
 		k := makeKeyAs(t, e, token, name)
 		sid := seenSession(t, e)
@@ -1951,7 +1982,7 @@ func TestADirectTurnMayRevokeItsOwnKey(t *testing.T) {
 		e.api.cfg.RunnerTokens = fakeTurns(e.store, map[string]run.Grant{
 			tok: {Session: sid, Turn: j.Turn, Root: sid, Policy: policy.Of(policy.Direct)},
 		})
-		return k, j.Turn
+		return k, j
 	}
 	one, _ := mk("own-1", "tok_http")
 	req := e.req(t, "GET", "/api/v0/events", nil)
@@ -1961,8 +1992,11 @@ func TestADirectTurnMayRevokeItsOwnKey(t *testing.T) {
 		t.Fatalf("open the turn's stream: %v %v", resp, err)
 	}
 	defer resp.Body.Close()
-	if code, raw := with(t, e, "tok_http", "DELETE", "/api/v0/keys/"+one.ID, ""); code != http.StatusNoContent {
-		t.Fatalf("a turn revoking the key above it: %d %s, want 204", code, raw)
+	if code, raw := with(t, e, "tok_http", "DELETE", "/api/v0/keys/"+one.ID, ""); code != http.StatusForbidden || !strings.Contains(raw, "or a key above it, revokes it") {
+		t.Fatalf("a turn revoking the key it was asked with: %d %s, want 403", code, raw)
+	}
+	if code, raw := with(t, e, token, "DELETE", "/api/v0/keys/"+one.ID, ""); code != http.StatusNoContent {
+		t.Fatalf("the person revoking it: %d %s, want 204", code, raw)
 	}
 	for sc := bufio.NewScanner(resp.Body); ; {
 		if !sc.Scan() {
@@ -1972,8 +2006,9 @@ func TestADirectTurnMayRevokeItsOwnKey(t *testing.T) {
 			break
 		}
 	}
-	two, turn := mk("own-2", "tok_mcp")
-	v := callAPI(t, e, "tok_mcp", "DELETE", "/api/v0/keys/"+two.ID, "")
+	_, j := mk("own-2", "tok_mcp")
+	turn := j.Turn
+	v := callAPI(t, e, "tok_mcp", "DELETE", "/api/v0/keys/"+j.Spec.AgentKey, "")
 	if dig(v, "result", "isError") == true || resultText(v) != "HTTP 204 No Content" {
 		t.Fatalf("through the tool server: %v, want HTTP 204 No Content", v)
 	}
