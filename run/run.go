@@ -370,6 +370,9 @@ func New(cfg Config) (*Engine, error) {
 			e.ClearIdleTemps(nil)
 		}
 	}
+	if err := e.recordLeft(cfg.Now()); err != nil {
+		return nil, err
+	}
 	if _, err := cfg.Store.CloseStaleHolds(cfg.Now().UTC(), newEventID); err != nil {
 		return nil, err
 	}
@@ -2882,26 +2885,42 @@ func (f toolsFolder) write(files map[string][]byte) error {
 	return nil
 }
 
-// recordRefused records the writes the wall in dir refused (Config.
-// WallRefused) as wall.refused of turn t. One that a harness lists as
+// recordRefused records what turn t was refused, once its command ended: the
+// writes the wall in dir refused (Config.WallRefused) and the calls whose
+// results hold the system's refusal words (recordRefusals).
+func (e *Engine) recordRefused(t turn, dir string, at time.Time, expected []harness.ExpectedPath) {
+	var refused []WallRefusal
+	var incomplete bool
+	if e.cfg.WallRefused != nil {
+		refused, incomplete = e.cfg.WallRefused(dir)
+	}
+	e.recordRefusals(t.session, t.id, refused, incomplete, at, expected)
+}
+
+// recordRefusals records the wall's report of a turn, and the turn's refused
+// calls (refusedCalls), as its wall.refused. A write that a harness lists as
 // refused on purpose (expected) is marked, says why, and is one event for
 // its listed path however many writes it stands for (count); those are not
 // counted toward RefusalsKept, so a Claude turn's dozen on start leave room
-// for what else it hit. Of the rest the first RefusalsKept are recorded,
-// and the last event says how many refused writes were past them (more). A
+// for what else it hit. A write a refused call's result names carries that
+// call, the first that names it, and is not counted either: every refused call
+// is recorded. Of the rest the first RefusalsKept are recorded, and the last
+// event says how many refused writes were past them (more). A
 // write under the shared /tmp or the system's temp folder is told where its
-// turn's scratch files go instead. A report the wall marked incomplete marks
+// turn's scratch files go instead. A refused call tied to no write is one
+// event of its own, unconfirmed. A report the wall marked incomplete marks
 // the last event incomplete, or is one event of its own that says only that
 // (incompleteText), so a refusal missed is never silent.
-func (e *Engine) recordRefused(t turn, dir string, at time.Time, expected []harness.ExpectedPath) {
-	if e.cfg.WallRefused == nil {
-		return
+func (e *Engine) recordRefusals(session, turn string, refused []WallRefusal, incomplete bool, at time.Time, expected []harness.ExpectedPath) {
+	calls, err := e.refusedCalls(session, turn)
+	if err != nil {
+		e.cfg.Logf("run.refused_calls_unread session=%s turn=%s reason=store", session, turn)
 	}
+	events := make([]int, len(calls)) // how many events name each call
 	match := expectedMatch(expected)
 	var out []event.Event
 	byExpected := map[int]int{}
 	kept, more := 0, 0
-	refused, incomplete := e.cfg.WallRefused(dir)
 	for _, r := range refused {
 		n := max(r.Count, 1)
 		ref := &event.WallRefusal{Path: r.Path, Operation: r.Operation, Process: r.Process, Count: n}
@@ -2915,12 +2934,23 @@ func (e *Engine) recordRefused(t turn, dir string, at time.Time, expected []harn
 			out = append(out, event.Event{Refused: ref, Text: expected[i].Why})
 			continue
 		}
+		ev := event.Event{Refused: ref, Text: refusedText(r.Path)}
+		if i := slices.IndexFunc(calls, func(c turnCall) bool { return c.names(r.Path) }); i >= 0 {
+			out = append(out, calls[i].on(ev, session, turn, events[i]))
+			events[i]++
+			continue
+		}
 		if kept == RefusalsKept {
 			more += n
 			continue
 		}
 		kept++
-		out = append(out, event.Event{Refused: ref, Text: refusedText(r.Path)})
+		out = append(out, ev)
+	}
+	for i, c := range calls {
+		if events[i] == 0 {
+			out = append(out, c.on(event.Event{Refused: &event.WallRefusal{Unconfirmed: true}, Text: unconfirmedText}, session, turn, 0))
+		}
 	}
 	if incomplete && len(out) == 0 {
 		out = append(out, event.Event{Refused: &event.WallRefusal{}, Text: incompleteText})
@@ -2933,9 +2963,12 @@ func (e *Engine) recordRefused(t turn, dir string, at time.Time, expected []harn
 			ev.Refused.More = more
 			ev.Refused.Incomplete = incomplete
 		}
-		ev.ID, ev.Kind, ev.Time, ev.Session, ev.Turn = newEventID(), event.WallRefused, at.UTC(), t.session, t.id
-		if _, _, err := e.cfg.Store.Append(ev); err != nil {
-			e.cfg.Logf("run.refused_unrecorded session=%s turn=%s reason=store", t.session, t.id)
+		if ev.ID == "" {
+			ev.ID = newEventID()
+		}
+		ev.Kind, ev.Time, ev.Session, ev.Turn = event.WallRefused, at.UTC(), session, turn
+		if _, err := e.cfg.Store.AppendOnce(ev); err != nil {
+			e.cfg.Logf("run.refused_unrecorded session=%s turn=%s reason=store", session, turn)
 			return
 		}
 	}

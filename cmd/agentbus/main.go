@@ -612,11 +612,11 @@ func (l *lazyNotes) ReturnNotes(session, turn string, notes []event.Added) {
 	}
 }
 
-func (l *lazyNotes) Refused(session, turn string) bool {
+func (l *lazyNotes) Refused(session, turn string, calls []replay.RefusedCall) bool {
 	l.mu.RLock()
 	n := l.n
 	l.mu.RUnlock()
-	return n != nil && n.Refused(session, turn)
+	return n != nil && n.Refused(session, turn, calls)
 }
 
 func (l *lazyNotes) GaveNotes(session, turn string, notes []event.Added) {
