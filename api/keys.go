@@ -820,21 +820,32 @@ func (a *API) withLive(r *http.Request, write func() error) error {
 	return a.cfg.Keys.WithLive(queue.DefaultTeam, []string{ref}, write)
 }
 
-// making is withLive for a write that makes something: a turn makes nothing once a key it
-// belongs to has ended, though it may finish what it does.
+// making is withLive for a write that makes something: a turn or a step makes nothing
+// once a key it belongs to has ended, though a turn may finish what it does.
 func (a *API) making(r *http.Request, write func() error) error {
-	refs := []string{callerRef(r)}
-	if a.cfg.Keys == nil || refs[0] == "" {
+	refs, err := a.refsOf(callerOf(r))
+	if err != nil {
+		return err
+	}
+	if a.cfg.Keys == nil || len(refs) == 0 {
 		return write()
 	}
-	if turn := callerOf(r).Turn; turn != "" && a.cfg.Queue != nil {
-		keys, err := a.cfg.Queue.TurnKeys(queue.DefaultTeam, turn)
-		if err != nil {
-			return err
-		}
-		refs = append(refs, keys...)
-	}
 	return a.cfg.Keys.WithLive(queue.DefaultTeam, refs, write)
+}
+
+// refsOf are c as the queue names it (ref) and every key it belongs to: a turn's, and
+// those of a step's run. None for a request with no key.
+func (a *API) refsOf(c *caller) ([]string, error) {
+	ref := c.ref()
+	if ref == "" {
+		return nil, nil
+	}
+	refs := append([]string{ref}, c.from.Owners...)
+	if c.step != nil || c.Turn == "" || a.cfg.Queue == nil {
+		return refs, nil
+	}
+	keys, err := a.cfg.Queue.TurnKeys(queue.DefaultTeam, c.Turn)
+	return append(refs, keys...), err
 }
 
 // writeRevoked writes 401 when err is queue.ErrTreeRevoked, and 409 when it is

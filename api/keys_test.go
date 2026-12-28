@@ -2255,3 +2255,33 @@ func TestGETWorkRoutesRefuseRevokedKey(t *testing.T) {
 		}
 	})
 }
+
+// A turn whose asking key has ended adds no integration.
+func TestAnEndedTurnAddsNoIntegration(t *testing.T) {
+	t.Parallel()
+	e := newJobsEnv(t)
+	withAgents(t, e)
+	bundle(t, e, map[string]string{"gh": ghGit("https://example.com")})
+	ints, err := integration.Open(e.q, func(name string) (integration.Record, bool) { return e.api.cfg.Packages.Integration(name) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.api.cfg.Integrations = ints
+	ag := saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Worker","harness":"claude","access":"subscription","mode":"direct","box":"none"}`)
+	k := makeKeyAs(t, e, token, "asks")
+	sid := e.newSession(t, t.TempDir(), false)
+	j := turnJob(t, e, startTurnAs(t, e, k.Key, sid, ag.ID))
+	r, err := e.q.Machine(queue.DefaultTeam, j.Spec.Machine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinTurn(t, e, r, j.Turn)
+	e.api.cfg.RunnerTokens = fakeTurns(e.store, map[string]run.Grant{"tok_turn": {Session: sid, Turn: j.Turn, Root: sid, Agent: ag.ID, Policy: policy.Of(policy.Direct)}})
+	if _, err := e.q.RevokeKey(queue.DefaultTeam, k.ID); err != nil {
+		t.Fatal(err)
+	}
+	code, raw := with(t, e, "tok_turn", "POST", "/api/v0/integrations", addGHBody)
+	if _, kept := ints.Get("gh"); code != http.StatusForbidden || !strings.Contains(raw, k.ID) || kept {
+		t.Errorf("the add: %d %s, kept %v; want 403 naming %s", code, raw, kept, k.ID)
+	}
+}

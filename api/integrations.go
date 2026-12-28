@@ -380,9 +380,13 @@ func (a *API) createIntegration(w http.ResponseWriter, r *http.Request) {
 	rec.Added = a.cfg.Now().UTC()
 	// Bound to no secret, even with one of its name kept: a secret goes to a
 	// service only once it is set for the integration that is added.
+	c, ok := a.integrationCaller(w, r)
+	if !ok {
+		return
+	}
 	hold := toolsHold{a: a}
 	defer hold.end()
-	if a.integrationFailed(w, r, a.cfg.Integrations.Add(integrationCaller(r), rec, func() error {
+	if a.integrationFailed(w, r, a.cfg.Integrations.Add(c, rec, func() error {
 		hold.start()
 		return a.namesFree(rec)
 	})) {
@@ -437,9 +441,14 @@ func (a *API) checkIntegration(r *http.Request, rec integration.Record) (Integra
 	return v, err
 }
 
-// integrationCaller is r's caller as a change of an integration names it.
-func integrationCaller(r *http.Request) integration.Caller {
-	return integration.Caller{Ref: callerRef(r), By: actorOf(r)}
+// integrationCaller is r's caller as a change of an integration names it. False when it
+// could not be read, which it has answered.
+func (a *API) integrationCaller(w http.ResponseWriter, r *http.Request) (integration.Caller, bool) {
+	refs, err := a.refsOf(callerOf(r))
+	if err != nil {
+		a.internal(w)
+	}
+	return integration.Caller{Refs: refs, By: actorOf(r)}, err == nil
 }
 
 // toolsHold is toolsMu held over the end of a change of an integration: taken
@@ -574,7 +583,7 @@ func (a *API) recordUnoffered(rec integration.Record, tools []integration.Unoffe
 func (a *API) keepTools(r *http.Request, rec integration.Record) error {
 	hold := toolsHold{a: a}
 	defer hold.end()
-	if err := a.cfg.Integrations.Refresh(integrationCaller(r), rec, hold.start); err != nil {
+	if err := a.cfg.Integrations.Refresh(integration.Caller{Refs: []string{callerRef(r)}, By: actorOf(r)}, rec, hold.start); err != nil {
 		return err
 	}
 	a.syncIntegrations(a.cfg.Integrations.List())
@@ -651,7 +660,10 @@ func (a *API) removeIntegration(w http.ResponseWriter, r *http.Request, id strin
 		writeError(w, http.StatusNotFound, noIntegrations)
 		return
 	}
-	c := integrationCaller(r)
+	c, ok := a.integrationCaller(w, r)
+	if !ok {
+		return
+	}
 	hold := toolsHold{a: a}
 	defer hold.end()
 	err := a.cfg.Integrations.Remove(c, id, func(secret string) error {

@@ -145,8 +145,8 @@ type intQueue struct {
 
 func (k intQueue) Integrations() ([]json.RawMessage, error) { return k.q.Integrations() }
 
-func (k intQueue) ChangeIntegration(ref string, fn func() (*integrationrow.Change, error)) error {
-	return k.WithLive(queue.DefaultTeam, []string{ref}, func() error { return k.q.ChangeIntegration("", fn) })
+func (k intQueue) ChangeIntegration(refs []string, fn func() (*integrationrow.Change, error)) error {
+	return k.WithLive(queue.DefaultTeam, refs, func() error { return k.q.ChangeIntegration(nil, fn) })
 }
 
 func (k intQueue) SettleDue(page int, write func(queue.Due) error, aside func(queue.Due)) (int, error) {

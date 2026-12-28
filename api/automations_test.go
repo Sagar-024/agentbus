@@ -1542,3 +1542,46 @@ func (x *autoEnv) start0(t *testing.T, bearer string) string {
 	}
 	return st.Run
 }
+
+// A step makes nothing once the key its automation belongs to has ended, though that
+// was after the step's call was let through.
+func TestAStepMakesNothingOnceItsKeyEnded(t *testing.T) {
+	t.Parallel()
+	x := newAutoEnv(t)
+	adds := makeKeyAs(t, x.env, token, "adds")
+	x.added(t, adds.Key, `package: late_session
+kind: automation
+version: 1
+title: Open a session
+description: Open a session.
+needs: {agents: [Scout]}
+on: {call: {}}
+steps:
+  - id: add
+    uses: call_api
+    with:
+      method: POST
+      path: /api/v0/sessions
+      body: {agent: Scout}
+`, nil)
+	x.r.stopAt = func(point, _ string) bool { return point == pointStarted }
+	st, err := x.api.runState(x.run(t, token, "late_session", `{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	who, err := x.api.stepCaller(st, st.steps[0].def)
+	c, bad := x.api.callOf(st, st.steps[0].def)
+	if err != nil || bad != "" {
+		t.Fatal(err, bad)
+	}
+	if _, err := x.q.RevokeKey(queue.DefaultTeam, adds.ID); err != nil {
+		t.Fatal(err)
+	}
+	made := len(kindEvents(t, x.env, event.SessionCreated))
+	if code, raw := x.api.serveCall(context.Background(), who, c); code != http.StatusForbidden || !strings.Contains(raw, "has ended") {
+		t.Errorf("the step's call: %d %s, want 403", code, raw)
+	}
+	if n := len(kindEvents(t, x.env, event.SessionCreated)); n != made {
+		t.Errorf("%d sessions, were %d", n, made)
+	}
+}

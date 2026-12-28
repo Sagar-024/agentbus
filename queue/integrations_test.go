@@ -12,7 +12,7 @@ import (
 )
 
 func keepIntegration(q *Queue, ref, kind, name string) error {
-	return q.ChangeIntegration(ref, func() (*integrationrow.Change, error) {
+	return q.ChangeIntegration([]string{ref}, func() (*integrationrow.Change, error) {
 		return &integrationrow.Change{Kind: kind, Name: name, Data: json.RawMessage(`{"name":"` + name + `"}`)}, nil
 	})
 }
@@ -72,7 +72,7 @@ func TestARevokedKeyChangesNoIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	ran := false
-	err = q.ChangeIntegration(k.ID, func() (*integrationrow.Change, error) {
+	err = q.ChangeIntegration([]string{k.ID}, func() (*integrationrow.Change, error) {
 		ran = true
 		return &integrationrow.Change{Kind: integrationrow.Removed, Name: "gh"}, nil
 	})
