@@ -69,6 +69,7 @@ var wordsOnly = map[string]string{
 	"every":        "an interval, as the person wrote it",
 	"cron":         "five fields of times, as the person wrote them",
 	"timezone":     "a zone of the IANA list",
+	"at":           "a time with its offset, as the person wrote it",
 	"digest":       "a hash of the file",
 	"title":        "the automation's own file, which its reader reads",
 	"summary":      "the automation's own file, which its reader reads",

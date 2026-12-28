@@ -160,7 +160,7 @@ func onOf(o queue.On) *event.On {
 	on := &event.On{ID: o.ID, Event: o.Event, Watches: o.Filter.Session, Subject: o.Subject, Report: o.Report,
 		Automation: o.Action.Name, WatchesAgent: o.Filter.Agent, WatchesAutomation: o.Filter.Automation}
 	if t := o.Timer; t != nil {
-		on.Every, on.Cron, on.Timezone = t.Every, t.Cron, t.Timezone
+		on.Every, on.Cron, on.Timezone, on.At = t.Every, t.Cron, t.Timezone, t.At
 	}
 	return on
 }
