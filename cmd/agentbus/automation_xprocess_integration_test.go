@@ -129,7 +129,8 @@ func TestXProcAStoppedRunEndsTurnsOnARunner(t *testing.T) {
 	steps, err := json.Marshal(map[string][]map[string]string{
 		"scan the record": {{"post": ask("level one"), "out": filepath.Join(dir, "one")}},
 		"level one":       {{"post": ask("level two"), "out": filepath.Join(dir, "two")}},
-		"level two":       {{"post": ask("too late"), "out": deep}, {"wait": never}},
+		// In the asker's scratch, so it waits behind the asker and never starts.
+		"level two": {{"post": strings.Replace(ask("too late"), "{", `{"scratch":"asker",`, 1), "out": deep}, {"wait": never}},
 		"hold on":         {{"post": ask("beside"), "out": held}, {"wait": never}},
 	})
 	if err != nil {
