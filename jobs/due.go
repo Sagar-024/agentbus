@@ -137,7 +137,7 @@ func dueEvent(d queue.Due) event.Event {
 	if m := o.Maker; m.Turn != "" {
 		e.By = &event.By{Kind: event.ByAgent, Session: m.Session, Turn: m.Turn, Agent: ids.AgentID(d.Agent)}
 	} else if m.Key != "" {
-		e.By = &event.By{Kind: event.ByPerson, KeyID: m.Key, KeyName: d.Key}
+		e.By = &event.By{Kind: event.ByPerson, KeyID: m.Key, KeyName: d.Key, SignIn: m.SignIn}
 	}
 	if d.What == queue.DueOnRemoved {
 		e.ID, e.Kind, e.Time, e.By = "evt_of_"+o.ID, event.OnRemoved, time.Unix(0, d.Off).UTC(), nil

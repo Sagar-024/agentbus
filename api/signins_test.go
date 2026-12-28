@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/event"
+	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/store"
 	"github.com/staysup/agentbus/testwait"
@@ -134,16 +135,29 @@ func TestEndingASignInClosesItsStream(t *testing.T) {
 		t.Fatalf("open a stream: %v %v", resp, err)
 	}
 	t.Cleanup(func() { resp.Body.Close() })
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(nil, 1<<20)
+	if _, _, err := e.store.Append(event.Event{ID: "evt_before", Kind: "x.before", Time: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	for !strings.Contains(sc.Text(), "x.before") {
+		if !sc.Scan() {
+			t.Fatalf("the stream closed before the sign-in ended: %v", sc.Err())
+		}
+	}
 	if code, raw := with(t, e, token, "DELETE", "/api/v0/keys/"+held.ID+"/signins/"+signIn, ""); code != http.StatusNoContent {
 		t.Fatalf("end the sign-in: %d %s", code, raw)
 	}
 	if _, _, err := e.store.Append(event.Event{ID: "evt_after", Kind: "x.after", Time: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	for sc := bufio.NewScanner(resp.Body); sc.Scan(); {
+	for sc.Scan() {
 		if strings.Contains(sc.Text(), "x.after") {
 			t.Fatalf("the ended sign-in's open stream went on: %s", sc.Text())
 		}
+	}
+	if err := sc.Err(); err != nil {
+		t.Errorf("the stream broke and was not closed: %v", err)
 	}
 	if code, _ := with(t, e, held.Key, "GET", "/api/v0/sessions", ""); code != http.StatusOK {
 		t.Errorf("the key after its sign-in ended: %d, want 200", code)
@@ -261,5 +275,57 @@ func TestATurnNamesTheSignInItWasAskedThrough(t *testing.T) {
 			}
 			return false
 		})
+	}
+}
+
+// An on registered in the browser names the sign-in beside its key.
+func TestAnOnNamesTheSignInItWasRegisteredThrough(t *testing.T) {
+	t.Parallel()
+	e := newJobsEnv(t)
+	held := makeKeyAs(t, e, token, "held")
+	browser := signInWith(t, e, held.Key)
+	signIn := me(t, e, browser).SignIn.ID
+	ref, machine := e.folderRef(t, t.TempDir())
+	from, to := e.makeSession(t, e.makeWorkspace(t, ref, machine, true)), e.makeSession(t, e.makeWorkspace(t, ref, machine, true))
+	body := `{"event":"turn.completed","filter":{"session":"` + from + `"},"session":"` + to + `"}`
+	if code, raw := with(t, e, browser, "POST", "/api/v0/ons", body); code != http.StatusCreated {
+		t.Fatalf("register an on: %d %s", code, raw)
+	}
+	if _, err := jobs.RecordDue(e.q, e.store, nil); err != nil {
+		t.Fatal(err)
+	}
+	evs := recorded(t, e, event.OnRegistered)
+	if len(evs) != 1 {
+		t.Fatalf("%d on.registered, want 1", len(evs))
+	}
+	if by := evs[0].By; by == nil || by.KeyID != held.ID || by.SignIn != signIn {
+		t.Errorf("on.registered by %+v, want %s through %s", by, held.ID, signIn)
+	}
+}
+
+// What a revoke ends counts the sign-ins of the keys the caller may read, as it lists
+// those keys alone.
+func TestWhatARevokeEndsCountsTheSignInsOfKeysTheCallerReads(t *testing.T) {
+	t.Parallel()
+	e := newJobsEnv(t)
+	held := makeKeyAs(t, e, token, "held")
+	shown, hidden := makeKeyAs(t, e, held.Key, "shown"), makeKeyAs(t, e, held.Key, "hidden")
+	for _, k := range []MadeKey{shown, hidden} {
+		signInWith(t, e, k.Key)
+	}
+	code, raw := with(t, e, token, "POST", "/api/v0/keys", `{"name":"reader","policy":{"forbid":[{"action":"getKey","on":"Key::hidden"}]}}`)
+	var reader MadeKey
+	if code != http.StatusCreated || json.Unmarshal([]byte(raw), &reader) != nil {
+		t.Fatalf("make the reader: %d %s", code, raw)
+	}
+	for _, c := range []struct {
+		who, key string
+		want     int
+	}{{"the person", token, 2}, {"a reader that may not read one", reader.Key, 1}} {
+		code, raw := with(t, e, c.key, "GET", "/api/v0/keys/"+held.ID+"/made", "")
+		var m KeyMade
+		if code != http.StatusOK || json.Unmarshal([]byte(raw), &m) != nil || m.Ends.SignIns != c.want || len(m.Ends.Keys) != c.want {
+			t.Errorf("%s: %d %s, want %d sign-ins and keys", c.who, code, raw, c.want)
+		}
 	}
 }

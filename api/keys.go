@@ -203,7 +203,7 @@ type KeyEnds struct {
 	Automations []string `json:"automations" doc:"The automations that belong to it or to a key below it, by name: nothing starts one again, and their open runs end and start no further step."`
 	Ons         []OnView `json:"ons" doc:"The ons it or a key below it registered, and those a turn that belongs to one of them registered."`
 	// SignIns counts the sign-ins that end with it.
-	SignIns int `json:"signins" doc:"How many cockpit sign-ins of it, and of the keys below it, end with it: each of those browsers is signed out."`
+	SignIns int `json:"signins" doc:"How many cockpit sign-ins of it, and of the keys and agents below it that the caller may read, end with it: each of those browsers is signed out."`
 }
 
 // KeyAgent is an agent a revoke of a key ends.
@@ -711,11 +711,12 @@ func (a *API) getKeyMade(w http.ResponseWriter, r *http.Request, id string) {
 			named[ag.ID] = ag.Name
 		}
 	}
+	ending := []string{id} // the keys it ends that c may read, for their sign-ins
 	for _, k := range ks {
 		switch name := named[k.Agent]; {
 		case k.Agent == "":
 			if k.ID != id && c.readsKey(k) {
-				below = append(below, k)
+				below, ending = append(below, k), append(ending, k.ID)
 			}
 		default:
 			if name == "" {
@@ -723,6 +724,9 @@ func (a *API) getKeyMade(w http.ResponseWriter, r *http.Request, id string) {
 			}
 			if c.Decide(policy.Ask{Action: "getAgent", On: policy.Named(policy.Agent, name)}).Allow {
 				agentsBelow = append(agentsBelow, KeyAgent{ID: k.Agent, Name: name, KeyID: k.ID})
+				if k.ID != id { // an agent's own key is among them (MadeBelow)
+					ending = append(ending, k.ID)
+				}
 			}
 		}
 	}
@@ -733,12 +737,6 @@ func (a *API) getKeyMade(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	out := KeyMade{Ends: KeyEnds{Agents: agentsBelow, Automations: automations, Ons: views(ons)}, GoesOn: KeyGoesOn{Turns: []OpenTurn{}, Ons: views(turnOns)}}
 	if a.cfg.Keys.Live(queue.DefaultTeam, id) == nil {
-		ending := []string{id}
-		for _, k := range ks {
-			if k.ID != id { // an agent's own key is among them (MadeBelow)
-				ending = append(ending, k.ID)
-			}
-		}
 		if out.Ends.SignIns, err = a.cfg.Keys.CountSignIns(queue.DefaultTeam, ending); err != nil {
 			a.internal(w)
 			return

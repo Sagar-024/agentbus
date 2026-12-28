@@ -591,7 +591,7 @@ var openOfKeySQL = `SELECT ` + jobCols + ` FROM jobs INDEXED BY jobs_maker_key
 // ever had.
 func (q *Queue) OpenWork(team, id string) (turns []Job, ons []On, found bool, err error) {
 	turns, ons = []Job{}, []On{}
-	if err := q.rd.QueryRow(`SELECT EXISTS(SELECT 1 FROM api_keys WHERE id = ? AND team = ?)`, id, team).Scan(&found); err != nil {
+	if err := q.rd.QueryRow(`SELECT EXISTS(SELECT 1 FROM api_keys WHERE id = ? AND team = ? AND `+isKeyRow+`)`, id, team).Scan(&found); err != nil {
 		return nil, nil, false, fmt.Errorf("queue: read key: %w", err)
 	}
 	if !found {
@@ -709,7 +709,7 @@ func covers(db rowReader, team, above, id string) (ok bool, err error) {
 // two ends the first is never the later.
 func (q *Queue) revokeTx(tx *sql.Tx, team, id string, actor json.RawMessage) (Key, error) {
 	now := q.now()
-	k, err := scanKey(tx.QueryRow(`SELECT `+keyCols+` FROM api_keys WHERE id = ? AND team = ? AND revoked IS NULL`, id, team))
+	k, err := scanKey(tx.QueryRow(`SELECT `+keyCols+` FROM api_keys WHERE id = ? AND team = ? AND revoked IS NULL AND `+isKeyRow, id, team))
 	if errors.Is(err, sql.ErrNoRows) {
 		return k, ErrNotFound
 	}

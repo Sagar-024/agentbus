@@ -87,7 +87,7 @@ func (c *caller) maker() queue.Maker {
 	if c.Turn == "" {
 		key = c.Acts
 	}
-	return queue.MakerOf(c.cause(), c.Session, c.Turn, key)
+	return queue.MakerOf(c.cause(), c.Session, c.Turn, key).Through(c.SignIn)
 }
 
 // ownersOf are the keys a session c opens belongs to.

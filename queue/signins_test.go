@@ -207,6 +207,13 @@ func TestAnOldSignInRowGivesNoAccess(t *testing.T) {
 	if err := q.tx(func(tx *sql.Tx) error { return jobLive(tx, DefaultTeam, turn.ID) }); err != nil {
 		t.Errorf("a turn asked through it that waits: %v, want it to start", err)
 	}
+	// It is no key to revoke, or to ask the work of.
+	if _, err := q.RevokeKey(DefaultTeam, old); !errors.Is(err, ErrNotFound) {
+		t.Errorf("revoke the old sign-in: %v, want ErrNotFound", err)
+	}
+	if _, _, found, err := q.OpenWork(DefaultTeam, old); found || err != nil {
+		t.Errorf("the work of the old sign-in: found %t, %v, want no such key", found, err)
+	}
 	// The browser signed out, or past the old limit, before the upgrade: the same.
 	if _, err := q.db.Exec(`UPDATE api_keys SET revoked = ? WHERE id = ?`, nanos(now), old); err != nil {
 		t.Fatal(err)

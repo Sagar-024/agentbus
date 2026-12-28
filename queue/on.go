@@ -64,6 +64,9 @@ type Maker struct {
 	// Key: the API key that registered it, when no turn did. A delivery it
 	// makes is made by its maker (Links.MadeBy, Ref).
 	Key string `json:"key,omitempty"`
+	// SignIn: the cockpit sign-in of Key it was registered through, "" for none.
+	// For the record alone: it owns and decides nothing.
+	SignIn string `json:"signin,omitempty"`
 	// from is what else caused what it makes, such as the run a step is of. Kept
 	// as what the on carries (carries.go), and set by MakerOf alone.
 	from Cause
@@ -73,6 +76,12 @@ type Maker struct {
 // is the one way to a Maker outside this package (TestAllWorkCarriesItsRuns).
 func MakerOf(c Cause, session, turn, key string) Maker {
 	return Maker{Session: session, Turn: turn, Key: key, from: c}
+}
+
+// Through is m, asking through sign-in signIn of its key, "" for none.
+func (m Maker) Through(signIn string) Maker {
+	m.SignIn = signIn
+	return m
 }
 
 // Ref is who made it, by id: its turn, else its key.
