@@ -827,8 +827,9 @@ type Filter struct {
 	// no turn that name Turn as their run (event.Event Run): a probe the
 	// run's agent made. A runner sends a run's calls by it.
 	Run bool
-	// Kinds, with Session and Only and no Turn, keeps only that session's
-	// events of these kinds, and no events.dropped.
+	// Kinds, with Session and Only and no Turn, or with Turn and TurnSession
+	// and no Run, keeps only that session's, or that turn's, events of these
+	// kinds, and no events.dropped.
 	Kinds []string
 }
 
@@ -842,6 +843,14 @@ const PageBytes = 8 << 20
 func (s *Store) After(after int64, f Filter, limit int) ([]Record, error) {
 	recs, _, err := s.Page(after, f, limit, PageBytes)
 	return recs, err
+}
+
+// turnKindsSQL reads a page of a turn's events of n kinds. The page's seqs come
+// from events_turn_kind alone, so no event of another kind is read.
+func turnKindsSQL(n int) string {
+	return `SELECT seq, kind, data FROM events WHERE seq IN (
+		SELECT seq FROM events INDEXED BY events_turn_kind WHERE session = ? AND turn = ? AND kind IN (?` + strings.Repeat(",?", n-1) + `)
+			AND seq > ? ORDER BY seq LIMIT ?) ORDER BY seq`
 }
 
 // Page returns events with seq greater than after, oldest first: at most
@@ -860,6 +869,12 @@ func (s *Store) Page(after int64, f Filter, limit, maxBytes int) (recs []Record,
 				SELECT seq, kind, data FROM events WHERE session = ? AND turn = '' AND seq > ? AND json_extract(data, '$.run') = ?
 			) ORDER BY seq LIMIT ?`,
 			f.TurnSession, f.Turn, after, f.TurnSession, after, f.Turn, limit+1)
+	} else if f.Turn != "" && f.TurnSession != "" && len(f.Kinds) > 0 {
+		args := []any{f.TurnSession, f.Turn}
+		for _, k := range f.Kinds {
+			args = append(args, k)
+		}
+		rows, err = s.r.Query(turnKindsSQL(len(f.Kinds)), append(args, after, limit+1)...)
 	} else if f.Turn != "" && f.TurnSession != "" {
 		rows, err = s.r.Query(`SELECT seq, kind, data FROM events WHERE turn = ? AND session = ? AND seq > ? AND kind <> 'session.status_changed' ORDER BY seq LIMIT ?`,
 			f.Turn, f.TurnSession, after, limit+1)

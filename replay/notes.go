@@ -114,7 +114,7 @@ func (r *Replayer) withNotes(session, turn string, data []byte) noteCall {
 		// hint on this call (refusals.go); so does one in a note this call
 		// takes, a command's result sent while the turn ran.
 		if readRefusal(r.f, req.msgs) {
-			r.notes.Refused(session, turn, refusedCalls(r.f, req.msgs))
+			r.notes.Refused(session, turn, refusedCalls(r.f, data, req.msgs))
 		}
 		nc.taken = r.notes.TakeNotes(session, turn)
 		if notesRefusal(nc.taken) && r.notes.Refused(session, turn, nil) {

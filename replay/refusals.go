@@ -30,6 +30,10 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/staysup/agentbus/adapter"
+	"github.com/staysup/agentbus/adapter/anthropic"
+	"github.com/staysup/agentbus/adapter/chatcompletions"
+	"github.com/staysup/agentbus/adapter/openai"
 	"github.com/staysup/agentbus/body"
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/gateway"
@@ -59,11 +63,25 @@ func hasRefusalWords(text []byte) bool {
 // whole: its prompt, a delivered command's result among them.
 func readRefusal(f format, msgs []json.RawMessage) bool {
 	for i := len(msgs) - 1; i >= 0 && !f.fromModel(msgs[i]); i-- {
-		if hasRefusalWords(msgs[i]) {
+		if hasRefusalWords(plainJSON(msgs[i])) {
 			return true
 		}
 	}
 	return false
+}
+
+// plainJSON is m with its strings escaped only where JSON must, so words a
+// harness escaped (\u0020 for a space) read as the adapters read them.
+func plainJSON(m json.RawMessage) []byte {
+	var v any
+	if json.Unmarshal(m, &v) != nil {
+		return m
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return m
+	}
+	return b
 }
 
 // notesRefusal says one of notes holds the system's refusal words: a
@@ -133,46 +151,38 @@ type toolCall struct {
 	input    json.RawMessage
 }
 
-// toolResult is a tool call's result in a request: failed is nil where the
-// format has no error flag.
-type toolResult struct {
-	id     string
-	out    json.RawMessage
-	failed *bool
-}
-
-// refusedCalls are the calls refused among the results the agent read since
-// it last spoke, in order (readRefusal's messages, CallRefused's rule).
-func refusedCalls(f format, msgs []json.RawMessage) []RefusedCall {
-	first := len(msgs)
-	for first > 0 && !f.fromModel(msgs[first-1]) {
-		first--
+// refusedCalls are the calls refused among the results new in a request, data,
+// in order, and msgs is its conversation. The results are read by the adapter
+// the gateway records them with, so the note and the record read one text by
+// one rule (CallRefused).
+func refusedCalls(f format, data []byte, msgs []json.RawMessage) []RefusedCall {
+	evs, err := f.adapter().RequestEvents(data)
+	if err != nil {
+		return nil
 	}
 	var out []RefusedCall
-	for _, m := range msgs[first:] {
-		for _, res := range f.toolResults(m) {
-			if !hasRefusalWords(res.out) {
-				continue
-			}
-			c := RefusedCall{ID: res.id}
-			// Its call is in what the model wrote just before.
-			for i := first - 1; i >= 0 && f.fromModel(msgs[i]) && c.Tool == ""; i-- {
-				for _, call := range f.toolCalls(msgs[i]) {
-					if call.id == res.id {
-						c.Tool, c.Commands = call.name, gateway.ToolCommands(f.vendor(), call.name, call.input)
-						break
-					}
+	for _, ev := range evs {
+		if ev.Kind != event.ToolCompleted || !hasRefusalWords([]byte(ev.ToolOutput)) {
+			continue
+		}
+		c := RefusedCall{ID: ev.ToolID}
+		// The newest call of its id, wherever context stands between.
+		for i := len(msgs) - 1; i >= 0 && c.Tool == ""; i-- {
+			for _, call := range f.toolCalls(msgs[i]) {
+				if call.id == c.ID {
+					c.Tool, c.Commands = call.name, gateway.ToolCommands(f.adapter().Vendor(), call.name, call.input)
+					break
 				}
 			}
-			if CallRefused(c.Commands, res.failed, string(res.out)) {
-				out = append(out, c)
-			}
+		}
+		if CallRefused(c.Commands, ev.ToolError, ev.ToolOutput) {
+			out = append(out, c)
 		}
 	}
 	return out
 }
 
-func (claude) vendor() string { return "anthropic" }
+func (claude) adapter() adapter.Adapter { return anthropic.Adapter{} }
 
 // toolCalls: Anthropic Messages, an assistant message's tool_use blocks.
 func (claude) toolCalls(m json.RawMessage) (out []toolCall) {
@@ -185,20 +195,7 @@ func (claude) toolCalls(m json.RawMessage) (out []toolCall) {
 	return out
 }
 
-// toolResults: Anthropic Messages, a user message's tool_result blocks. One
-// with no is_error worked.
-func (claude) toolResults(m json.RawMessage) (out []toolResult) {
-	blocks, _ := body.Elements(field(m, "content"))
-	for _, b := range blocks {
-		if body.Label(b, "type") == "tool_result" {
-			failed := string(field(b, "is_error")) == "true"
-			out = append(out, toolResult{body.Label(b, "tool_use_id"), field(b, "content"), &failed})
-		}
-	}
-	return out
-}
-
-func (codex) vendor() string { return "openai" }
+func (codex) adapter() adapter.Adapter { return openai.Adapter{} }
 
 // toolCalls: OpenAI Responses, one item for each call: a function_call's
 // arguments are JSON in a string, a custom_tool_call's input is text.
@@ -207,21 +204,16 @@ func (codex) toolCalls(m json.RawMessage) []toolCall {
 		return nil
 	}
 	c := toolCall{body.Label(m, "call_id"), body.Label(m, "name"), field(m, "input")}
+	if c.name == "" {
+		c.name = body.Label(m, "type") // a local_shell_call has no name: the record names it so too
+	}
 	if args := field(m, "arguments"); args != nil {
 		c.input = json.RawMessage(textOf(args))
 	}
 	return []toolCall{c}
 }
 
-// toolResults: OpenAI Responses, one item for each output.
-func (codex) toolResults(m json.RawMessage) []toolResult {
-	if !strings.HasSuffix(body.Label(m, "type"), "_output") {
-		return nil
-	}
-	return []toolResult{{id: body.Label(m, "call_id"), out: field(m, "output")}}
-}
-
-func (chatCompletions) vendor() string { return "openai" }
+func (chatCompletions) adapter() adapter.Adapter { return chatcompletions.Adapter{} }
 
 // toolCalls: Chat Completions, an assistant message's tool_calls.
 func (chatCompletions) toolCalls(m json.RawMessage) (out []toolCall) {
@@ -231,12 +223,4 @@ func (chatCompletions) toolCalls(m json.RawMessage) (out []toolCall) {
 		out = append(out, toolCall{body.Label(c, "id"), body.Label(fn, "name"), json.RawMessage(textOf(field(fn, "arguments")))})
 	}
 	return out
-}
-
-// toolResults: Chat Completions, a role-tool message.
-func (chatCompletions) toolResults(m json.RawMessage) []toolResult {
-	if role(m) != "tool" {
-		return nil
-	}
-	return []toolResult{{id: body.Label(m, "tool_call_id"), out: field(m, "content")}}
 }

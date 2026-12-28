@@ -1,6 +1,7 @@
 package run
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/event"
+	"github.com/staysup/agentbus/harness"
 	"github.com/staysup/agentbus/redact"
 	"github.com/staysup/agentbus/store"
 )
@@ -27,27 +29,31 @@ type refusedEvent struct {
 		Process     string `json:"process"`
 		Unconfirmed bool   `json:"unconfirmed"`
 		More        int    `json:"more"`
+		MoreCalls   int    `json:"more_calls"`
 	} `json:"refused"`
 }
 
 // callsRecord is a walled turn t_1 of session s_1 in a record of its own,
 // still running, and the engine that ends it. report is its wall's.
 type callsRecord struct {
-	t      *testing.T
-	st     *store.Store
-	e      *Engine
-	report []WallRefusal
-	n      int
+	t        *testing.T
+	path     string // the store's file
+	st       *store.Store
+	e        *Engine
+	report   []WallRefusal
+	expected []harness.ExpectedPath
+	n        int
 }
 
 func newCallsRecord(t *testing.T) *callsRecord {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "events.db"))
+	path := filepath.Join(t.TempDir(), "events.db")
+	st, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	r := &callsRecord{t: t, st: st}
+	r := &callsRecord{t: t, path: path, st: st}
 	r.start()
 	r.add(event.Event{Kind: event.TurnStarted, Text: "hi", Wall: &event.Wall{Level: WallCopy}})
 	r.add(event.Event{Kind: event.RunStarted, Hold: "h_1"})
@@ -88,7 +94,7 @@ func (r *callsRecord) result(vendor, id, out string, failed *bool) {
 
 // end records what the turn was refused, as its end does.
 func (r *callsRecord) end() {
-	r.e.recordRefused(turn{session: "s_1", id: "t_1"}, "/wall", time.Unix(99, 0), nil)
+	r.e.recordRefused(turn{session: "s_1", id: "t_1"}, "/wall", time.Unix(99, 0), r.expected)
 }
 
 func (r *callsRecord) refused() []refusedEvent {
@@ -160,8 +166,8 @@ func TestEveryRefusedCallIsRecorded(t *testing.T) {
 // On macOS a write the wall's report holds is tied to the call whose result
 // names its path beside the words, and to the first such call only: a later
 // one may have only printed them. A path that is part of a longer one, or on
-// another line, ties nothing. Every refused call is recorded past the report's
-// 20.
+// another line, ties nothing. A call's write is kept before those of no call,
+// within the turn's 20.
 func TestRefusedWriteNamesItsCall(t *testing.T) {
 	r := newCallsRecord(t)
 	r.call("anthropic", "k1", "Bash", `{"command":"echo x > /tmp/gate"}`, "sh: /tmp/gate: Operation not permitted", is(true))
@@ -192,8 +198,8 @@ func TestRefusedWriteNamesItsCall(t *testing.T) {
 			t.Errorf("call %s, tied to no write of the report: %+v", id, k)
 		}
 	}
-	if none != RefusalsKept {
-		t.Errorf("%d writes name no call, want the first %d", none, RefusalsKept)
+	if none != RefusalsKept-1 {
+		t.Errorf("%d writes name no call, want the first %d", none, RefusalsKept-1)
 	}
 }
 
@@ -201,19 +207,126 @@ func TestRefusedWriteNamesItsCall(t *testing.T) {
 // the turn's end is read again, and when the runner stopped before the turn's
 // end was stored and starts again, twice.
 func TestRefusedCallIsRecordedOnce(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stopped=%v", stopped), func(t *testing.T) {
+			r := newCallsRecord(t)
+			r.call("anthropic", "k1", "Bash", `{"command":"touch /home/me/a"}`, linuxRefusal, is(true))
+			r.result("anthropic", "k1", linuxRefusal, is(true))
+			r.call("anthropic", "k2", "Bash", `{"command":"ps"}`, "zsh: operation not permitted: ps", is(true))
+			if !stopped {
+				r.end()
+			}
+			r.start()
+			r.start()
+			r.end()
+			if got := r.ids(); !reflect.DeepEqual(got, []string{"k1", "k2"}) {
+				t.Fatalf("recorded %v, want k1 and k2, each once", got)
+			}
+		})
+	}
+}
+
+// refusedWrites is a call whose result names n refused files of dir, and the
+// wall's report of them.
+func (r *callsRecord) refusedWrites(id, dir string, n int) {
+	r.t.Helper()
+	var out strings.Builder
+	for i := range n {
+		p := fmt.Sprintf("%s/f%c%c", dir, 'a'+i/26, 'a'+i%26)
+		fmt.Fprintf(&out, "cp: %s: Operation not permitted\n", p)
+		r.report = append(r.report, WallRefusal{Path: p, Operation: "file-write-create", Process: "cp"})
+	}
+	in, _ := json.Marshal(map[string]string{"command": "cp -r src " + dir})
+	r.call("anthropic", id, "Bash", string(in), out.String(), is(true))
+}
+
+// A turn's record has at most RefusalsKept refused writes, those of a call
+// too, and counts the rest. One call's many writes leave room for the next
+// call's, and only a call's first event holds its commands. Calls no write
+// names have events of their own, as many at most, and the rest are counted.
+func TestRefusalsOfCallsAreBounded(t *testing.T) {
+	r := newCallsRecord(t)
+	r.refusedWrites("cp", "/Users/me/out", 300)
+	r.refusedWrites("late", "/Users/me/late", 1)
+	for i := range RefusalsKept + 5 {
+		r.call("anthropic", fmt.Sprintf("words%d", i), "Bash", `{"command":"ps"}`, "zsh: operation not permitted: ps", is(true))
+	}
+	r.end()
+	got := r.refused()
+	writes, words, commands := map[string]int{}, 0, 0
+	for _, ev := range got {
+		if ev.Refused.Path != "" {
+			writes[ev.Tool]++
+			commands += len(ev.Commands)
+		} else {
+			words++
+		}
+	}
+	if !reflect.DeepEqual(writes, map[string]int{"cp": RefusalsKept - 1, "late": 1}) || words != RefusalsKept {
+		t.Errorf("recorded the writes %v and %d calls of words only, want %d writes in all, one of them late's, and %d calls", writes, words, RefusalsKept, RefusalsKept)
+	}
+	if commands != 2 {
+		t.Errorf("%d events of the 2 calls hold a command, want the first of each", commands)
+	}
+	if last := got[len(got)-1].Refused; last.More != 301-RefusalsKept || last.MoreCalls != 5 {
+		t.Errorf("the last event: %+v, want more %d and more_calls 5", last, 301-RefusalsKept)
+	}
+}
+
+// Calls whose refused writes are all past the turn's RefusalsKept are named
+// still, by an event with no path that does not say unconfirmed: the wall
+// did refuse them.
+func TestCallsPastTheWritesKeptAreNamed(t *testing.T) {
+	r := newCallsRecord(t)
+	for i := range 2*RefusalsKept + 5 {
+		r.refusedWrites(fmt.Sprintf("k%d", i), fmt.Sprintf("/Users/me/d%d", i), 1)
+	}
+	r.end()
+	got := r.refused()
+	if len(got) != 2*RefusalsKept {
+		t.Fatalf("%d events, want %d", len(got), 2*RefusalsKept)
+	}
+	for i, ev := range got {
+		if ev.Tool != fmt.Sprintf("k%d", i) || len(ev.Commands) != 1 || ev.Refused.Unconfirmed || (ev.Refused.Path != "") != (i < RefusalsKept) {
+			t.Errorf("event %d: %+v", i, ev)
+		}
+	}
+	if last := got[len(got)-1].Refused; last.More != RefusalsKept+5 || last.MoreCalls != 5 {
+		t.Errorf("the last event: %+v, want more %d and more_calls 5", last, RefusalsKept+5)
+	}
+}
+
+// The turn's last event keeps what it says of the rest when the turn is read
+// again: a result that came after the first read adds no event behind it.
+func TestReadAgainKeepsWhatTheLastEventSays(t *testing.T) {
+	r := newCallsRecord(t)
+	for i := range RefusalsKept + 5 {
+		r.report = append(r.report, WallRefusal{Path: fmt.Sprintf("/Users/me/f%d", i), Operation: "file-write-data", Process: "node"})
+	}
+	r.end()
+	r.call("anthropic", "late", "Bash", `{"command":"ps"}`, "zsh: operation not permitted: ps", is(true))
+	r.start()
+	got := r.refused()
+	if last := got[len(got)-1].Refused; len(got) != RefusalsKept || last.More != 5 {
+		t.Errorf("%d events, the last %+v, want %d and more 5", len(got), last, RefusalsKept)
+	}
+}
+
+// A turn's refusals are stored together: when one cannot be, none is, so the
+// next start reads the turn as one never read.
+func TestRefusalsAreStoredTogether(t *testing.T) {
 	r := newCallsRecord(t)
 	r.call("anthropic", "k1", "Bash", `{"command":"touch /home/me/a"}`, linuxRefusal, is(true))
-	r.result("anthropic", "k1", linuxRefusal, is(true))
-	r.end()
-	r.end()
-	if got := r.ids(); !reflect.DeepEqual(got, []string{"k1"}) {
-		t.Fatalf("recorded %v, want k1 once", got)
-	}
 	r.call("anthropic", "k2", "Bash", `{"command":"ps"}`, "zsh: operation not permitted: ps", is(true))
-	r.start()
+	allow := r.refuseToStore("k2")
+	r.end()
+	if got := r.ids(); len(got) != 0 {
+		t.Fatalf("recorded %v, though k2's could not be stored", got)
+	}
+	allow()
 	r.start()
 	if got := r.ids(); !reflect.DeepEqual(got, []string{"k1", "k2"}) {
-		t.Fatalf("after the runner started again: %v, want k1 and k2, each once", got)
+		t.Fatalf("after the runner started again: %v, want k1 and k2", got)
 	}
 }
 
@@ -272,5 +385,70 @@ func TestSecretInARefusedCommandIsHidden(t *testing.T) {
 	}
 	if len(cmd) > 5000 || !strings.HasSuffix(cmd, "word (cut)") {
 		t.Errorf("a long command is %d bytes, ending %q", len(cmd), cmd[len(cmd)-20:])
+	}
+}
+
+// refuseToStore makes the store refuse the wall.refused that names call id,
+// until allow is called.
+func (r *callsRecord) refuseToStore(id string) (allow func()) {
+	r.t.Helper()
+	db, err := sql.Open("sqlite", r.path)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec(`CREATE TRIGGER refuse BEFORE INSERT ON events WHEN NEW.kind = 'wall.refused'
+		AND json_extract(NEW.data, '$.tool_id') = '` + id + `' BEGIN SELECT RAISE(ABORT, 'no'); END`); err != nil {
+		r.t.Fatal(err)
+	}
+	return func() {
+		if _, err := db.Exec(`DROP TRIGGER refuse`); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+}
+
+// A turn left open whose refused calls could not be stored stays open, so the
+// next start records them: the start that could not says so.
+func TestLeftCallsThatCouldNotBeStoredAreReadAgain(t *testing.T) {
+	r := newCallsRecord(t)
+	r.call("anthropic", "k1", "Bash", `{"command":"ps"}`, "zsh: operation not permitted: ps", is(true))
+	allow := r.refuseToStore("k1")
+	if _, err := New(Config{Store: r.st}); err == nil {
+		t.Error("a start that could not record a left turn's refused calls succeeded")
+	}
+	allow()
+	r.start()
+	if got := r.ids(); !reflect.DeepEqual(got, []string{"k1"}) {
+		t.Fatalf("after the next start: %v, want k1", got)
+	}
+}
+
+// A write on the harness's list of expected ones is the call's when a call's
+// result names it; the CLI's own there stay expected, with no call.
+func TestExpectedWriteACallNamesIsTheCalls(t *testing.T) {
+	r := newCallsRecord(t)
+	r.expected = []harness.ExpectedPath{{Root: "/Users/me/.claude", Rel: "*", Why: "on purpose"}}
+	r.call("anthropic", "k1", "Bash", `{"command":"touch /Users/me/.claude/a"}`, "touch: /Users/me/.claude/a: Operation not permitted", is(true))
+	r.report = []WallRefusal{{Path: "/Users/me/.claude/own", Operation: "file-write-create", Process: "claude"},
+		{Path: "/Users/me/.claude/a", Operation: "file-write-create", Process: "touch"}}
+	r.end()
+	got := r.refused()
+	if len(got) != 2 || got[0].Tool != "" || got[0].Text != "on purpose" || got[1].Tool != "k1" ||
+		got[1].Refused.Path != "/Users/me/.claude/a" || got[1].Refused.Unconfirmed || got[1].Text == "on purpose" {
+		t.Fatalf("recorded %+v, want the CLI's own write as expected and k1's as its own", got)
+	}
+}
+
+// A path is named whole: before a space, a colon, a quote or the line's end,
+// and never as a part of a longer one.
+func TestNamesPath(t *testing.T) {
+	for line, want := range map[string]bool{
+		"Operation not permitted writing /tmp/gate (errno 1)": true, "sh: /tmp/gate: Operation not permitted": true,
+		"open '/private/tmp/gate'": true, "/tmp/gate/child: x": false, "/tmp/gate2 x": false, "/x/tmp/gate x": false,
+	} {
+		if got := namesPath(line, "/private/tmp/gate"); got != want {
+			t.Errorf("%q names the path: %v, want %v", line, got, want)
+		}
 	}
 }

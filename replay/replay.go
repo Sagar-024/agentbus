@@ -44,6 +44,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/staysup/agentbus/adapter"
 	"github.com/staysup/agentbus/body"
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/gateway"
@@ -152,11 +153,10 @@ type format interface {
 	// fromModel says the model wrote m: what comes after the last such
 	// message is what the agent read since it last spoke (refusals.go).
 	fromModel(m json.RawMessage) bool
-	// vendor is the record's name of the format, and toolCalls and
-	// toolResults the calls and the results m holds (refusals.go).
-	vendor() string
+	// adapter is the format's adapter, which the gateway records it with,
+	// and toolCalls are the calls m holds (refusals.go).
+	adapter() adapter.Adapter
 	toolCalls(m json.RawMessage) []toolCall
-	toolResults(m json.RawMessage) []toolResult
 	// mend is the order to read a stored request's messages in when a
 	// history is built from it: an earlier build's note moved to where place
 	// puts it now (order.go). It returns the messages' indexes.
