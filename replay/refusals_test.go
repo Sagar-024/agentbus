@@ -1,6 +1,8 @@
 package replay
 
 import (
+	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -109,6 +111,9 @@ func TestRefusalReadBringsTheHint(t *testing.T) {
 				if notes.refused != 1 {
 					t.Fatalf("the runner was told %d times, want once", notes.refused)
 				}
+				if c := notes.calls[0]; len(c) != 1 || c[0].ID != "k1" {
+					t.Fatalf("the runner was told of the calls %+v, want k1", c)
+				}
 				if len(got) != len(before)+1 || !strings.Contains(got[len(got)-1], wallHintText) {
 					t.Fatalf("the call does not end with the hint:\n%s", strings.Join(got, "\n"))
 				}
@@ -180,6 +185,55 @@ func TestRefusalInThePromptBringsTheHint(t *testing.T) {
 			}
 			if notes.refused != 1 || !strings.Contains(string(rw.Body), wallHintText) {
 				t.Fatalf("told %d times; the call: %s", notes.refused, rw.Body)
+			}
+		})
+	}
+}
+
+// The runner is told which calls the refusal is of, for every format: each
+// call of the last reply whose result holds the words, with its command, and
+// no call read before it, nor one whose result holds none.
+func TestRefusedCallsAreNamed(t *testing.T) {
+	const no = "Operation not permitted"
+	for _, c := range []struct {
+		name string
+		f    format
+		msgs string
+	}{
+		{"anthropic", claude{}, `[{"role":"assistant","content":[{"type":"tool_use","id":"k0","name":"Bash","input":{"command":"old"}}]},
+			{"role":"user","content":[{"type":"tool_result","tool_use_id":"k0","content":"` + no + `","is_error":true}]},
+			{"role":"assistant","content":[{"type":"text","text":"t"},{"type":"tool_use","id":"k1","name":"Bash","input":{"command":"touch /x"}},
+				{"type":"tool_use","id":"k2","name":"Bash","input":{"command":"ls"}},{"type":"tool_use","id":"k3","name":"Bash","input":{"command":"ps"}},
+				{"type":"tool_use","id":"k4","name":"Read","input":{"file_path":"/a"}}]},
+			{"role":"user","content":[{"type":"tool_result","tool_use_id":"k1","content":[{"type":"text","text":"` + no + `"}],"is_error":true},
+				{"type":"tool_result","tool_use_id":"k2","content":"a"},{"type":"tool_result","tool_use_id":"k3","content":"` + no + `"},
+				{"type":"tool_result","tool_use_id":"k4","content":"` + no + `"}]}]`},
+		{"openai-responses", codex{}, `[{"type":"function_call","call_id":"k0","name":"shell","arguments":"{\"cmd\":\"old\"}"},
+			{"type":"function_call_output","call_id":"k0","output":"` + no + `"},{"type":"reasoning","summary":[]},
+			{"type":"function_call","call_id":"k1","name":"Bash","arguments":"{\"cmd\":\"touch /x\"}"},
+			{"type":"function_call","call_id":"k2","name":"Bash","arguments":"{\"cmd\":\"ls\"}"},
+			{"type":"custom_tool_call","call_id":"k3","name":"Bash","input":"await tools.exec_command({cmd:\"ps\"})"},
+			{"type":"function_call_output","call_id":"k1","output":"` + no + `"},{"type":"function_call_output","call_id":"k2","output":"a"},
+			{"type":"custom_tool_call_output","call_id":"k3","output":[{"type":"input_text","text":"` + no + `"}]}]`},
+		{"chat-completions", chatCompletions{}, `[{"role":"assistant","tool_calls":[{"id":"k0","function":{"name":"bash","arguments":"{\"command\":\"old\"}"}}]},
+			{"role":"tool","tool_call_id":"k0","content":"` + no + `"},
+			{"role":"assistant","tool_calls":[{"id":"k1","function":{"name":"Bash","arguments":"{\"command\":\"touch /x\"}"}},
+				{"id":"k2","function":{"name":"Bash","arguments":"{\"command\":\"ls\"}"}},{"id":"k3","function":{"name":"Bash","arguments":"{\"command\":\"ps\"}"}}]},
+			{"role":"tool","tool_call_id":"k1","content":"` + no + `"},{"role":"tool","tool_call_id":"k2","content":"a"},{"role":"tool","tool_call_id":"k3","content":"` + no + `"}]`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var msgs []json.RawMessage
+			if err := json.Unmarshal([]byte(c.msgs), &msgs); err != nil {
+				t.Fatal(err)
+			}
+			got := refusedCalls(c.f, msgs)
+			want := []RefusedCall{{"k1", "Bash", []string{"touch /x"}}, {"k3", "Bash", []string{"ps"}}}
+			if c.name == "openai-responses" {
+				// Only the tool exec is read as codex's script of commands.
+				want[1].Commands = nil
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("named %+v, want %+v", got, want)
 			}
 		})
 	}
