@@ -2108,8 +2108,8 @@ func (r *Runner) request(ctx context.Context, at *attempt) run.Request {
 		// the history (run.Request.Note).
 		Note: at.localNote}
 	req.WallNoSockets, req.Scratch = at.wallNoSockets, string(sp.Scratch)
-	// A boxed scratch's wall lifts srt's guard of git's names (queue's
-	// scratchBoxed): the folder of scratches says where the scratch is plain.
+	// Git works in a boxed scratch as in any folder (queue's scratchBoxed):
+	// the wall keeps no guard of git's names there. The folder of scratches says where the scratch is plain.
 	if sp.ScratchBoxed {
 		req.BoxedScratch = r.cfg.Scratch
 	}

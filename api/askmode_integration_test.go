@@ -56,55 +56,50 @@ func jobMode(t *testing.T, e *env, turn string) (agent, turnMode string) {
 	return j.Spec.AgentMode, queue.TurnMode(j.Kind, j.Spec)
 }
 
-// 0.6.15: a Direct turn asks a Copy agent. Its new session opens in a new
-// Copy workspace on the asker's folder, made by the asker (whose token then
-// reaches it), not in the asker's workspace, which stays Direct. A retry of
-// the same call finds the same session and makes no second workspace. A
-// follow-up turn in that session runs where it is, as before.
-func TestDirectAskOfACopyAgentGetsACopyWorkspace(t *testing.T) {
+// A Direct turn asks a Copy agent and names no place. Its new session opens in
+// a scratch of its own, on the asker's machine, as every ask from a folder does
+// since the agents stopped using Copy: no workspace is made, and the asker's
+// stays Direct. A retry of the same call finds the same session. A follow-up
+// turn in that session runs in the same scratch. (0.6.15 to 0.7.7 made a new
+// Copy workspace on the asker's folder for it; with the folder named it still
+// gets a copy of the folder, by its mode.)
+func TestDirectAskOfACopyAgentGetsAScratchOfItsOwn(t *testing.T) {
 	t.Parallel()
 	e, dir, lead, worker := askModeEnv(t)
 	root := e.firstTurn(t, t.TempDir(), string(lead.ID), "root", false)
 	tok := tokenOf(t, dir, "root")
-	home := workspaceOf(t, e, root.Session)
+	before := len(kindEvents(t, e, event.WorkspaceCreated))
 
 	turn, session := callAskAgent(t, e, tok, askModeCall(1, worker.ID))
-	w := workspaceOf(t, e, session)
-	if w.ID == home.ID || w.Mode != store.ModeCopy || !w.Asked || w.FolderRef != home.FolderRef || w.FolderRef == "" || w.Machine != home.Machine || w.From != nil {
-		t.Fatalf("the asked session's workspace %+v, want a new copy workspace on %s (the asker's is %s)", w, home.FolderRef, home.ID)
+	if owner, ok, err := e.store.ScratchOf(ids.SessionID(session)); err != nil || !ok || string(owner) != session {
+		t.Fatalf("the asked session's place: %q %v %v, want a scratch of its own", owner, ok, err)
 	}
 	if again := workspaceOf(t, e, root.Session); again.Mode != store.ModeDirect {
 		t.Fatalf("the asker's workspace became %q", again.Mode)
 	}
-	if agent, mode := jobMode(t, e, turn); agent != settings.ModeCopy || mode != queue.ModeCopy {
-		t.Fatalf("the asked turn: agent mode %q, turn mode %q, want copy in copy", agent, mode)
+	j, err := e.q.JobByTurn(queue.DefaultTeam, turn)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if code, out := as(t, e, tok, "GET", "/api/v0/workspaces/"+w.ID, ""); code != http.StatusOK {
-		t.Fatalf("the asker cannot reach the workspace made for it: %d %s", code, out)
+	if string(j.Spec.Scratch) != session || j.Spec.Machine == "" || j.Spec.AgentMode != settings.ModeCopy {
+		t.Fatalf("the asked turn: %+v, want a copy agent in a scratch of its own on the asker's machine", j.Spec)
 	}
 	if t2, s2 := callAskAgent(t, e, tok, askModeCall(1, worker.ID)); t2 != turn || s2 != session {
 		t.Fatalf("a retry made %s in %s, want %s in %s", t2, s2, turn, session)
 	}
-	n := 0
-	evs, err := e.store.EventsOfKind("workspace.created", 0, 100)
-	if err != nil {
-		t.Fatal(err)
+	if n := len(kindEvents(t, e, event.WorkspaceCreated)); n != before {
+		t.Fatalf("%d workspaces made for the ask, want none", n-before)
 	}
-	for _, ev := range evs {
-		if ev.Workspace == w.ID {
-			n++
-		}
-	}
-	if n != 1 {
-		t.Fatalf("workspace %s was made %d times, want once", w.ID, n)
-	}
-	// A follow-up turn in the existing Copy session runs in its workspace.
 	code, out := as(t, e, tok, "POST", "/api/v0/turns", fmt.Sprintf(`{"session":%q,"prompt":"quick"}`, session))
 	if code != http.StatusAccepted {
 		t.Fatalf("a follow-up turn in the asked session: %d %s", code, out)
 	}
-	if again := workspaceOf(t, e, session); again.ID != w.ID {
-		t.Fatalf("the follow-up moved the session to %s", again.ID)
+	var st Started
+	if err := decodeInto(out, &st); err != nil {
+		t.Fatal(err)
+	}
+	if j, err := e.q.JobByTurn(queue.DefaultTeam, st.Turn); err != nil || string(j.Spec.Scratch) != session {
+		t.Fatalf("the follow-up runs in %+v, %v, want the same scratch", j.Spec, err)
 	}
 }
 

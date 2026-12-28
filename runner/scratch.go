@@ -7,6 +7,7 @@ package runner
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -29,7 +30,8 @@ const (
 	scratchGone = "the session's scratch folder and the files in it are gone from this machine, so the turn did not start. " +
 		"No empty one was made in its place, because the session's earlier turns count on those files. " +
 		"If the folder can be put back, put it back and send the turn again. " +
-		"To go on without the files, start a new session, or archive this one and every other session that works in its scratch, then send to it again: its next turn starts in an empty scratch"
+		"To go on without the files, start a new session, or archive this one and every other session that works in its scratch, then send to it again: its next turn starts in an empty scratch. " +
+		"If the runner's whole work folder is gone, restart the runner first"
 	scratchUsedLate = "the scratch folder stays: a turn asked for after this was decided has used it"
 )
 
@@ -120,6 +122,11 @@ func (r *Runner) dropEmptyScratch(at *attempt) {
 	if at.job.Spec.Scratch == "" || at.folder == "" {
 		return
 	}
+	// Looked at first, so a scratch that holds files never loses its mark, not
+	// even for the moment a stop could fall in.
+	if !emptyScratch(r.cfg.Scratch, string(at.job.Spec.Scratch)) {
+		return
+	}
 	mark := r.orderPath(scratchMark(string(at.job.Spec.Scratch)))
 	if mark != "" {
 		if err := os.Remove(mark); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -129,6 +136,24 @@ func (r *Runner) dropEmptyScratch(at *attempt) {
 	if os.Remove(at.folder) != nil { // it refuses a folder that holds anything
 		_ = markScratch(mark) // one that fails is written by the next turn
 	}
+}
+
+// emptyScratch says owner's scratch in folder root is there and holds nothing. It
+// is read through a root on the runner's own folder, so a link left at its name
+// leads nowhere outside.
+func emptyScratch(root, owner string) bool {
+	rt, err := os.OpenRoot(root)
+	if err != nil {
+		return false
+	}
+	defer rt.Close()
+	d, err := rt.Open(owner)
+	if err != nil {
+		return false
+	}
+	defer d.Close()
+	_, err = d.Readdirnames(1)
+	return errors.Is(err, io.EOF)
 }
 
 // reclaimScratch removes the scratch recorded removal d names, when no turn made

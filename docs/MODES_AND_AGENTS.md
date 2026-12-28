@@ -22,9 +22,10 @@ The reply names the new session and its first turn.
   that has the agent's harness takes the turn, and the session stays on that
   runner.
 - **There is no copy and nothing to apply.** The agent's mode plays no part.
-- **An agent it asks works in the same scratch,** one turn at a time, unless the
-  ask sends `scratch` `own`: then it gets an empty scratch of its own, on the
-  asker's machine. A turn with no folder cannot ask for work on a folder.
+- **An agent it asks gets an empty scratch of its own,** on the asker's
+  machine, unless the ask sends `scratch` `asker`: then it works in the same
+  scratch, one turn at a time. A turn with no folder cannot ask for work on a
+  folder.
 - **Git works in a scratch of its own.** When the first agent of a `scratch`
   `own` runs in the box, everything that runs in that scratch from then on runs
   in the box, your own commands too, and git works there as in any folder:
@@ -38,6 +39,21 @@ The reply names the new session and its first turn.
 - **The runner must be 0.7.5 or later.** Until one is, the turn waits.
 
 To work on a folder, add `folder`, its name in `GET /api/v0/folders`.
+
+## Where an asked agent works
+
+When a turn asks another agent with `ask_agent` and names no place, the asked
+agent gets a new, empty scratch of its own, on the asker's machine. This holds
+for a turn in a folder and for one in a scratch. The asked agent does not see
+the asker's files, and it does not see work the asker has not pushed. To share
+that work, the asker does one of three things:
+
+- names the folder, with `folder`;
+- shares its own scratch, with `scratch` `asker`;
+- pushes a branch first, and names it in the prompt.
+
+A turn that works in a copy is the one exception. The agent it asks works in
+that copy, as before, and sees its work.
 
 ## The two modes
 
@@ -89,7 +105,8 @@ limits below), so they do not get the role either.
 - **Copy.** The agent works in its own copy, and Apply brings its changes into your
   folder. Several sessions can work on the same code at once. The box guards the
   folder from its writes, with the gaps in [SECURITY.md](../SECURITY.md#limits-of-the-wall).
-  Copy and Apply are planned to leave in 0.7.8. A new Copy agent's key gets two lines: `forbid permissions` and `forbid applyWorkspace`. So
+  Copy and Apply are planned to leave in 0.7.8. No agent AgentBus ships is a Copy agent any more;
+  one you saved as Copy works as before. A new Copy agent's key gets two lines: `forbid permissions` and `forbid applyWorkspace`. So
   it cannot change saved agents, keys, secrets or machines, and it cannot apply. The reply to
   `POST /api/v0/agents` shows them in `policy`. Send your own `policy`, or use a package that has one,
   and the key gets only that. A Copy agent can read, stop and rename other sessions, unless its key

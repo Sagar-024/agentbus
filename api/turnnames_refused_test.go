@@ -354,7 +354,9 @@ func openedBy(t *testing.T) (x *autoEnv, bearer string, asks MadeKey, count func
 	}
 }
 
-const opensOne = `{"agent":"Steward","idempotency_key":"k-open"}`
+// In the asker's scratch, as an ask with no place opened it before scratch own
+// became its default: these tests are of one write, not of the place.
+const opensOne = `{"agent":"Steward","idempotency_key":"k-open","scratch":"asker"}`
 
 // A session, its agent and the on that tells its opener are one write: a revoke that
 // lands as it is written waits for all of it, and so finds all of it. The same request

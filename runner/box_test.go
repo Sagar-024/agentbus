@@ -41,8 +41,8 @@ func TestTheBoxUnlessTheJobSaysNone(t *testing.T) {
 
 // A job of a boxed scratch, as control reads it (queue.Spec.ScratchBoxed), is
 // in the box whatever it asks, a command that asks for none too, and its
-// request hands the engine this runner's folder of scratches, which lifts
-// srt's guard of git's names there. Any other scratch's job hands none.
+// request hands the engine this runner's folder of scratches, so git
+// works there as in any folder. Any other scratch's job hands none.
 func TestABoxedScratchJobLiftsTheWall(t *testing.T) {
 	r := &Runner{cfg: Config{Scratch: "/work/scratch"}}
 	for _, c := range []struct {

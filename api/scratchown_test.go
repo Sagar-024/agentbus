@@ -53,8 +53,14 @@ func folderRunner(t *testing.T, e *env) string {
 // one of turn: the turn then runs on machine, as queue.TurnMachine reads it.
 func startedOn(t *testing.T, e *env, runner, turn string) {
 	t.Helper()
+	startedIn(t, e, runner, turn, queue.LaneInteractive)
+}
+
+// startedIn is startedOn for a turn of lane.
+func startedIn(t *testing.T, e *env, runner, turn string, lane queue.Lane) {
+	t.Helper()
 	for {
-		j, a, ok, _, err := e.q.Take(runner, time.Minute, queue.LaneInteractive)
+		j, a, ok, _, err := e.q.Take(runner, time.Minute, lane)
 		if err != nil || !ok {
 			t.Fatalf("take: %v %v, before turn %s started", ok, err, turn)
 		}
@@ -127,9 +133,9 @@ func TestScratchOwnOpensOnTheAskersMachine(t *testing.T) {
 	if sp := turnJob(t, e, startedOf(t, code, raw).Turn).Spec; string(sp.Scratch) != made.Session || sp.Machine != machineA {
 		t.Errorf("its first turn: %+v", sp)
 	}
-	// A session asked from it shares it, on its machine.
+	// A session asked from it with scratch asker shares it, on its machine.
 	grants["tok_own"] = run.Grant{Session: own.Session, Turn: own.Turn, Root: top.Session, Depth: 1}
-	code, raw = callAs(t, e, "tok_own", "POST", "/api/v0/turns", `{"agent":"Writer","prompt":"help"}`)
+	code, raw = callAs(t, e, "tok_own", "POST", "/api/v0/turns", `{"agent":"Writer","prompt":"help","scratch":"asker"}`)
 	if sp := turnJob(t, e, startedOf(t, code, raw).Turn).Spec; string(sp.Scratch) != own.Session || sp.Machine != machineA {
 		t.Errorf("asked from it: %+v", sp)
 	}
@@ -294,6 +300,13 @@ func TestScratchOwnKeepsTheCopysPromise(t *testing.T) {
 			t.Errorf("session %s under a copy: %v %v, want %v", session, got, err, want)
 		}
 	}
+	// Its turn asks with no place, so in a scratch of its own (the default), and is
+	// held as from the copy.
+	two := 2
+	if _, err := e.q.SetTurnsAtOnce(queue.DefaultTeam, e.fr.Machine(), &two); err != nil {
+		t.Fatal(err)
+	}
+	startedIn(t, e, e.reporter, under.Turn, queue.LaneDelegated)
 	grants["tok_under"] = run.Grant{Session: under.Session, Turn: under.Turn, Root: grants["tok_copy"].Session, Depth: 1}
 	if code, raw := callAs(t, e, "tok_under", "POST", "/api/v0/turns", `{"agent":"Open","prompt":"hi"}`); code != http.StatusForbidden || !strings.Contains(raw, "box: none") {
 		t.Errorf("a turn in the copy's scratch own asks an agent with no box: %d %s", code, raw)

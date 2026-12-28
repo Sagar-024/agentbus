@@ -415,8 +415,11 @@ func TestATimerInScratchKeepsTheCopysPromise(t *testing.T) {
 	if code != http.StatusAccepted {
 		t.Fatalf("%d %s", code, raw)
 	}
+	// In the asker's scratch, as an ask with no place opened it before scratch
+	// own became the default; scratch own is held so too
+	// (TestScratchOwnKeepsTheCopysPromise).
 	openAsk := func(turn string) (int, string) {
-		return with(t, x.env, "tok_"+turn, "POST", "/api/v0/turns", `{"agent":"Open","prompt":"hi"}`)
+		return with(t, x.env, "tok_"+turn, "POST", "/api/v0/turns", `{"agent":"Open","prompt":"hi","scratch":"asker"}`)
 	}
 	body := func(turn string) string {
 		return `{"every":"1h","key":"` + turnJob(t, x.env, turn).Spec.AgentKey + `","turn":{"agent":"Writer","prompt":"hi"}}`
