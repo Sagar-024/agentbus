@@ -115,9 +115,7 @@ type Fields struct {
 	Home string  `json:"home,omitempty" doc:"person or agent: whose setup the agent's harness reads. person, the default, is the person's own config folder (rules, MCP servers, plugins, skills). agent is a config folder of the agent's own on each machine that runs it, empty at first and kept across its sessions, which may hold the tool's own login for that agent: GET /api/v0/runners lists each home's sign-in line under logins: run it on that machine to sign the home in with the vendor's own command, and the tool renews it there. A turn runs on that login when the machine's runner reads it signed in (GET /api/v0/runners, logins), and otherwise on the local login, the person's login at its default place on that machine (claude's default Keychain login; codex's ~/.codex/auth.json, never a CODEX_HOME of the person's own). An agy agent never runs on the person's login. Set on a create only: an update that sends another value than the agent's is refused with 400, and absent keeps it."`
 }
 
-// DefaultMode is the mode of a new room for a command, which has none, and for
-// an agent that holds none: one the upgrade to 0.7.6 made of a harness that
-// turns named by itself, which works in whatever room it is pointed at. A new
+// DefaultMode is the mode of a new room for a command, which has none. A new
 // agent never takes it: Create needs a mode.
 const DefaultMode = settings.ModeCopy
 

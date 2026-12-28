@@ -477,8 +477,7 @@ type Spec struct {
 	// AgentMode: the mode of the saved agent the turn runs on, filled by the
 	// control plane when it read the agent, never by the caller. A turn whose
 	// workspace gives it more room than this is never made (ModeRefusal).
-	// Empty for a command, and for an agent that holds none (agents.DefaultMode):
-	// each runs in its workspace's mode.
+	// Empty for a command: it runs in its workspace's mode.
 	AgentMode string `json:"agent_mode,omitempty"`
 	// AgentBox is policy.BoxNone for a turn that asks for no box, else empty:
 	// the box. The control plane fills it with AgentMode from the saved agent

@@ -80,14 +80,8 @@ func (a *API) isAgentID(v ids.AgentID) bool {
 	if a.cfg.Agents == nil {
 		return true
 	}
-	if _, err := a.cfg.Agents.Resolve(v); err == nil || !errors.Is(err, agents.ErrRemoved) {
-		return err == nil
-	}
-	// The id of a removed agent that had the same word as its name, as the ones
-	// the upgrade to 0.7.6 made do (claude): the agent that has the name now is
-	// meant, when there is one.
-	_, again := a.cfg.Agents.Named(string(v))
-	return !again || !strings.EqualFold(a.cfg.Agents.Name(v), string(v))
+	_, err := a.cfg.Agents.Resolve(v)
+	return err == nil || errors.Is(err, agents.ErrRemoved)
 }
 
 // firstTurn serves POST /api/v0/turns for a turn that names no session: it

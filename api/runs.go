@@ -430,6 +430,11 @@ func otherAgent(session, asked ids.AgentID) string {
 		"; to ask another agent, start a new session"
 }
 
+// sessionAgentGone is why a session whose agent is no saved agent takes no turn: one
+// from before 0.7.6 on a harness by its name (claude). An agent of that name, added
+// since, is another.
+const sessionAgentGone = "this session's agent is no saved agent any more, so the session takes no more turns: start a new session"
+
 // sessionTurnAgent is the agent a turn of session runs on: the session's
 // agent, as it is now. A session with none yet takes the agent the turn
 // names (asked, read as named), stored once (store.SetSessionAgent); of two
@@ -478,6 +483,9 @@ func (a *API) sessionTurnAgent(w http.ResponseWriter, r *http.Request, session i
 		}
 	}
 	switch {
+	case !a.isAgentID(bound):
+		writeError(w, http.StatusConflict, sessionAgentGone)
+		return agents.Agent{}, false
 	case asked != "" && asked != bound:
 		writeError(w, http.StatusConflict, otherAgent(bound, asked))
 		return agents.Agent{}, false

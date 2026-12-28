@@ -28,8 +28,7 @@ func usedHome(t testing.TB, home string) string {
 const newFolderEnv = "ABTEST_NEW_FOLDER"
 
 // saveGeneral gives a data folder no service has used the person's first key and
-// the agents claude, codex and agy, as an install that was upgraded to 0.7.6 has
-// them (queuetest.General), so a test may name one. A folder with a jobs.db is
+// the agents claude, codex and agy (queuetest.General), so a test may name one. A folder with a jobs.db is
 // left as it is, and so is every one of a test that sets newFolderEnv.
 func saveGeneral(t testing.TB, home string) {
 	t.Helper()

@@ -16,9 +16,8 @@ import (
 )
 
 // A harness's name with no agent is refused, and the refusal names the package
-// that makes one. Added, the name runs it; removed, it is refused as any agent
-// that was; and added again it runs again, though a removed agent had the name as
-// its id, as the ones the upgrade to 0.7.6 made do.
+// that makes one. Added, the name runs it; removed, the name is refused as before;
+// and added again it runs again.
 func TestAHarnessNameNeedsAnAgent(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
@@ -35,25 +34,72 @@ func TestAHarnessNameNeedsAnAgent(t *testing.T) {
 	refused("opencode with no agent", "opencode", http.StatusBadRequest, `The package opencode makes one: POST /api/v0/agents with {\"from\":{\"package\":\"opencode\"}}`)
 	refused("a name of nothing", "nobody", http.StatusBadRequest, `GET /api/v0/agents lists them"`)
 
-	add := func(name string) {
+	const gone = `The package opencode makes one: POST /api/v0/agents with {\"from\":{\"package\":\"opencode\"}}`
+	for range 2 {
+		code, raw := with(t, e, token, "POST", "/api/v0/agents", `{"from":{"package":"opencode"}}`)
+		var made struct{ ID string }
+		if code != http.StatusCreated || json.Unmarshal([]byte(raw), &made) != nil {
+			t.Fatalf("add the package: %d %s", code, raw)
+		}
+		for _, name := range []string{"opencode", "OpenCode"} {
+			if code, raw := turn(name); code != http.StatusAccepted {
+				t.Errorf("a turn naming %s once it is added: %d %s", name, code, raw)
+			}
+		}
+		if code, raw := with(t, e, token, "DELETE", "/api/v0/agents/"+made.ID, ""); code != http.StatusNoContent {
+			t.Fatalf("remove it: %d %s", code, raw)
+		}
+		refused("opencode, removed", "opencode", http.StatusBadRequest, gone)
+	}
+}
+
+// A session on a harness by its name, from before 0.7.6, takes no turn and says to
+// start a new one, also once an agent has the name. A timer that names the harness is
+// skipped as refused, with why, until an agent has the name; one in such a session is
+// refused for good.
+func TestWhatABareHarnessNameLeft(t *testing.T) {
+	t.Parallel()
+	x := newTimerEnv(t)
+	old := x.newSession(t, t.TempDir(), true)
+	made := x.made(t, token, `{"every":"1h","key":"test","turn":{"agent":"Writer","prompt":"look"}}`)
+	inOld := x.made(t, token, `{"every":"1h","key":"test","turn":{"agent":"Writer","session":"`+old+`","prompt":"look"}}`)
+	// As an older release left them.
+	if _, err := x.store.SetSessionAgent(ids.SessionID(old), "opencode", "opencode", x.at); err != nil {
+		t.Fatal(err)
+	}
+	timer := func(id string) queue.On {
 		t.Helper()
-		if code, raw := with(t, e, token, "POST", "/api/v0/agents", `{"from":{"package":"`+name+`"}}`); code != http.StatusCreated {
-			t.Fatalf("add the package %s: %d %s", name, code, raw)
+		on, err := x.q.GetOn(queue.DefaultTeam, id)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if code, raw := turn(name); code != http.StatusAccepted {
-			t.Errorf("a turn naming %s once it is added: %d %s", name, code, raw)
+		return on
+	}
+	start := func(id, agent string) string {
+		t.Helper()
+		on := timer(id)
+		on.Timer.Turn = json.RawMessage(strings.Replace(string(on.Timer.Turn), "Writer", agent, 1))
+		why, err := x.api.StartTimer(on, queue.Firing{On: id, Due: time.Unix(0, on.Due)})
+		if err != nil && why == "" && !strings.Contains(err.Error(), "not due") {
+			t.Fatal(err)
+		}
+		return why
+	}
+	if why := start(made.ID, "opencode"); !strings.Contains(why, "The package opencode makes one") {
+		t.Errorf("a timer that names it: %q, want its package", why)
+	}
+	x.after(t, time.Hour)
+	if l := x.skips(t); len(l) != 1 || l[0].On.ID != inOld.ID || l[0].On.Reason != queue.SkipRefused || l[0].Error != sessionAgentGone {
+		t.Errorf("a timer in the old session: %+v, want one skip that says why", l)
+	}
+	if code, raw := with(t, x.env, token, "POST", "/api/v0/agents", `{"from":{"package":"opencode"}}`); code != http.StatusCreated {
+		t.Fatalf("add the package: %d %s", code, raw)
+	}
+	for what, body := range map[string]string{"with no agent": `"prompt":"hi"`, "by the name": `"agent":"opencode","prompt":"hi"`} {
+		if code, raw := with(t, x.env, token, "POST", "/api/v0/turns", `{"session":"`+old+`",`+body+`}`); code != http.StatusConflict || !strings.Contains(raw, sessionAgentGone) {
+			t.Errorf("a turn in the old session %s: %d %s", what, code, raw)
 		}
 	}
-	add("opencode")
-	// claude is saved under its own name as its id (queuetest.General).
-	if code, raw := turn("claude"); code != http.StatusAccepted {
-		t.Fatalf("a turn naming claude: %d %s", code, raw)
-	}
-	if code, raw := with(t, e, token, "DELETE", "/api/v0/agents/claude", ""); code != http.StatusNoContent {
-		t.Fatalf("remove claude: %d %s", code, raw)
-	}
-	refused("claude, removed", "claude", http.StatusForbidden, "was removed")
-	add("claude")
 }
 
 // A command is no agent: none is saved on the shell or called by its name, no

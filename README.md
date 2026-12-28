@@ -254,11 +254,11 @@ older release, and the machine's row says so.
 
 From 0.7.4 or 0.7.5: let all turns, commands and updates end, or stop them. Stop agentbus,
 install, and run `upgrade076 ~/.local/share/agentbus` (or your `AGENTBUS_HOME`) once, then start
-again. It copies your jobs database first and prints the copy's name, which is the way back. It
-saves an agent for each harness your turns named by itself, such as `claude`, so they go on as
-before. When something is in the way it stops, changes nothing and says what to do. Read what it
-prints: it may name workspaces to look at before you apply anything there. The
-[release notes](release-notes/v0.7.6.md) have each step, and how to go back.
+again. It copies your jobs database first and prints the copy's name, which is the way back. A turn
+that named a tool by itself, such as `claude`, now needs an agent of that name: use yours, or add
+the package. The program says which names you used. When something is in the way it stops, changes
+nothing and says what to do. Read what it prints: it may name workspaces to look at before you apply
+anything there. The [release notes](release-notes/v0.7.6.md) have each step, and how to go back.
 
 From 0.7.3: install 0.7.5 first and run its `upgrade074` on the folder, then
 upgrade from 0.7.5. From before 0.7.3: start with 0.7.3 and its `upgrade073`.

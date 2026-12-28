@@ -4,8 +4,10 @@ package main
 
 // The upgrade to 0.7.6 across processes, on a data folder 0.7.5 wrote
 // (tools/upgrade076/testdata): this build's server refuses the folder in one
-// sentence; the program upgrades it; and then what waited runs on a runner, a
-// process of its own, and what named claude or shell goes on as it was.
+// sentence; the program upgrades it; and then a bare harness name reaches the
+// person's agent of that name on a runner, a process of its own, or is refused until
+// its package is added. What the old name left (a session, a timer, an agent below its
+// key) is refused with why, and commands go on.
 
 import (
 	"archive/tar"
@@ -19,8 +21,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/staysup/agentbus/api"
+	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/folders"
 	"github.com/staysup/agentbus/queue"
 )
@@ -103,7 +107,8 @@ func TestXProcUpgradeFromV075(t *testing.T) {
 	work := realTemp(t)
 	x := &xproc{t: t, bin: agentbusBinary(t), serverHome: shortHome(t), agentEnv: fakeLoginVars(t)}
 	fx, keys := data075(t, x.serverHome, work)
-	env := append(ownEnv(t).Environ(), "AGENTBUS_HOME="+x.serverHome)
+	clock := filepath.Join(t.TempDir(), "clock")
+	env := append(ownEnv(t).Environ(), "AGENTBUS_HOME="+x.serverHome, "AGENTBUS_TEST_CLOCK_SKEW_FILE="+clock)
 
 	refused := exec.Command(x.bin, "server", "-listen", "127.0.0.1:0")
 	refused.Env = env
@@ -123,12 +128,29 @@ func TestXProcUpgradeFromV075(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec(`UPDATE jobs SET state = 'cancelled', ended = updated WHERE turn IN (?, ?)`, fx.Waiting["shell"], fx.Waiting["claude"])
-	db.Close()
-	if err != nil {
-		t.Fatal(err)
+	// The person's agent Open is called Codex, a turn on claude made Lead, and a timer
+	// of a build after 0.7.5 names claude.
+	const timer = "on_0123456789abcdef"
+	for _, c := range []struct {
+		stmt string
+		args []any
+	}{
+		{`UPDATE jobs SET state = 'cancelled', ended = updated WHERE turn IN (?, ?)`, []any{fx.Waiting["shell"], fx.Waiting["claude"]}},
+		{`UPDATE agents SET data = json_set(data, '$.name', 'Codex') WHERE id = ?`, []any{fx.Agents["Open"]}},
+		{`UPDATE api_keys SET made_by = (SELECT key FROM agents WHERE id = 'claude') WHERE agent = ?`, []any{fx.Agents["Lead"]}},
+		{`ALTER TABLE ons ADD COLUMN timer TEXT`, nil},
+		{`ALTER TABLE ons ADD COLUMN due INTEGER`, nil},
+		{`INSERT INTO ons (id, team, event, subject, session, maker, created, due, timer) SELECT ?1, team, 'timer', '', '', json_object('key', id), ?2, ?3,
+			json_object('every', '1h', 'key', id, 'turn', json_object('agent', 'claude', 'prompt', 'look')) FROM api_keys WHERE id = ?4`,
+			[]any{timer, time.Now().UnixNano(), time.Now().Add(time.Hour).UnixNano(), fx.Keys["script"]}},
+	} {
+		if _, err := db.Exec(c.stmt, c.args...); err != nil {
+			t.Fatal(c.stmt, err)
+		}
 	}
-	if out, err := exec.Command(tool, x.serverHome).CombinedOutput(); err != nil {
+	db.Close()
+	if out, err := exec.Command(tool, x.serverHome).CombinedOutput(); err != nil || !strings.Contains(string(out), "The name reaches your agent Codex (") ||
+		!strings.Contains(string(out), "add the package claude") || !strings.Contains(string(out), "Lead ("+fx.Agents["Lead"]+")") || !strings.Contains(string(out), timer) {
 		t.Fatalf("the upgrade: %v\n%s", err, out)
 	}
 
@@ -137,10 +159,7 @@ func TestXProcUpgradeFromV075(t *testing.T) {
 	x.control = &xControl{env: env, cmd: cmd, done: done}
 	x.base, x.tok = "http://"+addr, keys["first key"]
 
-	type answer struct {
-		Turn     string
-		Existing bool
-	}
+	type answer struct{ Turn string }
 	post := func(body map[string]any) (int, answer, string) {
 		t.Helper()
 		code, raw := doAs(t, x, keys["script"], "POST", "/api/v0/turns", body)
@@ -148,10 +167,9 @@ func TestXProcUpgradeFromV075(t *testing.T) {
 		_ = json.Unmarshal(raw, &a)
 		return code, a, string(raw)
 	}
-	// What was sent before the upgrade, sent again, is the turn it made: here one that was
-	// stopped, never a second one.
-	if code, _, raw := post(map[string]any{"session": fx.Sessions["claude"], "agent": "claude", "prompt": "waits over the upgrade", "idempotency_key": "again-claude"}); code != 409 || !strings.Contains(raw, "stopped before it started") {
-		t.Errorf("claude sent again: %d %s, want 409, stopped", code, raw)
+	// What was sent before the upgrade, sent again, is the turn it made, which was stopped.
+	if code, _, raw := post(map[string]any{"session": fx.Sessions["claude"], "agent": "claude", "prompt": "waits over the upgrade", "idempotency_key": "again-claude"}); code != 409 || !strings.Contains(raw, "the turn was stopped before it started") {
+		t.Errorf("claude sent again: %d %s, want the turn it made", code, raw)
 	}
 	// The record reads as it did.
 	for name, want := range map[string]string{"claude": "claude", "the person's line": "shell", "Lead's command": "shell"} {
@@ -182,33 +200,44 @@ func TestXProcUpgradeFromV075(t *testing.T) {
 			t.Errorf("%s ran in the wall %q, want none", what, l)
 		}
 	}
-	// Old sessions go on, by the name and with none.
-	for what, body := range map[string]map[string]any{
-		"claude, named":  {"session": fx.Sessions["claude"], "agent": "claude", "prompt": "next"},
-		"with no agent":  {"session": fx.Sessions["claude"], "prompt": "next"},
-		"a command":      {"session": fx.Sessions["claude"], "agent": "shell", "prompt": "true"},
-		"claude, afresh": {"agent": "claude", "prompt": "a new session"},
-	} {
+	refuse := func(what string, code int, body map[string]any, want string) {
+		t.Helper()
+		if got, _, raw := post(body); got != code || !strings.Contains(raw, want) {
+			t.Errorf("%s: %d %s, want %d with %q", what, got, raw, code, want)
+		}
+	}
+	runs := func(what string, body map[string]any) {
+		t.Helper()
 		code, a, raw := post(body)
 		if code != 202 {
 			t.Errorf("%s: %d %s", what, code, raw)
-			continue
+			return
 		}
-		session, _ := body["session"].(string)
-		if session == "" {
-			if state, why := waitEndedState(t, x, a.Turn); state != queue.TurnCompleted {
-				t.Errorf("%s: %s %q", what, state, why)
-			}
-			continue
+		if session, _ := body["session"].(string); session != "" {
+			ended(what, session, a.Turn)
+		} else if state, why := waitEndedState(t, x, a.Turn); state != queue.TurnCompleted {
+			t.Errorf("%s: %s %q", what, state, why)
 		}
-		ended(what, session, a.Turn)
 	}
-	// The line on codex still matches it, and agy, never used, names its package.
-	code, raw := x.do("POST", "/api/v0/turns", map[string]any{"agent": "agy", "prompt": "hi"})
-	if code != 400 || !strings.Contains(string(raw), "The package agy makes one") {
-		t.Errorf("agy: %d %s, want 400 naming its package", code, raw)
+	const gone = "takes no more turns: start a new session"
+	old := fx.Sessions["claude"]
+	runs("a command in the old session", map[string]any{"session": old, "agent": "shell", "prompt": "true"})
+	// The person's agent Codex answers to codex; nothing answers to claude.
+	runs("codex", map[string]any{"session": fx.Sessions["Open"], "agent": "codex", "prompt": "next"})
+	refuse("claude", 400, map[string]any{"agent": "claude", "prompt": "hi"}, "The package claude makes one")
+	refuse("the old session", 409, map[string]any{"session": old, "prompt": "next"}, gone)
+	refuse("an agent below claude's key", 403, map[string]any{"agent": "Lead", "prompt": "hi"}, "has ended")
+	moveClockOn(t, clock, time.Hour+time.Second)
+	waitFor(t, "the timer that names claude is skipped", func() bool { return len(x.onControl(event.OnSkipped)) > 0 })
+	if s := x.onControl(event.OnSkipped)[0]; s.On.ID != timer || s.On.Reason != queue.SkipRefused || !strings.Contains(s.Error, "The package claude makes one") {
+		t.Errorf("on.skipped: %+v %q", s.On, s.Error)
 	}
-	if code, raw := x.get("/api/v0/agents/codex"); code != 200 || !strings.Contains(string(raw), `"box":"asker"`) {
-		t.Errorf("codex: %d %s, want the saved agent", code, raw)
+	// With the package the name works again, the timer's too; the old session does not.
+	if code, raw := x.post("/api/v0/agents", map[string]any{"from": map[string]any{"package": "claude"}}); code != 201 {
+		t.Fatalf("add the package: %d %s", code, raw)
 	}
+	runs("claude, its package added", map[string]any{"agent": "claude", "prompt": "hi"})
+	refuse("the old session by the name", 409, map[string]any{"session": old, "agent": "claude", "prompt": "next"}, gone)
+	moveClockOn(t, clock, 2*time.Hour+time.Second)
+	waitFor(t, "the timer starts a turn", func() bool { return len(x.timerTurns(timer)) == 1 })
 }

@@ -366,6 +366,8 @@ func (a *API) checkTimerTurn(w http.ResponseWriter, c *caller, body TurnRequest)
 			return agents.Agent{}, false
 		case !found && id == "":
 			return no(http.StatusBadRequest, noSessionAgent)
+		case found && !a.isAgentID(bound):
+			return no(http.StatusConflict, sessionAgentGone)
 		case found && id != "" && id != bound:
 			return no(http.StatusConflict, otherAgent(bound, id))
 		case found:

@@ -5,8 +5,8 @@ package queue
 // file of 0.7.4 or 0.7.5, which have one shape, this one (tools/upgrade076). An
 // older file is of 0.7.3, or, with no such row, from before it.
 //
-// What changed in 0.7.6 is what the rows mean, not the tables: a harness that
-// turns named by itself is a saved agent, and a command acts with its caller's
+// What changed in 0.7.6 is what the rows mean, not the tables: a harness
+// that turns named by itself is no agent, and a command acts with its caller's
 // key.
 
 import (

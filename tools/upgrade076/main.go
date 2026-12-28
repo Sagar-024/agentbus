@@ -6,24 +6,17 @@
 //
 // Before 0.7.6 a turn could name a harness and no agent, and AgentBus kept a row
 // and a key for each such harness. From 0.7.6 a turn names an agent somebody
-// saved, and a command line is no agent's: it acts with its caller's key. So that
-// what named one goes on as it was, this program does, all in jobs.db and in one
-// transaction:
+// saved, and a command line is no agent's: it acts with its caller's key. So this
+// program marks each such row removed and ends its key, all in jobs.db and in one
+// transaction. It makes no agent. It says what named each harness (turns, sessions,
+// timers, keys' lines), whether an agent of the person's answers to the name now or
+// which package to add, and which keys, agents and timers stop with the harness's key.
 //
-//   - a harness this install used by its name (a turn, a session, a timer or a
-//     key's line names it) becomes a saved agent of that name, on the same id
-//     and the same key. It holds no mode and has box: asker, which is how it ran;
-//   - one never used, and the shell, which is a command now, are no agent: the
-//     row stays, marked removed, and its key ends;
-//   - a turn that waits on such a harness names the agent now.
-//
-// It never lets anything do more than it could before, unless the person says so.
+// It never lets a command do more than it could before, unless the person says so.
 // The shell's key bounded every command. When that key has ended, or it or a key
 // above it holds lines that would bind a caller no more, the program stops, and
 // says what to put on the callers' keys instead; the flag acceptFlag is the
-// person's word that they have. When a harness must take
-// another name, since an agent of the person's has its own, every key's lines
-// must say the same of both names, or it stops.
+// person's word that they have.
 //
 // It refuses while agentbus runs on the folder, while a turn or an update has
 // started and not ended, while a command waits, and while a turn waits in a workspace 0.7.5 made

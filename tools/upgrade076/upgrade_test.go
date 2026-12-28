@@ -21,7 +21,7 @@ import (
 	"github.com/staysup/agentbus/agents"
 	"github.com/staysup/agentbus/clock"
 	"github.com/staysup/agentbus/event"
-	"github.com/staysup/agentbus/policy"
+	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/store"
 )
@@ -193,29 +193,31 @@ func accepted(t *testing.T, home string) string {
 	return out.String()
 }
 
-// What an install used by its name is a saved agent on the same id and key, and
-// runs as it did; what it did not use, and the shell, is none. No row goes, and
-// what is over reads the same. Run twice, it changes nothing.
+// No bare harness is an agent: each row is marked removed and its key ends. It makes
+// no agent and no key, what is over reads the same, and it says what used each name.
+// Run twice, it changes nothing.
 func TestTheUpgrade(t *testing.T) {
 	t.Parallel()
-	home, _ := folder075(t)
-	const over = `SELECT * FROM jobs WHERE ended IS NOT NULL ORDER BY id`
+	home, fx := folder075(t)
+	const over = `SELECT * FROM jobs ORDER BY id`
 	was := map[string]string{}
 	for _, r := range rows(t, home, `SELECT id, key FROM agents`) {
 		id, key, _ := strings.Cut(r, "|")
 		was[id] = key
 	}
-	ended, keys := rows(t, home, over), rows(t, home, `SELECT id, name, policy, made_by, agent FROM api_keys ORDER BY id`)
-	hashes := rows(t, home, `SELECT id, idem_key, idem_scope, request_hash, turn, links FROM jobs ORDER BY id`)
-	if len(ended) < 6 {
-		t.Fatalf("%d turns are over in the fixture", len(ended))
+	const same = `SELECT id, name, policy, made_by, agent FROM api_keys ORDER BY id`
+	const mine = `SELECT * FROM agents WHERE data IS NOT NULL ORDER BY id`
+	ended, keys, own := rows(t, home, over), rows(t, home, same), rows(t, home, mine)
+	if len(ended) < 6 || len(own) != 2 {
+		t.Fatalf("%d turns and %d agents in the fixture", len(ended), len(own))
 	}
 	said := upgraded(t, home)
 	for what, same := range map[string]bool{
-		"the turns that are over":            slices.Equal(ended, rows(t, home, over)),
-		"the keys":                           slices.Equal(keys, rows(t, home, `SELECT id, name, policy, made_by, agent FROM api_keys ORDER BY id`)),
-		"the idempotency keys of the turns":  slices.Equal(hashes, rows(t, home, `SELECT id, idem_key, idem_scope, request_hash, turn, links FROM jobs ORDER BY id`)),
-		"the number of agents and their ids": len(rows(t, home, `SELECT id FROM agents`)) == len(was),
+		"the turns":             slices.Equal(ended, rows(t, home, over)),
+		"the keys":              slices.Equal(keys, rows(t, home, same)),
+		"the person's agents":   slices.Equal(own, rows(t, home, mine)),
+		"the agents' ids":       len(rows(t, home, `SELECT id FROM agents`)) == len(was),
+		"an agent's own change": len(rows(t, home, `SELECT id FROM agent_changes WHERE due > 0`)) == 0,
 	} {
 		if !same {
 			t.Errorf("%s changed", what)
@@ -230,54 +232,48 @@ func TestTheUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"claude", "codex"} {
-		a, err := saved.Named(id)
-		if !err || string(a.ID) != id || a.Harness != id || a.Access != agents.Subscription || a.Mode != "" || a.Box != policy.BoxAsker ||
-			a.KeyID != was[id] || a.Owner.ID == "" || a.Created.IsZero() {
-			t.Errorf("%s: %+v, want a saved agent of that name, id and key", id, a)
-		}
-		if err := q.Live(queue.DefaultTeam, a.KeyID); err != nil {
-			t.Errorf("%s's key: %v", id, err)
-		}
+	if got := len(saved.List()); got != 2 { // Lead and Open
+		t.Errorf("%d agents, want the person's 2", got)
 	}
-	if got := len(saved.List()); got != 4 { // and Lead and Open
-		t.Errorf("%d agents, want 4", got)
-	}
-	if _, err := saved.Resolve("agy"); !errors.Is(err, agents.ErrNotFound) {
-		t.Errorf("agy, never used: %v, want no such agent", err)
-	}
-	if a, err := saved.Resolve("shell"); err != nil || a.ID != "" {
-		t.Errorf("shell: %+v %v, want a command", a, err)
-	}
-	for _, id := range []string{"agy", "shell"} {
+	for _, id := range []string{"claude", "codex", "agy", "shell"} {
 		if err := q.Live(queue.DefaultTeam, was[id]); !errors.Is(err, queue.ErrTreeRevoked) {
 			t.Errorf("%s's key: %v, want it ended", id, err)
 		}
+		if id == "shell" {
+			if a, err := saved.Resolve("shell"); err != nil || a.ID != "" {
+				t.Errorf("shell: %+v %v, want a command", a, err)
+			}
+		} else if _, err := saved.Resolve(ids.AgentID(id)); !errors.Is(err, agents.ErrNotFound) {
+			t.Errorf("%s: %v, want no such agent", id, err)
+		}
 	}
-	for _, want := range []string{"claude is a saved agent now", "codex is a saved agent now", "Agent::codex", "agy was never used here", "shell runs commands, and is no agent"} {
+	for _, want := range []string{
+		"claude no longer runs by itself. What named it: turns, such as " + fx.Turns["claude"] + "; sessions. To use the name, add the package claude: in a copy by default, or with mode direct",
+		"Its old sessions stay to read, and take no more turns.",
+		"codex no longer runs by itself. What named it: a line of key " + fx.Keys["no codex"] + " forbid startTurn on Agent::codex. To use the name, add the package codex",
+		"agy was never used here by its name, and is no agent. To use the name, add the package agy", "shell runs commands, and is no agent"} {
 		if !strings.Contains(said, want) {
 			t.Errorf("it does not say %q:\n%s", want, said)
 		}
 	}
-	if strings.Contains(said, "lines of its own") {
-		t.Errorf("it tells of lines the shell's key never had:\n%s", said)
+	for _, no := range []string{"lines of its own", "end with its own", "imers"} {
+		if strings.Contains(said, no) {
+			t.Errorf("it says %q of what is not there:\n%s", no, said)
+		}
 	}
-	// The record is owed each change.
+	// The record is owed the end of each key.
 	owed := map[string]bool{}
 	if _, err := q.SettleDue(100, func(d queue.Due) error {
-		switch d.What {
-		case queue.DueKeyRevoked:
-			owed["end "+d.APIKey.ID] = true
-		case queue.DueAgentChanged:
-			owed["agent "+strings.Join(d.Change.Keys, ",")] = true
+		if d.What == queue.DueKeyRevoked {
+			owed[d.APIKey.ID] = true
 		}
 		return nil
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range []string{"end " + was["shell"], "end " + was["agy"], "agent claude", "agent codex"} {
-		if !owed[w] {
-			t.Errorf("the record is not owed %q: %v", w, owed)
+	for id, key := range was {
+		if bare := !strings.HasPrefix(id, "a_"); owed[key] != bare {
+			t.Errorf("the record is owed the end of %s's key: %v, want %v", id, owed[key], bare)
 		}
 	}
 	after := dump(t, home)
@@ -286,63 +282,85 @@ func TestTheUpgrade(t *testing.T) {
 	}
 }
 
-// Where the person has an agent of the harness's name, theirs is left alone, and
-// the harness keeps its id under another name. A line on the name would hold for
-// one of the two only, so then nothing is done.
-func TestANameAnAgentHolds(t *testing.T) {
-	t.Parallel()
-	rename := func(home string, fx fixture, to string) {
-		change(t, home, `UPDATE agents SET data = json_set(data, '$.name', ?) WHERE id = ?`, to, fx.Agents["Open"])
-	}
-	home, fx := folder075(t)
-	rename(home, fx, "Claude")
-	mine := one(t, home, `SELECT data, key, state FROM agents WHERE id = ?`, fx.Agents["Open"])
+// says upgrades home, which must say each of want and none of no.
+func says(t *testing.T, home string, want []string, no ...string) {
+	t.Helper()
 	said := upgraded(t, home)
-	if got := one(t, home, `SELECT data, key, state FROM agents WHERE id = ?`, fx.Agents["Open"]); got != mine {
-		t.Errorf("the person's agent changed: %s", got)
+	for _, w := range want {
+		if !strings.Contains(said, w) {
+			t.Errorf("it does not say %q:\n%s", w, said)
+		}
 	}
-	if got := one(t, home, `SELECT json_extract(data, '$.name'), state FROM agents WHERE id = 'claude'`); got != "claude (general)|" || !strings.Contains(said, "called claude, which is left as it is") {
-		t.Errorf("claude is %q, want it saved under another name, and told\n%s", got, said)
+	for _, n := range no {
+		if strings.Contains(said, n) {
+			t.Errorf("it says %q:\n%s", n, said)
+		}
 	}
-	home, fx = folder075(t)
-	rename(home, fx, "codex")
-	refused(t, home, "an agent called codex", fx.Keys["no codex"])
 }
 
-// Lines that name agents by a pattern count as the policy matches them: where the
-// harness needs another name, a line that would say something else of it stops
-// the program, as a forbid, as an allow and in what a line skips. One that says
-// the same of both names, or of neither, does not, nor one on a key that ended.
-func TestAPatternOnATakenName(t *testing.T) {
+// The person's agent of a harness's name, ignoring case, answers to it and is left as
+// it is.
+func TestANameAnAgentHolds(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		name, policy, stops string
-	}{
-		{"a forbid", `{"forbid":[{"action":"startTurn","on":"Agent::*de"}]}`, "forbid startTurn on Agent::*de"},
-		{"an allow", `{"allow":[{"action":"read"},{"action":"startTurn","on":"Agent::cl*e"}]}`, "allow startTurn on Agent::cl*e"},
-		{"an except", `{"allow":[{"action":"write","except":["Agent::*de"]}]}`, "allow write except Agent::*de"},
-		{"an except of a pattern", `{"forbid":[{"action":"startTurn","on":"Agent::**","except":["Agent::c*e"]}]}`, "forbid startTurn on Agent::** except Agent::c*e"},
-		{"the new name alone", `{"allow":[{"action":"startTurn","on":"Agent::*(general)"}]}`, "allow startTurn on Agent::*(general)"},
-		{"both names", `{"forbid":[{"action":"startTurn","on":"Agent::cl*"}]}`, ""},
-		{"neither, by its case", `{"forbid":[{"action":"startTurn","on":"Agent::Claude"}]}`, ""},
-		{"neither", `{"forbid":[{"action":"startTurn","on":"Agent::Writer","except":["Agent::*de"]}]}`, ""},
-		{"no agent", `{"forbid":[{"action":"send"},{"action":"read","on":"Session::*de"}]}`, ""},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			home, fx := folder075(t)
-			change(t, home, `UPDATE agents SET data = json_set(data, '$.name', 'Claude') WHERE id = ?`, fx.Agents["Open"])
-			change(t, home, `UPDATE api_keys SET policy = ? WHERE id = ?`, c.policy, fx.Keys["script"])
-			if c.stops != "" {
-				refused(t, home, fx.Keys["script"], c.stops, `"claude (general)"`)
-				change(t, home, `UPDATE api_keys SET revoked = 1 WHERE id = ?`, fx.Keys["script"])
-			}
-			upgraded(t, home)
-			if got := one(t, home, `SELECT json_extract(data, '$.name') FROM agents WHERE id = 'claude'`); got != "claude (general)" {
-				t.Errorf("claude is saved as %q", got)
-			}
-		})
+	const rename = `UPDATE agents SET data = json_set(data, '$.name', 'Claude') WHERE id = ?`
+	home, fx := folder075(t)
+	open := fx.Agents["Open"]
+	change(t, home, rename, open)
+	const row = `SELECT data, key, state FROM agents WHERE id = ?`
+	mine := one(t, home, row, open)
+	says(t, home, []string{"The name reaches your agent Claude (" + open + ") now."}, "add the package claude")
+	if got := one(t, home, row, open); got != mine {
+		t.Errorf("the person's agent changed: %s", got)
 	}
+}
+
+// What a turn on a bare harness made is below its key and ends with it: each key and
+// agent is named, one that had ended is not. Of the shell too.
+func TestWhatEndsWithTheKey(t *testing.T) {
+	t.Parallel()
+	const under = `UPDATE api_keys SET made_by = (SELECT key FROM agents WHERE id = ?) WHERE id = ?`
+	for _, of := range []string{"claude", "shell"} {
+		home, fx := folder075(t)
+		lead, open := fx.Agents["Lead"], fx.Agents["Open"]
+		change(t, home, under, of, fx.Keys["script"])
+		change(t, home, under, of, fx.Keys["no codex"])
+		change(t, home, `UPDATE api_keys SET revoked = 1 WHERE id = ?`, fx.Keys["no codex"])
+		// Lead's key is one further down.
+		change(t, home, `UPDATE api_keys SET made_by = ? WHERE agent = ?`, fx.Keys["script"], lead)
+		says(t, home, []string{"which end with its own: script (" + fx.Keys["script"] + ").", "they take no more turns: Lead (" + lead + ")."},
+			"Open ("+open+")", "no codex (")
+	}
+}
+
+// Each live timer that names a bare harness, works in its session, or asks with a key
+// that ends, is named with what becomes of it.
+func TestTimersOnABareName(t *testing.T) {
+	t.Parallel()
+	folder := func() (string, fixture) {
+		home, fx := folder075(t)
+		db := openDB(t, home)
+		defer db.Close()
+		if _, err := db.Exec(`ALTER TABLE ons ADD COLUMN timer TEXT`); err != nil {
+			t.Fatal(err)
+		}
+		for id, o := range map[string]struct{ key, agent, session, off string }{
+			"on_name": {fx.Keys["script"], "Claude", "", ""}, "on_session": {fx.Keys["script"], "", fx.Sessions["claude"], ""},
+			"on_key": {one(t, home, `SELECT key FROM agents WHERE id = 'claude'`), "Lead", "", ""}, "on_other": {fx.Keys["script"], "Lead", "", ""},
+			"on_off": {fx.Keys["script"], "claude", "", "1"},
+		} {
+			if _, err := db.Exec(`INSERT INTO ons (id, team, event, subject, session, maker, created, off, timer) SELECT ?, team, 'timer', '', ?, '{}', 1, NULLIF(?, ''),
+				json_object('key', ?, 'turn', json_object('agent', ?)) FROM api_keys LIMIT 1`, id, o.session, o.off, o.key, o.agent); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return home, fx
+	}
+	home, _ := folder()
+	const stop = "These timers start nothing more: on_key, on_session. Set them again."
+	says(t, home, []string{"; timers.", stop, "Timers that name it start nothing until you do that: on_name."}, "on_other", "on_off")
+	home, fx := folder()
+	change(t, home, `UPDATE agents SET data = json_set(data, '$.name', 'CLAUDE') WHERE id = ?`, fx.Agents["Open"])
+	says(t, home, []string{stop, "Timers that name it start that agent now: on_name."}, "on_other", "on_off")
 }
 
 // The shell's key bounded every command. Where it had ended, the program stops,

@@ -106,10 +106,10 @@ folders. That holds whatever its key says.
 
 **An agent can ask a stronger agent.** A turn acts with the key of the agent that
 runs it, not of the one that asked. So a Copy agent that may start your Direct
-agent, or a tool by its own name such as `claude`, can have it do what the Copy
-agent may not: make a key, or apply. The asked turn works in a copy then, which
-does not narrow its key. Before 0.7.4 the copy's mode did. To stop it, forbid the
-start: `forbid startTurn on Agent::**`, except the agents it may ask.
+agent can have it do what the Copy agent may not: make a key, or apply. The asked
+turn works in a copy then, which does not narrow its key. Before 0.7.4 the copy's
+mode did. To stop it, forbid the start: `forbid startTurn on Agent::**`, except
+the agents it may ask.
 
 A turn never gets an API key from AgentBus. It gets a token of its own.
 

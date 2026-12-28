@@ -18,7 +18,6 @@ import (
 	"github.com/staysup/agentbus/agentrow"
 	"github.com/staysup/agentbus/agents"
 	"github.com/staysup/agentbus/event"
-	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/queue"
 )
@@ -37,10 +36,9 @@ type upgrade struct {
 	stopAt, writes int
 	clock          func() time.Time
 
-	now   time.Time
-	owner ids.OwnerID
-	// sessions are the ids sessions name as their agent.
-	sessions map[string]bool
+	now time.Time
+	// sessions is what each session names as its agent, by the session.
+	sessions map[string]string
 	// frozen are the workspaces made from a copy as it was at a command's call
 	// (frozenMark), still open, that never made a copy of their own. 0.7.6 does
 	// not read what 0.7.5 kept of that moment.
@@ -50,21 +48,28 @@ type upgrade struct {
 	// in it, so the folder's own content may show there as a session's work.
 	failed []string
 	rows   []row
-	// names are the names saved agents hold, in lower case.
-	names map[string]bool
-	keys  []key
+	agents []agent
+	keys   []key
+	timers []timer
 	// due is the last mark given to an event the record is owed, from the
 	// highest one still due before (queue/due.go).
 	due int
 }
 
-// row is one built-in row, and what becomes of it (plan): with why, what names
-// it, it is a saved agent called name; with none it is no agent.
-type row struct{ id, key, why, name string }
+// row is one built-in row, and its key's id.
+type row struct{ id, key string }
+
+// agent is one of the person's saved agents.
+type agent struct{ id, name, key string }
+
+// timer is one live timer: the key it asks with, and the agent and the session its
+// turn names.
+type timer struct{ id, key, agent, session string }
 
 // key is one key as jobs.db keeps it.
 type key struct {
 	id, by, col string
+	name, agent string
 	ended       bool
 	spec        *policy.Spec // nil when its lines cannot be read
 }
@@ -144,8 +149,8 @@ func (u *upgrade) run() error {
 	return nil
 }
 
-// readRecord reads, from the record at path, its owner and every id a session
-// names as its agent.
+// readRecord reads, from the record at path, what each session names as its agent,
+// and the workspaces to tell of.
 func (u *upgrade) readRecord(path string) error {
 	if _, err := os.Stat(path); err != nil {
 		return err
@@ -155,9 +160,6 @@ func (u *upgrade) readRecord(path string) error {
 		return err
 	}
 	defer db.Close()
-	if err := db.QueryRow(`SELECT id FROM owner`).Scan(&u.owner); err != nil {
-		return err
-	}
 	if err := each(db, func(scan func(...any) error) error {
 		var id string
 		err := scan(&id)
@@ -181,13 +183,13 @@ func (u *upgrade) readRecord(path string) error {
 		string(event.WorkspaceFailed), string(event.WorkspaceClosed), string(event.WorkspaceDiscarded), string(event.WorkspaceUpdated)); err != nil {
 		return err
 	}
-	u.sessions = map[string]bool{}
+	u.sessions = map[string]string{}
 	return each(db, func(scan func(...any) error) error {
-		var id string
-		err := scan(&id)
-		u.sessions[id] = true
+		var session, agent string
+		err := scan(&session, &agent)
+		u.sessions[session] = agent
 		return err
-	}, `SELECT DISTINCT COALESCE(json_extract(data, '$.agent_id'), '') FROM events WHERE kind = ?`, string(event.SessionAgent))
+	}, `SELECT COALESCE(json_extract(data, '$.session'), ''), COALESCE(json_extract(data, '$.agent_id'), '') FROM events WHERE kind = ?`, string(event.SessionAgent))
 }
 
 // each reads every row query gives.
@@ -288,12 +290,7 @@ func (u *upgrade) write(tx *sql.Tx) (string, error) {
 	}
 	var said strings.Builder
 	for _, r := range u.rows {
-		if r.why == "" {
-			err = u.end(tx, r, &said)
-		} else {
-			err = u.save(tx, r, &said)
-		}
-		if err != nil {
+		if err := u.end(tx, r, &said); err != nil {
 			return "", err
 		}
 	}
@@ -307,8 +304,8 @@ func (u *upgrade) write(tx *sql.Tx) (string, error) {
 	return said.String(), u.exec(tx, `UPDATE meta SET value = ? WHERE key = ?`, queue.Shape, queue.ShapeKey)
 }
 
-// plan reads the folder and says what becomes of each row, writing nothing. It
-// refuses what would let something do more than it could before.
+// plan reads the folder, writing nothing. It refuses what would let a command do
+// more than it could before.
 func (u *upgrade) plan(db *sql.DB) error {
 	tx, err := db.Begin()
 	if err != nil {
@@ -318,22 +315,11 @@ func (u *upgrade) plan(db *sql.DB) error {
 	if err := u.read(tx); err != nil {
 		return err
 	}
-	for i := range u.rows {
-		r := &u.rows[i]
+	for _, r := range u.rows {
 		if agents.IsCommand(r.id) {
-			if err := u.commandsBound(*r); err != nil {
+			if err := u.commandsBound(r); err != nil {
 				return err
 			}
-			continue
-		}
-		if r.why, err = u.usedBy(tx, *r); err != nil {
-			return err
-		}
-		if r.why == "" {
-			continue
-		}
-		if err := u.pickName(r); err != nil {
-			return err
 		}
 	}
 	return nil
@@ -396,31 +382,7 @@ func (u *upgrade) bindsEveryCaller(shell, id string) bool {
 	return true
 }
 
-// pickName gives r the name it is saved under: its harness's, or, where an agent
-// of the person's has that one, another, which every live key's lines must say
-// the same of. Lines name an agent by its name alone.
-func (u *upgrade) pickName(r *row) error {
-	r.name = r.id
-	if u.names[r.id] {
-		for r.name = r.id + " (general)"; u.names[r.name]; r.name += "+" {
-		}
-		was, now := policy.Named(policy.Agent, r.id), policy.Named(policy.Agent, r.name)
-		for _, k := range u.keys {
-			if k.ended || k.spec == nil {
-				continue
-			}
-			if lines := k.spec.Telling(was, now); len(lines) > 0 {
-				return fmt.Errorf("you have an agent called %s, %s, and so does the tool itself, which would have to be called %q now. The key %s holds the line %q, which would not say the same of both names. Start the release you had again, rename your agent or change that line, stop agentbus, then run this again. Nothing was changed",
-					r.id, r.why, r.name, k.id, lines[0])
-			}
-		}
-	}
-	u.names[r.name] = true
-	return nil
-}
-
 func (u *upgrade) read(tx *sql.Tx) error {
-	u.names = map[string]bool{}
 	err := each(tx, func(scan func(...any) error) error {
 		var id, state, key string
 		var data sql.NullString
@@ -435,16 +397,16 @@ func (u *upgrade) read(tx *sql.Tx) error {
 			if json.Unmarshal([]byte(data.String), &f) != nil {
 				return fmt.Errorf("the stored agent %q cannot be read", id)
 			}
-			u.names[strings.ToLower(f.Name)] = true
+			u.agents = append(u.agents, agent{id: id, name: f.Name, key: key})
 		}
 		return nil
 	}, `SELECT id, data, state, key FROM agents ORDER BY ord, id`)
 	if err != nil {
 		return err
 	}
-	return each(tx, func(scan func(...any) error) error {
+	err = each(tx, func(scan func(...any) error) error {
 		var k key
-		if err := scan(&k.id, &k.by, &k.ended, &k.col); err != nil {
+		if err := scan(&k.id, &k.by, &k.name, &k.agent, &k.ended, &k.col); err != nil {
 			return err
 		}
 		if spec, err := queue.ColumnSpec(k.col); err == nil {
@@ -452,7 +414,22 @@ func (u *upgrade) read(tx *sql.Tx) error {
 		}
 		u.keys = append(u.keys, k)
 		return nil
-	}, `SELECT id, COALESCE(made_by, ''), revoked IS NOT NULL, policy FROM api_keys ORDER BY created, rowid`)
+	}, `SELECT id, COALESCE(made_by, ''), name, COALESCE(agent, ''), revoked IS NOT NULL, policy FROM api_keys ORDER BY created, rowid`)
+	if err != nil {
+		return err
+	}
+	// Only a build after 0.7.5 keeps timers.
+	var timers bool
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM pragma_table_info('ons') WHERE name = 'timer')`).Scan(&timers); err != nil || !timers {
+		return err
+	}
+	return each(tx, func(scan func(...any) error) error {
+		var t timer
+		err := scan(&t.id, &t.key, &t.agent, &t.session)
+		u.timers = append(u.timers, t)
+		return err
+	}, `SELECT id, COALESCE(json_extract(timer, '$.key'), json_extract(action, '$.key'), ''), COALESCE(json_extract(timer, '$.turn.agent'), ''), session
+		FROM ons WHERE off IS NULL AND timer IS NOT NULL ORDER BY created, id`)
 }
 
 // key is the key with this id.
@@ -478,67 +455,112 @@ func (u *upgrade) lineOn(name string) string {
 	return ""
 }
 
-// usedBy is what of this install names row r's harness as an agent, or "".
-func (u *upgrade) usedBy(tx *sql.Tx, r row) (string, error) {
+// usedBy is what of this install named row r's harness as an agent.
+func (u *upgrade) usedBy(tx *sql.Tx, r row) (used []string, err error) {
 	var turn string
-	err := tx.QueryRow(`SELECT turn FROM jobs WHERE kind = ? AND COALESCE(json_extract(spec, '$.agent_id'), '') = '' AND json_extract(spec, '$.agent') = ? LIMIT 1`,
+	err = tx.QueryRow(`SELECT turn FROM jobs WHERE kind = ? AND COALESCE(json_extract(spec, '$.agent_id'), '') = '' AND json_extract(spec, '$.agent') = ? LIMIT 1`,
 		queue.KindTurn, r.id).Scan(&turn)
-	switch {
-	case err == nil:
-		return "turns name it, such as " + turn, nil
-	case !errors.Is(err, sql.ErrNoRows):
-		return "", err
-	case u.sessions[r.id]:
-		return "a session's agent is it", nil
+	if err == nil {
+		used = append(used, "turns, such as "+turn)
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
 	}
-	if line := u.lineOn(r.id); line != "" {
-		return line + " names it", nil
-	}
-	for _, k := range u.keys {
-		if k.by == r.key && !k.ended {
-			return "it made key " + k.id, nil
+	for _, agent := range u.sessions {
+		if agent == r.id {
+			used = append(used, "sessions")
+			break
 		}
 	}
-	// Only a build after 0.7.5 keeps timers.
-	var timers bool
-	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM pragma_table_info('ons') WHERE name = 'timer')`).Scan(&timers); err != nil || !timers {
-		return "", err
+	if line := u.lineOn(r.id); line != "" {
+		used = append(used, "a line of "+line)
 	}
-	var on string
-	err = tx.QueryRow(`SELECT id FROM ons WHERE off IS NULL AND timer IS NOT NULL AND lower(json_extract(timer, '$.turn.agent')) = ? LIMIT 1`, r.id).Scan(&on)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+	if slices.ContainsFunc(u.timers, func(t timer) bool { return strings.EqualFold(t.agent, r.id) }) {
+		used = append(used, "timers")
 	}
-	return "timer " + on + " names it", err
+	return used, nil
 }
 
-// save makes row r a saved agent, on its id and its key: how a turn that named
-// the harness by itself ran, as an agent's fields. The record is owed a
-// settings.changed of it, as of any new agent.
-func (u *upgrade) save(tx *sql.Tx, r row, said *strings.Builder) error {
-	name := r.name
-	if name != r.id {
-		// The person's agent of that name is left as it is. This one keeps its
-		// id, which a turn that names it reaches first, as before.
-		fmt.Fprintf(said, "You have an agent called %s, which is left as it is.\n", r.id)
+// below says key id is under row r's key, and ends with it: no key between them, nor
+// itself, had ended before.
+func (u *upgrade) below(r row, id string) bool {
+	for _, k := range u.chain(id) {
+		if k.ended {
+			return false
+		}
+		if k.id == r.key {
+			return true
+		}
 	}
-	data, err := json.Marshal(agents.Agent{ID: ids.AgentID(r.id), Name: name, Owner: event.Owner{Kind: event.OwnerPerson, ID: u.owner},
-		Harness: r.id, Access: agents.Subscription, Box: policy.BoxAsker, Home: agents.HomePerson, Created: u.now, Updated: u.now})
+	return false
+}
+
+// tellName says what named row r's harness, and what the name reaches now.
+func (u *upgrade) tellName(tx *sql.Tx, r row, said *strings.Builder) error {
+	used, err := u.usedBy(tx, r)
 	if err != nil {
 		return err
 	}
-	if err := u.exec(tx, `UPDATE agents SET data = ?, state = ?, updated = ? WHERE id = ?`, string(data), agentrow.Saved, u.now.UnixNano(), r.id); err != nil {
-		return err
+	if len(used) == 0 {
+		fmt.Fprintf(said, "%s was never used here by its name, and is no agent.", r.id)
+	} else {
+		fmt.Fprintf(said, "%s no longer runs by itself. What named it: %s.", r.id, strings.Join(used, "; "))
 	}
-	keys, _ := json.Marshal([]string{r.id})
-	if err := u.exec(tx, `INSERT INTO agent_changes (id, time, keys, due) VALUES (?, ?, ?, ?)`, queue.NewID("evt_"), u.now.UnixNano(), string(keys), u.owe()); err != nil {
-		return err
+	timers := "start nothing until you do that"
+	if i := slices.IndexFunc(u.agents, func(a agent) bool { return strings.EqualFold(a.name, r.id) }); i >= 0 {
+		fmt.Fprintf(said, " The name reaches your agent %s (%s) now.\n", u.agents[i].name, u.agents[i].id)
+		timers = "start that agent now"
+	} else {
+		fmt.Fprintf(said, " To use the name, add the package %s: in a copy by default, or with mode direct to work in your folder as before.\n", r.id)
 	}
-	fmt.Fprintf(said, "%s is a saved agent now, called %s, with the key it had (%s): %s. It runs as before.\n", r.id, name, r.key, r.why)
-	if u.key(r.key).ended {
-		fmt.Fprintf(said, "  Its key had ended, so it takes no turn, as before. To use it again, remove the agent and add the package %s.\n", r.id)
+	if slices.Contains(used, "sessions") {
+		fmt.Fprintf(said, "  Its old sessions stay to read, and take no more turns. Start new ones.\n")
+	}
+	var named []string
+	for _, t := range u.timers {
+		if strings.EqualFold(t.agent, r.id) && !u.stops(r, t) {
+			named = append(named, t.id)
+		}
+	}
+	if len(named) > 0 {
+		fmt.Fprintf(said, "  Timers that name it %s: %s. Set them again if you want another.\n", timers, strings.Join(named, ", "))
 	}
 	return nil
+}
+
+// stops says timer t starts nothing more once row r is no agent: it works in a
+// session of r's, or asks with a key that ends with r's.
+func (u *upgrade) stops(r row, t timer) bool {
+	return t.session != "" && u.sessions[t.session] == r.id && !agents.IsCommand(r.id) || u.below(r, t.key)
+}
+
+// tellBelow says what else stops with row r's key: the keys its turns made, the
+// agents on them, and timers.
+func (u *upgrade) tellBelow(r row, said *strings.Builder) {
+	var keys, saved, timers []string
+	for _, k := range u.keys {
+		if k.id == r.key || !u.below(r, k.id) {
+			continue
+		}
+		if i := slices.IndexFunc(u.agents, func(a agent) bool { return a.key == k.id }); i >= 0 {
+			saved = append(saved, u.agents[i].name+" ("+u.agents[i].id+")")
+		} else if k.agent == "" {
+			keys = append(keys, k.name+" ("+k.id+")")
+		}
+	}
+	for _, t := range u.timers {
+		if u.stops(r, t) {
+			timers = append(timers, t.id)
+		}
+	}
+	if len(keys) > 0 {
+		fmt.Fprintf(said, "  Its turns made these keys, which end with its own: %s. Make new ones.\n", strings.Join(keys, ", "))
+	}
+	if len(saved) > 0 {
+		fmt.Fprintf(said, "  Its turns made these agents, whose keys end with its own, so they take no more turns: %s. Remove each and save it again.\n", strings.Join(saved, ", "))
+	}
+	if len(timers) > 0 {
+		fmt.Fprintf(said, "  These timers start nothing more: %s. Set them again.\n", strings.Join(timers, ", "))
+	}
 }
 
 // end marks row r removed and ends its key: it is no agent now.
@@ -553,7 +575,10 @@ func (u *upgrade) end(tx *sql.Tx, r row, said *strings.Builder) error {
 		}
 	}
 	if !agents.IsCommand(r.id) {
-		fmt.Fprintf(said, "%s was never used here by its name, so it is no agent. To have one, add the package %s.\n", r.id, r.id)
+		if err := u.tellName(tx, r, said); err != nil {
+			return err
+		}
+		u.tellBelow(r, said)
 		return nil
 	}
 	fmt.Fprintf(said, "%s runs commands, and is no agent. A command acts with the key of whoever asks for it now, and runs as before. Its own key (%s) has ended.\n", r.id, r.key)
@@ -566,5 +591,6 @@ func (u *upgrade) end(tx *sql.Tx, r row, said *strings.Builder) error {
 	if line := u.lineOn(r.id); line != "" {
 		fmt.Fprintf(said, "  Lines that name Agent::%s, such as %s, match no agent now. runCommand and runShell are what decide a command.\n", r.id, line)
 	}
+	u.tellBelow(r, said)
 	return nil
 }

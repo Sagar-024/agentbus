@@ -1,6 +1,5 @@
-// Package queuetest opens a queue for tests as an install that was upgraded to
-// 0.7.6 has it: with the person's first key, the root, and the general agents
-// claude, codex and agy (General). Only tests use it.
+// Package queuetest opens a queue for tests with the person's first key, the root,
+// and the agents claude, codex and agy (General). Only tests use it.
 package queuetest
 
 import (
@@ -38,9 +37,9 @@ func Open(path string, now func() time.Time, owner ids.OwnerID, agents ...string
 	return q, nil
 }
 
-// General saves an agent of each harness with a login of its own, called and
-// named by the harness, as tools/upgrade076 makes one of a harness an install
-// used by its name: with no mode, and in the box of whoever asks it.
+// General saves an agent of each harness with a login of its own, whose id and
+// name are the harness's, so a test may name one: with no mode, so it works in any
+// workspace, and in the box of whoever asks it. No install has such an agent.
 func General(q *queue.Queue, owner ids.OwnerID) error {
 	for _, h := range []string{"claude", "codex", "agy"} {
 		data := `{"id":"` + h + `","name":"` + h + `","owner":{"kind":"person","id":"` + string(owner) + `"},"harness":"` + h +

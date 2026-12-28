@@ -340,22 +340,6 @@ func (s Spec) Naming(typ, name string) []string {
 	return out
 }
 
-// Telling are the lines of s, as text (forbid startTurn on Agent::*de), that
-// match one of the objects a and b and not the other, by the matching Decide
-// uses: patterns, and what a line skips, included. With none, s decides every
-// action the same on both.
-func (s Spec) Telling(a, b string) []string {
-	var out []string
-	for _, list := range s.lists() {
-		for _, r := range list.rules {
-			if r.onMatches(Ask{On: a}) != r.onMatches(Ask{On: b}) {
-				out = append(out, list.name+" "+r.String())
-			}
-		}
-	}
-	return out
-}
-
 // onlyFields refuses a key of m that is none of fields.
 func onlyFields(m map[string]any, prefix string, fields []string, of string) *Refusal {
 	for _, k := range sortedKeys(m) {
