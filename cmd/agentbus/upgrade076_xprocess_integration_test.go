@@ -115,15 +115,15 @@ func TestXProcUpgradeFromV075(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", tool, "../../tools/upgrade076").CombinedOutput(); err != nil {
 		t.Fatalf("build the program: %v\n%s", err, out)
 	}
-	// A command waits: it stops, and says so. Stopped, the upgrade goes on.
-	if out, err := exec.Command(tool, x.serverHome).CombinedOutput(); err == nil || !strings.Contains(string(out), "command "+fx.Waiting["shell"]) {
-		t.Fatalf("the upgrade while a command waits: %v\n%s", err, out)
+	// A turn and a command wait: it stops, and names both. Stopped, the upgrade goes on.
+	if out, err := exec.Command(tool, x.serverHome).CombinedOutput(); err == nil || !strings.Contains(string(out), "command "+fx.Waiting["shell"]) || !strings.Contains(string(out), "turn "+fx.Waiting["claude"]) {
+		t.Fatalf("the upgrade while work waits: %v\n%s", err, out)
 	}
 	db, err := sql.Open("sqlite", filepath.Join(x.serverHome, "jobs.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec(`UPDATE jobs SET state = 'cancelled', ended = updated WHERE turn = ?`, fx.Waiting["shell"])
+	_, err = db.Exec(`UPDATE jobs SET state = 'cancelled', ended = updated WHERE turn IN (?, ?)`, fx.Waiting["shell"], fx.Waiting["claude"])
 	db.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -148,13 +148,10 @@ func TestXProcUpgradeFromV075(t *testing.T) {
 		_ = json.Unmarshal(raw, &a)
 		return code, a, string(raw)
 	}
-	// What was sent before the upgrade, sent again, is the turn it made.
-	for name, body := range map[string]map[string]any{
-		"claude": {"session": fx.Sessions["claude"], "agent": "claude", "prompt": "waits over the upgrade", "idempotency_key": "again-claude"},
-	} {
-		if code, a, raw := post(body); code != 202 || a.Turn != fx.Waiting[name] || !a.Existing {
-			t.Errorf("%s sent again: %d %s, want turn %s, existing", name, code, raw, fx.Waiting[name])
-		}
+	// What was sent before the upgrade, sent again, is the turn it made: here one that was
+	// stopped, never a second one.
+	if code, _, raw := post(map[string]any{"session": fx.Sessions["claude"], "agent": "claude", "prompt": "waits over the upgrade", "idempotency_key": "again-claude"}); code != 409 || !strings.Contains(raw, "stopped before it started") {
+		t.Errorf("claude sent again: %d %s, want 409, stopped", code, raw)
 	}
 	// The record reads as it did.
 	for name, want := range map[string]string{"claude": "claude", "the person's line": "shell", "Lead's command": "shell"} {
@@ -185,7 +182,6 @@ func TestXProcUpgradeFromV075(t *testing.T) {
 			t.Errorf("%s ran in the wall %q, want none", what, l)
 		}
 	}
-	ended("the turn that waited", fx.Sessions["claude"], fx.Waiting["claude"])
 	// Old sessions go on, by the name and with none.
 	for what, body := range map[string]map[string]any{
 		"claude, named":  {"session": fx.Sessions["claude"], "agent": "claude", "prompt": "next"},
