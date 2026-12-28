@@ -459,23 +459,48 @@ func (a *API) refreshIntegration(w http.ResponseWriter, r *http.Request, id stri
 // toolsAgainEvery bounds the reads of an integration's tools that calls of a
 // tool its package offers and its list lacks make (readAgain): one for each
 // integration in this time, whatever tools are called and however many calls
-// come at once, timed by Config.Now.
+// come at once, timed by Config.Now. A restart forgets it, so the first such call
+// after one may read again.
 const toolsAgainEvery = 10 * time.Minute
 
-// toolsAgain is when readAgain last read each integration's tools, by name:
-// control's own work, which no other part reads. It holds one entry for each
-// integration read within toolsAgainEvery, so no more than there are
-// integrations (integration.MaxIntegrations).
+// toolsAgain is control's own work on the lists of integrations' tools, by
+// name, which no other part reads: when readAgain last read each, one entry for
+// each read within toolsAgainEvery, and who reads one now (reading).
 type toolsAgain struct {
-	mu sync.Mutex
-	at map[string]time.Time
+	mu   sync.Mutex
+	at   map[string]time.Time
+	busy map[string]chan struct{}
 }
 
-// take says the tools of the integration name may be read again at now, and
-// counts the read if so.
-func (t *toolsAgain) take(name string, now time.Time) bool {
+// reading waits until nobody else reads the tools of the integration name, and
+// is the only reader until done. So a list read earlier never takes the place
+// of one read later. ok is false when ctx ended first.
+func (t *toolsAgain) reading(ctx context.Context, name string) (done func(), ok bool) {
+	t.mu.Lock()
+	if t.busy == nil {
+		t.busy = map[string]chan struct{}{}
+	}
+	one := t.busy[name]
+	if one == nil {
+		one = make(chan struct{}, 1)
+		t.busy[name] = one
+	}
+	t.mu.Unlock()
+	select {
+	case one <- struct{}{}:
+		return func() { <-one }, true
+	case <-ctx.Done():
+		return nil, false
+	}
+}
+
+// take says the tools of the integration name may be read again now, and
+// counts the read if so. The clock is read under the lock, so two calls at once
+// are in one order.
+func (t *toolsAgain) take(name string, clock func() time.Time) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	now := clock()
 	for n, at := range t.at {
 		if now.Sub(at) >= toolsAgainEvery || now.Before(at) {
 			delete(t.at, n)
@@ -496,7 +521,8 @@ func (t *toolsAgain) take(name string, now time.Time) bool {
 // package offers the tool, and the service may list it now (the token's rights
 // changed, or its release). It reads as checkIntegration does, recorded as any
 // call, with the secret kept, and keeps what it read; a read that fails keeps
-// the list there was. It reads only for a caller whose key lets it call the
+// the list there was. Calls that come while it reads wait for it, and use what
+// it read. It reads only for a caller whose key lets it call the
 // tool and read through the integration, of one ready to send, and at most once
 // for each integration in toolsAgainEvery (toolsAgain). A local server's tools
 // are read by the turn's own list (readLocalTools), not here. It says whether
@@ -515,24 +541,53 @@ func (a *API) readAgain(r *http.Request, name string) bool {
 			continue
 		}
 		if !c.Decide(useOf(rec.Name, rec.MCP.Tools[i].Kind)).Allow || !c.Decide(useOf(rec.Name, integration.KindRead)).Allow ||
-			a.unready(c, rec) != "" || a.edge(c).Usable(rec) != nil || !a.toolsAgain.take(rec.Name, a.cfg.Now()) {
+			a.unready(c, rec) != "" || a.edge(c).Usable(rec) != nil {
 			return false
 		}
-		listed, why, err := a.readTools(r, rec, outsideLimit)
-		if err != nil || why != "" {
+		done, ok := a.toolsAgain.reading(r.Context(), rec.Name)
+		if !ok {
 			return false
 		}
-		if err := a.keepTools(r, listed.Record); err != nil {
+		defer done()
+		served := func() bool {
+			now, _ := a.cfg.Integrations.Get(rec.Name)
+			_, is := now.ServedTool(name)
+			return is
+		}
+		if served() {
+			return true // whoever read before this call found it
+		}
+		if !a.toolsAgain.take(rec.Name, a.cfg.Now) {
+			return false
+		}
+		if _, _, why, err := a.readRemote(r, rec); err != nil {
 			if a.cfg.Logf != nil {
 				a.cfg.Logf("integration.tools_not_kept name=%s", rec.Name)
 			}
 			return false
+		} else if why != "" {
+			return false
 		}
-		now, _ := a.cfg.Integrations.Get(rec.Name)
-		_, served := now.ServedTool(name)
-		return served
+		return served()
 	}
 	return false
+}
+
+// readRemote reads the tools of rec, whose server control calls, and keeps
+// them. The caller is their only reader (toolsAgain.reading). It reads for the
+// integration as it is kept now, which may have another secret than rec had
+// when its reader began to wait: at is that record. A caller that goes away does not
+// cut the read short: the record would then say that the service failed.
+func (a *API) readRemote(r *http.Request, rec integration.Record) (at integration.Record, listed integration.Listed, why string, err error) {
+	if now, kept := a.cfg.Integrations.Get(rec.Name); kept && now.Same(rec) {
+		rec = now
+	}
+	r = r.WithContext(context.WithoutCancel(r.Context()))
+	listed, why, err = a.readTools(r, rec, outsideLimit)
+	if err == nil && why == "" {
+		err = a.keepTools(r, listed.Record)
+	}
+	return rec, listed, why, err
 }
 
 // checkIntegration is what an add and a set of a secret end with: it reads the
@@ -541,21 +596,26 @@ func (a *API) readAgain(r *http.Request, name string) bool {
 // were. It asks for the secret only, not for what a runner must have: it goes
 // from control, and the integration is then ready as soon as a runner has that.
 // A local server's are not read here: no turn asks, so there is no runner.
-// It holds no lock: the service may take its time. Its error is the
-// caller's key revoked, or the record or the store unread.
+// It holds no lock, but the one that makes it the only reader of these tools:
+// the service may take its time. Its error is the caller's key revoked, or the
+// record or the store unread.
 func (a *API) checkIntegration(r *http.Request, rec integration.Record) (IntegrationView, error) {
 	var read ToolsRead
 	why := ""
 	if rec.MCP != nil && !rec.Local() && a.edge(callerOf(r)).Usable(rec) == nil {
-		listed, failed, err := a.readTools(r, rec, outsideLimit)
-		if err == nil && failed == "" {
-			read = ToolsRead{Unlisted: listed.Missing, Refused: listed.Refused}
-			err = a.keepTools(r, listed.Record)
+		done, ok := a.toolsAgain.reading(r.Context(), rec.Name)
+		if !ok {
+			return IntegrationView{}, r.Context().Err() // the caller went away
 		}
+		at, listed, failed, err := a.readRemote(r, rec)
+		done()
 		if err != nil {
 			return IntegrationView{}, err
 		}
-		why = failed
+		if failed == "" {
+			read = ToolsRead{Unlisted: listed.Missing, Refused: listed.Refused}
+		}
+		rec, why = at, failed
 	}
 	now, kept := a.cfg.Integrations.Get(rec.Name)
 	if !kept {

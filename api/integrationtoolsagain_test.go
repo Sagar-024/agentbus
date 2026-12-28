@@ -1,13 +1,17 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/staysup/agentbus/testwait"
 )
 
 // toolsAgainEnv is saveEnv whose service lists get_me as says holds ("": no
@@ -170,5 +174,55 @@ func TestReadAnIntegrationsToolsAgain(t *testing.T) {
 	}
 	if f.toolCalls != 0 {
 		t.Fatalf("%d tool calls sent", f.toolCalls)
+	}
+}
+
+// The tools of one integration are read by one reader at a time. A second call
+// of a tool that is not listed yet, made while the first reads, waits for it and
+// uses what it read; and the caller of the first going away does not cut the
+// read short, so the record never says the service failed when it did not.
+func TestOneReaderOfAnIntegrationsToolsAtATime(t *testing.T) {
+	var says atomic.Value
+	var lists atomic.Int64
+	says.Store("")
+	var f *fakeService
+	asked, answer := make(chan struct{}), make(chan struct{})
+	var hold atomic.Bool
+	front := listing(&f, &says, func() {
+		lists.Add(1)
+		if hold.CompareAndSwap(true, false) {
+			asked <- struct{}{}
+			<-answer
+		}
+	})
+	e, f := saveEnv(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { front.ServeHTTP(w, r) }), "")
+	saveSecret(t, e, token, intMarked)
+	says.Store("Who I am.")
+	hold.Store(true)
+	call := func(ctx context.Context) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", e.srv.URL+"/api/v0/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"gh_get_me","arguments":{}}}`)).WithContext(ctx)
+		req.Header.Set("Authorization", "Bearer "+mcpWriteTok)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		w := httptest.NewRecorder()
+		e.api.ServeHTTP(w, req)
+		return w
+	}
+	ctx, away := context.WithCancel(context.Background())
+	first, second := make(chan struct{}), make(chan string, 1)
+	go func() { defer close(first); call(ctx) }()
+	testwait.Recv(t, "the first call's read", asked)
+	go func() { second <- call(context.Background()).Body.String() }()
+	away()
+	answer <- struct{}{}
+	testwait.Recv2(t, "the first call's end", first)
+	if got := testwait.Recv(t, "the second call's answer", second); strings.Contains(got, `"isError":true`) || !strings.Contains(got, `"result"`) {
+		t.Fatalf("the call that waited: %s", got)
+	}
+	if lists.Load() != 2 {
+		t.Fatalf("two calls at once read the tools %d times", lists.Load()-1)
+	}
+	if v := getGH(t, e, token); !v.Ready || len(v.Unserved) != 0 {
+		t.Fatalf("after a caller went away: %+v", v.IntegrationState)
 	}
 }
