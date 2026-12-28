@@ -30,6 +30,7 @@ import (
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/folders"
 	"github.com/staysup/agentbus/harness"
+	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/isolation"
 	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/queue"
@@ -67,6 +68,10 @@ type Config struct {
 	// named after the session (scratch.go), beside Workdir in the runner's
 	// work folder. Empty: the runner takes no such session's turn.
 	Scratch string
+	// Caches holds each agent's build and package cache, named by the key its
+	// turns act with (cache.go), beside Workdir. Empty: a turn in the box gets
+	// none, and its tools' own places are refused.
+	Caches string
 	// Settings are the policy a turn runs under. Nil: the defaults.
 	Settings settings.Store
 	// StateFile keeps the runner's id and token across restarts, so a
@@ -201,10 +206,13 @@ type Runner struct {
 	// first (holdCopy), under copiesMu.
 	copiesMu sync.Mutex
 	copies   map[workspace.CopyKey][]*copyHolder
+	// cacheUse is the turns running with each agent's cache, by the key they
+	// act with (cache.go).
+	cacheUse uses[string]
 	// agentUse is the turns running in each agent's own home, and homesMu is
 	// held for reading while the homes are probed and for writing while one
 	// is removed (removals.go).
-	agentUse agentUse
+	agentUse uses[ids.AgentID]
 	homesMu  sync.RWMutex
 	down     retry // the take loops' wait while control does not answer
 	// entries are the outbox entries' locks and paces, by attempt
@@ -1882,6 +1890,14 @@ func (r *Runner) work(ctx context.Context, job queue.Job, a queue.Attempt) {
 		}
 		defer r.agentUse.leave(ag)
 	}
+	// Its use of its agent's cache, which nothing clears until it ends.
+	if key := job.Spec.AgentKey; key != "" {
+		if !r.cacheUse.use(ctx, at.stale, key) {
+			return // as above
+		}
+		defer r.cacheUse.leave(key)
+		defer r.markCacheUsed(key)
+	}
 	// A turn control stamped for a wall this runner cannot build is refused
 	// before its copy is made. This only refuses: whether the turn runs in a
 	// wall, and in which shape, is read once its workspace is known (below).
@@ -2094,15 +2110,17 @@ func (r *Runner) request(ctx context.Context, at *attempt) run.Request {
 		req.Boxed = r.boxed(at)
 	} else {
 		req.Copy = true
-		// Its commands keep their caches in the workspace's own state, which
-		// Close removes, never in the person's cache folders.
-		// And its temp files in a folder of its own there, which Close
-		// removes too: the shared /tmp is not writable in the wall.
+		// Its sessions' state is in a folder of the copy's own, which Close
+		// removes.
 		if at.space != nil {
 			req.CopyOfWork = at.space.From != ""
-			req.Cache = isolation.CacheDir(at.space)
 			req.Temp = isolation.TempDir(at.space)
 		}
+	}
+	// In the box its commands keep their caches in its agent's cache on this
+	// runner, wherever the turn works, never in the person's cache folders.
+	if r.boxed(at) {
+		req.Cache = isolation.AgentCacheDir(r.cfg.Caches, sp.AgentKey)
 	}
 	// The agent's token for the API is control's, always: the engine makes
 	// none of its own (0.6.15). Its model calls carry the stand-in, not the

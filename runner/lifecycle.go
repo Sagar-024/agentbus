@@ -6,7 +6,9 @@ package runner
 // start, after each job, once a probe interval) clears what has outlived its
 // use:
 //
-//   - the caches and temps of a copy with no turn for cacheIdle;
+//   - an agent's cache with no turn of the agent for cacheIdle;
+//   - the temps of a copy with no turn for cacheIdle, and a cache an older
+//     runner left with the copy;
 //   - a session's run log not written for runLogAge.
 //
 // This file only picks candidates; each goes, or stays, by reclaimDisk
@@ -33,8 +35,11 @@ import (
 )
 
 const (
-	// cacheIdle is how long a copy goes with no turn before its caches and
-	// temps go.
+	// cacheIdle is how long a copy goes with no turn before its temps go, and
+	// an agent before its cache does. The rule is about use, never about the
+	// age of what is inside: an agent that works each day keeps a warm cache,
+	// and one build after a day away fills it again (72 s for this
+	// repository, measured 2026-12-28).
 	cacheIdle = 24 * time.Hour
 	// runLogAge is how long a session's run log goes unwritten before it
 	// goes.
@@ -61,6 +66,14 @@ func (r *Runner) tidy(ctx context.Context, now time.Time) {
 			r.reclaimDisk(ctx, candidate{kind: kind, why: whyIdle, part: p})
 		}
 	}
+	for _, key := range isolation.AgentCaches(r.cfg.Caches) {
+		if ctx.Err() != nil {
+			return
+		}
+		if now.Sub(r.cacheUsedAt(key)) >= cacheIdle {
+			r.reclaimDisk(ctx, candidate{kind: queue.StorageCaches, why: whyIdle, cache: key})
+		}
+	}
 	if s := r.cfg.Storage; s.Logs != "" {
 		for _, f := range r.oldLogs(s.Logs) {
 			if ctx.Err() != nil {
@@ -73,8 +86,8 @@ func (r *Runner) tidy(ctx context.Context, now time.Time) {
 	}
 }
 
-// rebuildable is every recorded copy's caches and temps: those in the
-// workdir and those under the temp roots outside it (Storage.TempRoots).
+// rebuildable is every recorded copy's temps, and the cache an older runner
+// left with it: those in the workdir and those under the temp roots outside it (Storage.TempRoots).
 func (r *Runner) rebuildable(workdir string) []isolation.Part {
 	var out []isolation.Part
 	for _, p := range isolation.Parts(workdir) {

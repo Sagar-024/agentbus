@@ -487,10 +487,12 @@ func runLaunchCase(t *testing.T, self string, c launchCase) string {
 		if req.Session == "" {
 			req.Folder = folder
 		}
-		// A Copy turn's own cache and temp folders, beside the copies on
-		// the runner.
+		// The agent's cache, as the runner hands it to every turn in the
+		// box, and a Copy turn's folder of session state.
+		if req.Copy || req.Boxed {
+			req.Cache = filepath.Join(data, "caches", "key_1")
+		}
 		if req.Copy {
-			req.Cache = filepath.Join(data, ".isolation", "ws_1", "cache")
 			req.Temp = filepath.Join(data, ".isolation", "ws_1", "temps")
 		}
 		fmt.Fprintf(&b, "--- turn %s harness=%q access=%q model=%q\n", req.Turn, req.Harness, req.Access, req.Model)

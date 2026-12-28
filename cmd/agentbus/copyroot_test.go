@@ -50,6 +50,7 @@ var copySources = map[string]bool{
 	"isolation.Space.Root":     true,
 	"isolation.Space.upperDir": true,
 	"isolation.CacheDir":       true,
+	"isolation.AgentCacheDir":  true,
 	"isolation.TempDir":        true,
 }
 
@@ -72,6 +73,10 @@ var copyAllowed = []string{
 	// below it, never the folder it is made in.
 	"run/run.go Engine.start os.Lstat",
 	"run/run.go Engine.start os.Mkdir",
+	// Measures an agent's cache before it is cleared, with no turn using it
+	// (cacheUse): WalkDir follows no link, not at the cache's own name, which
+	// no turn can swap, nor below it.
+	"runner/storage.go diskBytes filepath.WalkDir",
 	// Records the folder's path in the store; opens nothing.
 	"run/run.go turnSink.Emit store.EnsureDirectWorkspace",
 	// An Lstat of .git at the copy's top and in the runner's folders above

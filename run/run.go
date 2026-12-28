@@ -312,7 +312,10 @@ type Engine struct {
 	// agentHomes gives each agent's home one owner while it is made
 	// (agenthome.go).
 	agentHomes agentHomeLocks
-	temps      turnTemps // the live walled turns' temp folders (turntemp.go)
+	// caches gives each agent's cache one owner while a turn's start writes
+	// in it (cacheLocks).
+	caches cacheLocks
+	temps  turnTemps // the live walled turns' temp folders (turntemp.go)
 }
 
 // New returns the engine. It closes every turn's hold that the service's
@@ -457,9 +460,8 @@ type Request struct {
 	Copy bool
 	// Boxed is the box for a turn in the folder as it is (Copy false): every
 	// process of it runs in a Copy wall around that folder. With no workspace
-	// state of its own on the runner, its caches and its harness's session
-	// state are in its own temp folder and go when it ends (Cache and Temp are
-	// not read). False with Copy false is a turn with no wall: the runner says
+	// state of its own on the runner, its harness's session state is in its own
+	// temp folder and goes when it ends (Temp is not read). False with Copy false is a turn with no wall: the runner says
 	// so only for a job control says has none.
 	Boxed bool
 	// WallNoSockets is the shape of a walled turn's wall: Unix sockets closed
@@ -467,10 +469,11 @@ type Request struct {
 	// its wall probe that allowed the turn, and the engine hands it to what
 	// builds the wall (Wall.NoSockets); nothing reads the probe again.
 	WallNoSockets bool
-	// Cache is a Copy turn's own cache folder, in its workspace's state on
-	// the runner (isolation.CacheDir), made at the turn's start if it is not
-	// there. Its tools' cache variables point there (cacheEnv), so Close
-	// removes what they kept. "" leaves them as they are.
+	// Cache is a walled turn's agent's cache folder on the runner
+	// (isolation.AgentCacheDir), made at the turn's start if it is not there.
+	// Its tools' cache variables point there (cacheEnv). Every walled turn of
+	// the agent has the same one, several at once, and it stays when the turn
+	// ends: the runner clears it. "" leaves the variables as they are.
 	Cache string
 	// Temp is a walled turn's workspace's folder of its sessions' own state
 	// folders, in its state on the runner (isolation.TempDir): a harness
@@ -1085,7 +1088,7 @@ type turn struct {
 	scratch                  string // the session whose scratch the folder is (Request.Scratch)
 	walled                   bool   // every process of it runs in a wall (Config.Wall): copy, or Request.Boxed
 	wallNoSockets            bool   // its wall closes Unix sockets (Request.WallNoSockets)
-	cache                    string // Copy mode: the session's own cache folder (Request.Cache)
+	cache                    string // its agent's cache folder (Request.Cache)
 	temp                     string // Copy mode: the workspace's folder of session state folders (Request.Temp)
 	folderRef                string // the person's folder, by its reference
 	id                       string // the turn id
@@ -1330,7 +1333,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 		turnTemp = tmp
 		turnTempMade()
 		if !t.copy {
-			t.cache, t.temp = filepath.Join(tmp.path, "cache"), filepath.Join(tmp.path, "state")
+			t.temp = filepath.Join(tmp.path, "state")
 		}
 	}
 	// loginDir is the turn's own login folder (borrowsLogin), removed when
@@ -1519,17 +1522,17 @@ func (e *Engine) start(t turn) (*Turn, error) {
 			e.cfg.Logf("run.refused agent=%s reason=no_wall", t.harness)
 			return nil, refuse(http.StatusServiceUnavailable, noWall)
 		}
-		// Its tools keep their caches in the session's own cache, which
-		// Close removes, by every tool's cache variable.
+		// Its tools keep their caches in its agent's cache folder, by every
+		// tool's cache variable.
 		if t.cache != "" {
 			if err := os.MkdirAll(t.cache, 0o700); err != nil {
 				e.cfg.Logf("run.refused agent=%s reason=cache_folder", t.harness)
-				return nil, refuse(http.StatusInternalServerError, "the session's own cache folder could not be made")
+				return nil, refuse(http.StatusInternalServerError, "the agent's cache folder on this runner could not be made, so the turn did not start")
 			}
 			cmd.Env = setEnv(cmd.Env, cacheVars(t.cache, cmd.Env))
-			if err := linkCacheConfig(t.cache, hostEnv); err != nil {
+			if err := e.caches.link(t.cache, hostEnv); err != nil {
 				e.cfg.Logf("run.refused agent=%s reason=cache_config", t.harness)
-				return nil, refuse(http.StatusInternalServerError, "a tool's config could not be linked into the session's own cache folder, so the turn did not start")
+				return nil, refuse(http.StatusInternalServerError, "a tool's config could not be linked into the agent's cache folder on this runner, so the turn did not start")
 			}
 		}
 		// Its temp files go in its own temp folder, made above.
@@ -1571,7 +1574,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 		if e.cfg.WallFolders != nil {
 			own, data = e.cfg.WallFolders()
 		}
-		// The turn writes its own folders: its temp, its cache, and the
+		// The turn writes its own folders: its temp, its agent's cache, and the
 		// session's home when it runs in one. Never the person's home: of
 		// that, only each agent CLI's state (State).
 		keep := []string{tmp}

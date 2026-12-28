@@ -520,18 +520,18 @@ func (s *Space) state() string { return stateDir(s.Workdir, s.ID) }
 // dot, so it can never be a job id.
 const cachesFolder = ".caches"
 
-// CacheDir is s's own cache folder: a Copy turn's commands keep their build
-// and package caches there by default (run's cacheEnv). Close removes it with
-// the state. The folder is made by the turn that uses it. It is not in the
-// state, which holds the checkpoints a diff and an apply are made from: a
-// Copy turn writes its cache, and its wall denies everything in the data
-// folder but the way to the folders it writes, so no state folder may be on
-// that way (found in review 2026-11-28).
+// CacheDir is where the turns of a copy kept their caches before a cache was
+// its agent's (AgentCacheDir, #848). No turn writes there now. What is left
+// goes as it always did: with its copy (Close), or by the runner's disk step
+// (ClearRebuildable).
 func CacheDir(s *Space) string { return filepath.Join(s.Workdir, cachesFolder, s.ID) }
 
 // tempsFolder holds each space's own folder of session state folders, under
-// the workdir beside the caches, never in a space's state (CacheDir says
-// why). Its name starts with a dot, so it can never be a job id.
+// the workdir, never in a space's state, which holds the checkpoints a diff
+// and an apply are made from: a turn writes its temps, and its wall denies
+// everything in the runner's folder but the way to the folders it writes, so
+// no state folder may be on that way (found in review 2026-11-28). Its name
+// starts with a dot, so it can never be a job id.
 const tempsFolder = ".temps"
 
 // TempDir is s's own folder of its sessions' state folders: a harness that

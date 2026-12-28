@@ -417,9 +417,15 @@ takes no work until you approve it with the code it shows.
 |---|---|---|
 | Works in | your folder | its own copy |
 | Wall | yes; none with `box: none` | yes |
-| Can write | your folder, and the rest as Copy; anything you can with `box: none` | its own copy, temp folder, caches and home folders of its own, and a few state files of the agent tools |
+| Can write | your folder, and the rest as Copy; anything you can with `box: none` | its own copy, temp folder and home folders, its agent's build cache, and a few state files of the agent tools |
 | Can read | as Copy; anything you can with `box: none` | what you can, except AgentBus's own folders and other sessions' work |
 | Network, Docker, ssh-agent | open | open |
+
+**An agent's sessions share one build cache on each machine.** What a turn leaves
+there, such as a build output or a package, a later turn of the same agent may
+run, in another session and on another project. No other agent reads or writes
+it, and AgentBus runs nothing from it outside the box. Use separate agents for
+work you want kept apart.
 
 **An agent with `box: none` has no wall.** It runs as you. It can read and
 change AgentBus's data folder, with your stored keys and tokens and the record in

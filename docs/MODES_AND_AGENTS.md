@@ -101,7 +101,7 @@ Copy keeps the agent's writes to its own copy. It does not hide your secrets: se
 |---|---|---|
 | Works in | your folder | its own copy |
 | Wall around the agent | srt; none for an agent with `box: none` | srt |
-| Writes | your folder, and the rest as Copy; anywhere with `box: none` | its copy, its own temp folder, its caches, each agent's own state |
+| Writes | your folder, and the rest as Copy; anywhere with `box: none` | its copy, its own temp folder, its agent's cache, each agent's own state |
 | Network | open | open |
 | Docker, ssh-agent | open | open |
 | Home | yours | yours, with your setup |
@@ -135,9 +135,12 @@ back.
   asks it, as a command does. Your own "!" line runs with no wall, like your
   terminal, except in a copy, or when the key that sends it does not allow
   `Box::none`.
-- **Outside a copy, caches last one turn.** Package and build caches go in the
-  turn's temp folder, so each turn starts with empty ones. In a copy they last
-  as long as the copy.
+- **Each agent has one build cache on each machine.** Every turn of it in the box
+  uses it, in a copy, in your folder or in scratch, and so does a command it
+  hands over. A build one session made is warm in the next. No other agent reads
+  or writes it. The runner makes it, and clears it after 24 hours with no turn of
+  the agent, when the disk is tight, and when you remove the agent. It never
+  clears it while a turn of the agent runs.
 - **Not over AgentBus's own folders.** A turn in a folder that holds AgentBus's data, such as your
   home, does not start in the box: the wall cannot keep it from writing there.
 - **The runner must be up to date.** A runner of 0.7.3 or older has no wall for your folder itself. A
@@ -147,8 +150,8 @@ back.
 builds with srt: its commands, hooks, MCP servers and file tools, the same for
 every agent. The agent writes only its copy (or, in Direct, your folder; or,
 with no folder, the session's scratch), its own temp folder (`$TMPDIR`; the
-shared `/tmp` is not writable), the session's package and build caches, and each
-agent's own state. Everything else is refused, and on a Mac refused writes are
+shared `/tmp` is not writable), its agent's package and build cache, and each
+agent tool's own state. Everything else is refused, and on a Mac refused writes are
 in the record, up to 20 a turn. The turn's temp folder goes when the turn ends.
 The wall hides AgentBus's data folder (its keys and record). Your setup comes in
 read only. A turn on a tool's own login can read that tool's login, as the tool

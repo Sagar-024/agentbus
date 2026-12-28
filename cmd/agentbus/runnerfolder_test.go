@@ -53,7 +53,7 @@ func TestMakeWork(t *testing.T) {
 	if homes != filepath.Join(root, "work", "homes", "sessions") {
 		t.Fatalf("session homes at %s", homes)
 	}
-	for _, d := range []string{"work/copies", "work/homes/sessions", "work/homes/agents"} {
+	for _, d := range []string{"work/copies", "work/caches", "work/homes/sessions", "work/homes/agents"} {
 		if fi, err := os.Stat(filepath.Join(root, d)); err != nil || !fi.IsDir() {
 			t.Errorf("%s: %v", d, err)
 		}

@@ -119,7 +119,7 @@ then on an agent that needs a place of its own works in scratch and opens a pull
 request. In 0.7.6 both still work as described here.
 
 **The box.** AgentBus runs the whole agent inside a wall. It can write where it
-works, its own temp and cache folders, and its harness's own state files. The box
+works, its own temp folder, its agent's cache, and its harness's own state files. The box
 is a guard against mistakes. It does not hide your secrets: the agent reads what
 your terminal reads.
 An agent saved with **Runs in a box** off runs with no wall, like your terminal.
