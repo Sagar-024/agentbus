@@ -185,7 +185,8 @@ func TestXProcAKeyEndsBeforeControlHearsOfIt(t *testing.T) {
 	boxAgent(t, x, "Scout", "")
 	boxAgent(t, x, "Steward", "")
 	steps, err := json.Marshal(map[string][]map[string]string{
-		"scan the record": {{"post": `/api/v0/turns {"agent":"Scout","prompt":"below"}`, "out": asked}, {"wait": never}},
+		// In the step's scratch (scratch asker), so it waits behind the step's turn.
+		"scan the record": {{"post": `/api/v0/turns {"agent":"Scout","prompt":"below","scratch":"asker"}`, "out": asked}, {"wait": never}},
 		"below":           {{"wait": never}},
 	})
 	if err != nil {

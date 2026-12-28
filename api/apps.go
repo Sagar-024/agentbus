@@ -66,12 +66,13 @@ func startAgentApp() toolreg.Tool {
 			"Your folder is the person's folder your workspace works on: from a copy, the folder your copy came from, as it is now, without your unapplied changes. " +
 			"The workspace's mode is the agent's own, narrowed to yours when the agent's is wider: from a Copy turn a Direct agent works in a copy. " +
 			"mode asks for a narrower one; a mode wider than yours or the agent's is refused, saying why, and nothing is made. " +
-			"Its work stays in that workspace until someone applies it, and it never holds up your own session: your next message runs at once. " +
+			"A Direct agent's edits land in the folder at once. A Copy agent's stay in its copy until someone applies them. " +
+			"It never holds up your own session: your next message runs at once. " +
 			askedTimeLimit + "timeout_minutes sets another. " +
 			"The reply names the new turn, session, workspace and message (the id of your ask) at once. Its result comes back to your session as a later turn, once, when its work is done: end your turn, and do not wait or poll for it. " +
 			"report every sends you each of its turns instead; report none sends nothing, and you read its session through read_api. " +
 			"To follow up, use ask_agent with the session the reply gave you. " +
-			"Use ask_agent instead for an agent that should see your unapplied work or answer a question about it, and always in a session with no folder: this tool needs one.",
+			"In a session with no folder, use ask_agent: this tool needs a folder. ask_agent with no place gives the agent an empty scratch of its own.",
 		Inputs: map[string]any{
 			"type": "object",
 			"properties": map[string]any{

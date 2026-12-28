@@ -95,26 +95,31 @@ func TestXProcAFirstTurnWithNoFolder(t *testing.T) {
 	}
 }
 
-// An agent asked from a session with no folder, and a command it hands over,
-// work in the same scratch, and their results come back to it.
+// An agent asked from a session with no folder with scratch asker, and a
+// command it hands over, work in the same scratch. One asked with no place
+// works in a scratch of its own, on the same machine. Every result comes back
+// to the asker.
 func TestXProcAskedFromScratch(t *testing.T) {
 	t.Parallel()
-	for _, tool := range []string{"ask_agent", "run_command"} {
-		t.Run(tool, func(t *testing.T) {
+	for _, name := range []string{"ask_agent", "ask_agent asker", "run_command"} {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			x := startServerEnv(t, nil, "claude")
 			lead := boxAgent(t, x, "Lead", "")
 			helper := boxAgent(t, x, "Helper", "")
-			in := map[string]any{"agent": helper, "prompt": "help"}
-			if tool == "run_command" {
-				in = map[string]any{"command": "echo made > by-command.txt"}
+			tool, in := "ask_agent", map[string]any{"agent": helper, "prompt": "help"}
+			switch name {
+			case "ask_agent asker":
+				in["scratch"] = "asker"
+			case "run_command":
+				tool, in = "run_command", map[string]any{"command": "echo made > by-command.txt"}
 			}
 			args, _ := json.Marshal(map[string]any{"name": tool, "arguments": in})
 			out := filepath.Join(t.TempDir(), "mcp-out")
 			x.setAgentEnv("ABTEST_FAKE_MARK=made.txt", "ABTEST_FAKE_MCP_PROMPT=ask it", "ABTEST_FAKE_MCP="+string(args), "ABTEST_FAKE_MCP_OUT="+out)
 			x.addRunner("one")
 			st := firstOf(t, x, lead, "ask it")
-			var asked string
+			var asked, askedSession string
 			if tool == "run_command" {
 				asked = commandOf(t, out)
 			} else {
@@ -127,14 +132,25 @@ func TestXProcAskedFromScratch(t *testing.T) {
 				if isErr {
 					t.Fatalf("ask_agent: %s", text)
 				}
-				asked = askedTurn(t, text).Turn
+				a := askedTurn(t, text)
+				asked, askedSession = a.Turn, a.Session
 			}
 			if state, why := waitEndedState(t, x, asked); state != queue.TurnCompleted {
 				t.Fatalf("the asked turn: %s %q", state, why)
 			}
+			want := []string{st.Session}
+			if name == "ask_agent" {
+				want = append(want, askedSession)
+			}
 			dirs, err := os.ReadDir(scratchIn(workOf(x.runnerHomes["one"])))
-			if err != nil || len(dirs) != 1 || dirs[0].Name() != st.Session {
-				t.Fatalf("scratch folders: %v (%v), want the asker's alone", dirs, err)
+			var got []string
+			for _, d := range dirs {
+				got = append(got, d.Name())
+			}
+			slices.Sort(got)
+			slices.Sort(want)
+			if err != nil || !slices.Equal(got, want) {
+				t.Fatalf("scratch folders: %v (%v), want %v", got, err, want)
 			}
 			if dir, _ := scratchOn(x, "one", st.Session); tool == "run_command" {
 				if _, err := os.Stat(filepath.Join(dir, "by-command.txt")); err != nil {
@@ -161,7 +177,8 @@ func TestXProcScratchGoesWithItsLastSession(t *testing.T) {
 	t.Parallel()
 	x := startServerEnv(t, nil, "claude")
 	lead, helper := boxAgent(t, x, "Lead", ""), boxAgent(t, x, "Helper", "")
-	args, _ := json.Marshal(map[string]any{"name": "ask_agent", "arguments": map[string]any{"agent": helper, "prompt": "help"}})
+	// The child shares the parent's scratch (scratch asker), so the scratch has two sessions.
+	args, _ := json.Marshal(map[string]any{"name": "ask_agent", "arguments": map[string]any{"agent": helper, "prompt": "help", "scratch": "asker"}})
 	out := filepath.Join(t.TempDir(), "mcp-out")
 	x.setAgentEnv("ABTEST_FAKE_MARK=made.txt", "ABTEST_FAKE_MCP_PROMPT=ask it", "ABTEST_FAKE_MCP="+string(args), "ABTEST_FAKE_MCP_OUT="+out)
 	x.addRunner("one")

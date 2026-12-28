@@ -1030,7 +1030,14 @@ func TestAnAnswerIsNoMoreThanItsAction(t *testing.T) {
 // asks is a turn asked for with the token of turn by, in a session of its own.
 func (x *autoEnv) asks(t *testing.T, by, agent string) queue.Job {
 	t.Helper()
-	code, raw := with(t, x.env, "tok_"+by, "POST", "/api/v0/turns", `{"agent":"`+agent+`","prompt":"below `+by+`"}`)
+	// Where the asker works, as an ask with no place opened it before scratch
+	// own became the default for a turn in a scratch: these tests are of what is
+	// below a turn, not of the place.
+	place := ""
+	if turnJob(t, x.env, by).Spec.Scratch != "" {
+		place = `,"scratch":"asker"`
+	}
+	code, raw := with(t, x.env, "tok_"+by, "POST", "/api/v0/turns", `{"agent":"`+agent+`","prompt":"below `+by+`"`+place+`}`)
 	var st Started
 	if code != http.StatusAccepted || json.Unmarshal([]byte(raw), &st) != nil {
 		t.Fatalf("ask as %s: %d %s", by, code, raw)
