@@ -256,9 +256,13 @@ func TestStartRetryKeepsTheWholeLoginChoice(t *testing.T) {
 // turn on the person's own login starts there as before.
 func TestAnOlderRunnerStartsNoTurnInAnAgentsHome(t *testing.T) {
 	const agent = ids.AgentID("a_0123456789abcdef")
-	for _, c := range []struct{ home, want string }{
-		{queue.HomeAgent, OlderLends("r")},
-		{"", ""},
+	for _, c := range []struct {
+		home, want string
+		chosen     bool // an older control had chosen the person's login, and its answer was lost
+	}{
+		{queue.HomeAgent, OlderLends("r"), false},
+		{queue.HomeAgent, OlderLends("r"), true},
+		{"", "", false},
 	} {
 		srv, q := newServerQ(t)
 		e := enroll(t, srv, 1)
@@ -273,6 +277,14 @@ func TestAnOlderRunnerStartsNoTurnInAnAgentsHome(t *testing.T) {
 		var taken TakenWork
 		if code := send(t, srv, e.Token, "POST", "/api/v0/runner/take", TakeRequest{Protocol: ProtocolVersion, Lane: queue.LaneInteractive}, &taken); code != 200 {
 			t.Fatalf("take: %d", code)
+		}
+		if c.chosen {
+			if _, _, err := q.Start(e.Runner.ID, taken.Attempt.ID, 1, Lease); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := q.PinLogin(e.Runner.ID, taken.Attempt.ID, 1, queue.LoginChoice{Own: true}); err != nil {
+				t.Fatal(err)
+			}
 		}
 		var started AttemptStarted
 		if code := send(t, srv, e.Token, "POST", "/api/v0/runner/attempts/"+taken.Attempt.ID+"/start", AttemptCall{Number: 1, Protocol: 22}, &started); code != 200 {

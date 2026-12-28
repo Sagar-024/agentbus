@@ -53,18 +53,12 @@ func (s *Server) ownLogin(j queue.Job) bool {
 // loginChoice is the whole of control's decision for j on rn, which start
 // pins on the attempt once (queue.PinLogin): its tool's own login or a key
 // (ownLogin), on its own login which one (loginOf), and why it cannot start
-// now, on either (loginOf, signin). protocol is what the runner speaks as it
-// starts j: one that took j before control was updated may still speak an older
-// one, which could lend the person's login to a turn of an agent whose home is
-// its own (ProtocolVersion, 23), so it starts none.
-func (s *Server) loginChoice(rn queue.Runner, j queue.Job, protocol int) queue.LoginChoice {
+// now, on either (loginOf, signin).
+func (s *Server) loginChoice(rn queue.Runner, j queue.Job) queue.LoginChoice {
 	if !s.ownLogin(j) {
 		return queue.LoginChoice{Refused: s.signin(j)}
 	}
 	home, why := s.loginOf(rn, j)
-	if home && protocol < MinProtocol {
-		why = OlderLends(rn.Name)
-	}
 	return queue.LoginChoice{Own: true, Home: home, Refused: why}
 }
 
@@ -132,8 +126,16 @@ func NotLoggedIn(info harness.Info, machine string) string {
 	return info.Label + " isn't logged in on " + machine + ". " + how + ", or give this agent a key."
 }
 
+// inOwnHome says j is a turn of an agent whose home is its own.
+func (s *Server) inOwnHome(j queue.Job) bool {
+	sp, bad := s.agentOf(j)
+	return bad == "" && sp.AgentHome == queue.HomeAgent
+}
+
 // OlderLends is the sentence a turn of an agent whose home is its own ends
-// with on a runner that speaks an older protocol (loginChoice).
+// with, on its tool's own login, on a runner that took it before control was
+// updated and speaks an older protocol, whose runners lent the person's login
+// to it (ProtocolVersion, 23).
 func OlderLends(machine string) string {
 	return "The AgentBus on " + machine + " is older than control's, and could run this agent on your own sign-in in place of its own. Update AgentBus there, then send again."
 }

@@ -1364,7 +1364,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request, rn queue.Runner) 
 	// the runner applies it.
 	var pinned queue.LoginChoice
 	if err == nil {
-		if pinned, err = s.cfg.Queue.PinLogin(rn.ID, a.ID, a.Number, s.loginChoice(rn, j, b.Protocol)); err != nil {
+		if pinned, err = s.cfg.Queue.PinLogin(rn.ID, a.ID, a.Number, s.loginChoice(rn, j)); err != nil {
 			s.queueError(w, err)
 			return
 		}
@@ -1378,6 +1378,11 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request, rn queue.Runner) 
 	}
 	if err == nil {
 		st.Signin = pinned.Refused
+		if pinned.Own && b.Protocol < MinProtocol && s.inOwnHome(j) {
+			// Asked at every start, never pinned: the choice may be one an
+			// older control made and this start sent again.
+			st.Signin = OlderLends(rn.Name)
+		}
 		if j.Kind == queue.KindTurn {
 			rules, err := s.turnRules(rn.ID, a)
 			var se *settings.Error
