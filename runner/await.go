@@ -190,7 +190,11 @@ func (at *attempt) await(ctx context.Context, kind waitKind, try func(context.Co
 	for {
 		v := try(call)
 		if v == heard {
+			r.down.heard()
 			return awaitHeard
+		}
+		if r.retiring() {
+			r.down.unheard(time.Now())
 		}
 		if v == unusable {
 			bad.n++

@@ -194,3 +194,37 @@ func TestTrimEndsAtOnceWhenTheRunnerRetires(t *testing.T) {
 		t.Fatalf("the trim left %v (%v), want the turn it did not get to check", turns, err)
 	}
 }
+
+// A runner that retires takes nothing more, so its jobs' own calls tell it that
+// control went away: with no answer Away counts, and an answer ends it (Codex
+// on #845: it stayed at zero, and up's retired runner waited for ever for a
+// control that stopped). On a runner that still takes, its takes say it.
+func TestRetiringRunnerHearsOfControlFromItsJobs(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		retire chan struct{}
+		want   bool
+	}{{"retiring", closed(), true}, {"taking", make(chan struct{}), false}} {
+		r := &Runner{cfg: Config{Retire: c.retire, Logf: t.Logf}}
+		again := make(chan time.Time)
+		r.clock = func(time.Duration) <-chan time.Time { return again }
+		at := &attempt{r: r, stale: make(chan struct{})}
+		answers := make(chan verdict)
+		end := make(chan awaitEnd, 1)
+		go func() {
+			end <- at.await(context.Background(), forEnd, func(context.Context) verdict { return <-answers })
+		}()
+		answers <- noAnswer
+		again <- time.Time{} // the wait after it is under way
+		if got := r.Away() > 0; got != c.want {
+			t.Errorf("%s, a call with no answer: away %v, want %v", c.name, got, c.want)
+		}
+		answers <- heard
+		if e := testwait.Recv(t, "the wait ends", end); e != awaitHeard {
+			t.Errorf("%s: the wait ended %v", c.name, e)
+		}
+		if r.Away() != 0 {
+			t.Errorf("%s: control answered, and it still reads away", c.name)
+		}
+	}
+}
