@@ -33,9 +33,10 @@ leaves the box: model calls, tools, delivery.
     fix it. It never quietly uses something else in its place. A fallback hides
     the error and the edge. Failing closed is not a fallback: hiding everything
     after a secret's name when unsure, or keeping the box on, is safe and can
-    be seen. Nor is a default that is written down and shown. Taking a fallback
-    out is a fix, not a new limit (principle 28): the work it carried never ran
-    as asked.
+    be seen. Nor is a default, written down and shown, for a choice nobody made;
+    a choice that was made is never swapped for one. Taking a fallback out is a
+    fix, not a new limit (principle 28): the work it carried never ran as
+    asked.
 7. **Nothing leaves the box with your authority except through an edge that
    checks it and records it.** Model calls pass the gateway, tools the tools
    edge, results delivery (a pull request, a push, a post, or Apply to a
