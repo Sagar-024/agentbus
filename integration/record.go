@@ -114,8 +114,8 @@ type MCP struct {
 type ServerTool struct {
 	Name        string         `json:"name" doc:"The tool's name at the server, such as create_pull_request. A turn calls it as <integration>_<name>."`
 	Kind        string         `json:"kind" doc:"What it does, from the package: tool:read, tool:write, tool:send or tool:delete."`
-	Description string         `json:"description,omitempty" doc:"The server's description, from the last read of its tools that succeeded: at the add, at a set of the secret since, or, with its server on the runner's own machine, as a turn first listed its tools."`
-	Inputs      map[string]any `json:"inputs,omitempty" doc:"The server's input schema, from the last read of its tools that succeeded: at the add, at a set of the secret since, or, with its server on the runner's own machine, as a turn first listed its tools. Absent: the server did not list the tool then, or AgentBus refused its description or schema for holding a credential, and the tool is not served."`
+	Description string         `json:"description,omitempty" doc:"The server's description, from the last read of its tools that succeeded: at the add, at a set of the secret since, as they were read again (POST /api/v0/integrations/{id}/tools, or a call of a tool not listed), or, with its server on the runner's own machine, as a turn first listed its tools."`
+	Inputs      map[string]any `json:"inputs,omitempty" doc:"The server's input schema, from the last read of its tools that succeeded: at the add, at a set of the secret since, as they were read again (POST /api/v0/integrations/{id}/tools, or a call of a tool not listed), or, with its server on the runner's own machine, as a turn first listed its tools. Absent: the server did not list the tool then, or AgentBus refused its description or schema for holding a credential, and the tool is not served."`
 }
 
 // HTTP is an integration's pass-through form.

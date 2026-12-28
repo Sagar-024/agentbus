@@ -102,7 +102,7 @@ func (e *Edge) callLocal(ctx context.Context, rec Record, tool string, args map[
 		return LocalAnswer{}, &Refused{Why: noTurn, NotSent: true}
 	}
 	if why := e.Live.Refusal(false); why != "" {
-		return LocalAnswer{}, &Refused{Why: why, NotSent: true}
+		return LocalAnswer{}, &Refused{Why: why, NotSent: true, Ended: true}
 	}
 	ans, runner, err := e.Local(ctx, LocalCall{Integration: rec.Name, Endpoint: rec.MCP.Endpoint, Headers: rec.MCP.Headers, Tool: tool, Args: args, Live: e.Live})
 	if err != nil {

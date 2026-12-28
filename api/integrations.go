@@ -430,7 +430,11 @@ func (a *API) refreshIntegration(w http.ResponseWriter, r *http.Request, id stri
 	// The one check of the caller, whole (queue.By), before anything is said
 	// or sent: a read that has nothing to send, or nothing to keep, still
 	// answers no caller that has ended.
-	if a.writeKeyEnded(w, r, a.withLive(r, func() error { return nil })) {
+	if a.integrationFailed(w, r, a.withLive(r, func() error { return nil })) {
+		return
+	}
+	if why := a.mayStillSend(callerOf(r)).Refusal(false); why != "" {
+		writeError(w, http.StatusConflict, why) // a turn that was stopped
 		return
 	}
 	rec, ok := a.cfg.Integrations.Get(id) // a nil store has none
@@ -463,33 +467,53 @@ func (a *API) refreshIntegration(w http.ResponseWriter, r *http.Request, id stri
 // after one may read again.
 const toolsAgainEvery = 10 * time.Minute
 
-// toolsAgain is control's own work on the lists of integrations' tools, by
-// name, which no other part reads: when readAgain last read each, one entry for
-// each read within toolsAgainEvery, and who reads one now (reading).
+// toolsAgain is control's own work on the lists of integrations' tools, which no
+// other part reads: when readAgain last read each integration's, by name, one
+// entry for each read within toolsAgainEvery, and who reads one now (reading).
 type toolsAgain struct {
 	mu   sync.Mutex
 	at   map[string]time.Time
-	busy map[string]chan struct{}
+	busy map[toolsRead]*readers
 }
 
-// reading waits until nobody else reads the tools of the integration name, and
-// is the only reader until done. So a list read earlier never takes the place
-// of one read later. ok is false when ctx ended first.
-func (t *toolsAgain) reading(ctx context.Context, name string) (done func(), ok bool) {
+// toolsRead is an integration at one version of its secret: one read of its tools.
+type toolsRead struct{ name, secretVersion string }
+
+// readers are who reads the tools of one toolsRead, or waits to.
+type readers struct {
+	turn chan struct{} // held by the one that reads
+	n    int           // how many read or wait, under toolsAgain.mu
+}
+
+// reading waits until nobody else reads the tools of rec at its version of the
+// secret, and is the only reader until done. So a list read earlier never takes
+// the place of one read later. A read with a secret replaced since holds nobody
+// up: what it reads is not kept (Store.Refresh). ok is false when ctx ended first.
+func (t *toolsAgain) reading(ctx context.Context, rec integration.Record) (done func(), ok bool) {
+	of := toolsRead{rec.Name, rec.SecretVersion}
 	t.mu.Lock()
 	if t.busy == nil {
-		t.busy = map[string]chan struct{}{}
+		t.busy = map[toolsRead]*readers{}
 	}
-	one := t.busy[name]
-	if one == nil {
-		one = make(chan struct{}, 1)
-		t.busy[name] = one
+	in := t.busy[of]
+	if in == nil {
+		in = &readers{turn: make(chan struct{}, 1)}
+		t.busy[of] = in
 	}
+	in.n++
 	t.mu.Unlock()
+	leave := func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if in.n--; in.n == 0 {
+			delete(t.busy, of)
+		}
+	}
 	select {
-	case one <- struct{}{}:
-		return func() { <-one }, true
+	case in.turn <- struct{}{}:
+		return func() { <-in.turn; leave() }, true
 	case <-ctx.Done():
+		leave()
 		return nil, false
 	}
 }
@@ -523,7 +547,8 @@ func (t *toolsAgain) take(name string, clock func() time.Time) bool {
 // call, with the secret kept, and keeps what it read; a read that fails keeps
 // the list there was. Calls that come while it reads wait for it, and use what
 // it read. It reads only for a caller whose key lets it call the
-// tool and read through the integration, of one ready to send, and at most once
+// tool and read through the integration, and who may still send, of one ready to
+// send, and at most once
 // for each integration in toolsAgainEvery (toolsAgain). A local server's tools
 // are read by the turn's own list (readLocalTools), not here. It says whether
 // the integration serves name now.
@@ -541,10 +566,10 @@ func (a *API) readAgain(r *http.Request, name string) bool {
 			continue
 		}
 		if !c.Decide(useOf(rec.Name, rec.MCP.Tools[i].Kind)).Allow || !c.Decide(useOf(rec.Name, integration.KindRead)).Allow ||
-			a.unready(c, rec) != "" || a.edge(c).Usable(rec) != nil {
+			a.unready(c, rec) != "" || a.edge(c).Usable(rec) != nil || c.live(a) != nil {
 			return false
 		}
-		done, ok := a.toolsAgain.reading(r.Context(), rec.Name)
+		done, ok := a.toolsAgain.reading(r.Context(), rec)
 		if !ok {
 			return false
 		}
@@ -557,10 +582,12 @@ func (a *API) readAgain(r *http.Request, name string) bool {
 		if served() {
 			return true // whoever read before this call found it
 		}
-		if !a.toolsAgain.take(rec.Name, a.cfg.Now) {
+		// Asked again after the wait, before the one read in toolsAgainEvery is
+		// counted: what may not read does not use it up.
+		if c.live(a) != nil || !a.stillReadable(c, rec) || !a.toolsAgain.take(rec.Name, a.cfg.Now) {
 			return false
 		}
-		if _, _, why, err := a.readRemote(r, rec); err != nil {
+		if _, why, err := a.readRemote(r, rec); err != nil {
 			if a.cfg.Logf != nil {
 				a.cfg.Logf("integration.tools_not_kept name=%s", rec.Name)
 			}
@@ -573,21 +600,25 @@ func (a *API) readAgain(r *http.Request, name string) bool {
 	return false
 }
 
+// stillReadable says rec is the integration kept, at the version of its secret
+// kept, with what a read of its tools needs: it may have been removed, or its
+// secret set again, while its reader waited (toolsAgain.reading).
+func (a *API) stillReadable(c *caller, rec integration.Record) bool {
+	now, kept := a.cfg.Integrations.Get(rec.Name)
+	return kept && now.Same(rec) && now.SecretVersion == rec.SecretVersion && a.edge(c).Usable(rec) == nil
+}
+
 // readRemote reads the tools of rec, whose server control calls, and keeps
-// them. The caller is their only reader (toolsAgain.reading). It reads for the
-// integration as it is kept now, which may have another secret than rec had
-// when its reader began to wait: at is that record. A caller that goes away does not
-// cut the read short: the record would then say that the service failed.
-func (a *API) readRemote(r *http.Request, rec integration.Record) (at integration.Record, listed integration.Listed, why string, err error) {
-	if now, kept := a.cfg.Integrations.Get(rec.Name); kept && now.Same(rec) {
-		rec = now
-	}
+// them. The caller is their only reader (toolsAgain.reading), and rec is
+// stillReadable. A caller that goes away does not cut the read short: the
+// record would then say that the service failed.
+func (a *API) readRemote(r *http.Request, rec integration.Record) (listed integration.Listed, why string, err error) {
 	r = r.WithContext(context.WithoutCancel(r.Context()))
 	listed, why, err = a.readTools(r, rec, outsideLimit)
 	if err == nil && why == "" {
 		err = a.keepTools(r, listed.Record)
 	}
-	return rec, listed, why, err
+	return listed, why, err
 }
 
 // checkIntegration is what an add and a set of a secret end with: it reads the
@@ -603,19 +634,23 @@ func (a *API) checkIntegration(r *http.Request, rec integration.Record) (Integra
 	var read ToolsRead
 	why := ""
 	if rec.MCP != nil && !rec.Local() && a.edge(callerOf(r)).Usable(rec) == nil {
-		done, ok := a.toolsAgain.reading(r.Context(), rec.Name)
+		done, ok := a.toolsAgain.reading(r.Context(), rec)
 		if !ok {
 			return IntegrationView{}, r.Context().Err() // the caller went away
 		}
-		at, listed, failed, err := a.readRemote(r, rec)
-		done()
-		if err != nil {
-			return IntegrationView{}, err
+		defer done()
+		// Else it was removed, or its secret set again, while this waited: the
+		// answer says how it stands now.
+		if a.stillReadable(callerOf(r), rec) {
+			listed, failed, err := a.readRemote(r, rec)
+			if err != nil {
+				return IntegrationView{}, err
+			}
+			if failed == "" {
+				read = ToolsRead{Unlisted: listed.Missing, Refused: listed.Refused}
+			}
+			why = failed
 		}
-		if failed == "" {
-			read = ToolsRead{Unlisted: listed.Missing, Refused: listed.Refused}
-		}
-		rec, why = at, failed
 	}
 	now, kept := a.cfg.Integrations.Get(rec.Name)
 	if !kept {
@@ -735,7 +770,7 @@ func (a *API) readTools(r *http.Request, rec integration.Record, limit time.Dura
 		why = callFailed
 		var ref *integration.Refused
 		if errors.As(err, &ref) {
-			why = ref.Why
+			why, ic.ended = ref.Why, ref.Ended
 		}
 	}
 	ic.completed(listed.Status, listed.Bytes, why)
@@ -1049,6 +1084,9 @@ type integrationCall struct {
 	sent int64
 	// step is the step of a run that makes the call; nil for any other caller.
 	step *event.Origin
+	// ended: its caller's end cut it short, so it says nothing of the service
+	// (Store.LastIntegrationCall).
+	ended bool
 }
 
 func (a *API) newIntegrationCall(r *http.Request, c *caller, rec integration.Record, name, kind string) *integrationCall {
@@ -1095,6 +1133,9 @@ func (ic *integrationCall) requested() error {
 func (ic *integrationCall) completed(status int, bytes int64, why string) {
 	e := ic.event(event.IntegrationCompleted)
 	e.Status, e.IntegrationBytes, e.Error = status, bytes, why
+	if ic.ended {
+		e.ErrorOf = &event.ErrorOf{Author: event.ErrorAgentBus, Kind: event.WhyStopped}
+	}
 	ms := ic.a.cfg.Now().Sub(ic.start).Milliseconds()
 	e.LatencyMS = &ms
 	if _, _, err := ic.a.cfg.Store.Append(e); err != nil && ic.a.cfg.Logf != nil {
@@ -1145,6 +1186,7 @@ func (a *API) runIntegration(r *http.Request, st servedTool, args map[string]any
 		why, told := callFailed, callFailed
 		if errors.As(err, &ref) {
 			why, told = ref.Why, a.told(c, rec, ref)
+			ic.ended = ref.Ended
 		}
 		ic.completed(ans.Status, ans.Bytes, why)
 		return toolFail("The call through the integration " + rec.Name + " did not complete: " + told)
@@ -1217,6 +1259,7 @@ func (a *API) integrationHTTP(w http.ResponseWriter, r *http.Request, id string)
 	case err == nil:
 		ic.completed(sent.Status, sent.Bytes, "")
 	case errors.As(err, &ref):
+		ic.ended = ref.Ended
 		ic.completed(sent.Status, sent.Bytes, ref.Why)
 		switch {
 		case ref.Status != 0:

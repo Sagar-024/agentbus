@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -11,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/staysup/agentbus/event"
+	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/testwait"
 )
 
@@ -224,5 +227,172 @@ func TestOneReaderOfAnIntegrationsToolsAtATime(t *testing.T) {
 	}
 	if v := getGH(t, e, token); !v.Ready || len(v.Unserved) != 0 {
 		t.Fatalf("after a caller went away: %+v", v.IntegrationState)
+	}
+}
+
+// endedKeys is a key store that says why the turn ref may send nothing more,
+// once end is called.
+type endedKeys struct {
+	KeyStore
+	ref string
+	why atomic.Pointer[error]
+}
+
+func (k *endedKeys) end(why error) { k.why.Store(&why) }
+
+func (k *endedKeys) Live(team, ref string) error {
+	if why := k.why.Load(); why != nil && ref == k.ref {
+		return *why
+	}
+	return k.KeyStore.Live(team, ref)
+}
+
+// A caller that has ended reads no tools, and what its end cut short says nothing
+// of the service: the integration stays ready for everyone else, and the one read
+// in toolsAgainEvery is still there for the next caller (review P1, 2026-12-28).
+func TestACallerThatEndedSaysNothingOfTheService(t *testing.T) {
+	for name, why := range map[string]error{"its turn stopped": queue.ErrTurnStopped, "its key revoked": queue.ErrTreeRevoked, "its run stopped": queue.ErrRunEnded} {
+		t.Run(name, func(t *testing.T) {
+			var says atomic.Value
+			var lists atomic.Int64
+			says.Store("")
+			e, f := toolsAgainEnv(t, &says, &lists, &testClock{at: time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)})
+			saveSecret(t, e, token, intMarked)
+			says.Store("Who I am.")
+			keys := &endedKeys{KeyStore: e.api.cfg.Keys, ref: "t_direct"}
+			e.api.cfg.Keys = keys
+			keys.end(why)
+			if res := callGetMe(t, e, intDirectTok); res["isError"] != true {
+				t.Fatalf("a call after its end: %v", res)
+			}
+			if code, raw := with(t, e, intDirectTok, "POST", "/api/v0/integrations/gh/tools", ""); code == http.StatusOK {
+				t.Fatalf("a read after its end: %d %s", code, raw)
+			}
+			if v := getGH(t, e, token); !v.Ready || lists.Load() != 1 {
+				t.Fatalf("after them: %+v, %d reads", v.IntegrationState, lists.Load())
+			}
+			if res := callGetMe(t, e, mcpWriteTok); res["isError"] == true || f.toolCalls != 1 {
+				t.Fatalf("the next caller: %v", res)
+			}
+		})
+	}
+	t.Run("in the middle of a read", func(t *testing.T) {
+		var says atomic.Value
+		says.Store("")
+		var f *fakeService
+		var keys *endedKeys
+		front := listing(&f, &says, nil)
+		var began atomic.Bool
+		e, f := saveEnv(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if began.CompareAndSwap(true, false) { // its first request is here
+				keys.end(queue.ErrTurnStopped)
+			}
+			front.ServeHTTP(w, r)
+		}), "")
+		saveSecret(t, e, token, intMarked)
+		keys = &endedKeys{KeyStore: e.api.cfg.Keys, ref: "t_direct"}
+		e.api.cfg.Keys = keys
+		began.Store(true)
+		if res := callGetMe(t, e, intDirectTok); res["isError"] != true {
+			t.Fatalf("a call whose turn was stopped as it read: %v", res)
+		}
+		done := kindEvents(t, e, event.IntegrationCompleted)
+		if last := done[len(done)-1]; last.ErrorOf == nil || last.ErrorOf.Kind != event.WhyStopped || !strings.Contains(last.Error, "nothing more was sent") {
+			t.Fatalf("recorded: %+v", last)
+		}
+		if v := getGH(t, e, token); !v.Ready {
+			t.Fatalf("after it: %+v", v.IntegrationState)
+		}
+	})
+}
+
+// Whether the caller may act cannot be read: nothing is sent, and it says so.
+func TestAReadWhoseCallerCannotBeCheckedSendsNothing(t *testing.T) {
+	var says atomic.Value
+	var lists atomic.Int64
+	says.Store("")
+	e, _ := toolsAgainEnv(t, &says, &lists, &testClock{at: time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)})
+	saveSecret(t, e, token, intMarked)
+	e.api.cfg.Keys = &failingWithLive{KeyStore: e.api.cfg.Keys, err: errors.New("database is locked")}
+	for _, tok := range []string{token, intDirectTok} {
+		if code, raw := with(t, e, tok, "POST", "/api/v0/integrations/gh/tools", ""); code != http.StatusInternalServerError || strings.Contains(raw, "locked") {
+			t.Errorf("%d %s", code, raw)
+		}
+	}
+	if lists.Load() != 1 {
+		t.Fatalf("%d reads", lists.Load()-1)
+	}
+}
+
+// An integration removed, or whose secret was, while a read of its tools waits
+// for another is not asked, and the record holds no call of it.
+func TestAnIntegrationRemovedWhileAReadWaits(t *testing.T) {
+	for _, path := range []string{"/api/v0/integrations/gh", "/api/v0/secrets/integration/gh"} {
+		t.Run(path, func(t *testing.T) {
+			var says atomic.Value
+			var lists atomic.Int64
+			says.Store("")
+			e, _ := toolsAgainEnv(t, &says, &lists, &testClock{at: time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)})
+			saveSecret(t, e, token, intMarked)
+			rec, _ := e.api.cfg.Integrations.Get("gh")
+			release, ok := e.api.toolsAgain.reading(context.Background(), rec)
+			if !ok {
+				t.Fatal("not the reader")
+			}
+			was := len(kindEvents(t, e, event.IntegrationRequested))
+			ended := make(chan struct{}, 2)
+			go func() { with(t, e, token, "POST", "/api/v0/integrations/gh/tools", ""); ended <- struct{}{} }()
+			go func() {
+				rpc(t, e, mcpWriteTok, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"gh_get_me","arguments":{}}}`)
+				ended <- struct{}{}
+			}()
+			testwait.Until(t, "both wait", func() bool {
+				e.api.toolsAgain.mu.Lock()
+				defer e.api.toolsAgain.mu.Unlock()
+				return e.api.toolsAgain.busy[toolsRead{rec.Name, rec.SecretVersion}].n == 3
+			})
+			r := e.req(t, "DELETE", path, nil)
+			r.Header.Set("If-Match", "*")
+			if resp, raw := do(t, r); resp.StatusCode >= 300 {
+				t.Fatalf("remove: %d %s", resp.StatusCode, raw)
+			}
+			release()
+			testwait.Recv(t, "one's end", ended)
+			testwait.Recv(t, "the other's end", ended)
+			if n := len(kindEvents(t, e, event.IntegrationRequested)); n != was || lists.Load() != 1 {
+				t.Fatalf("%d calls recorded, %d reads", n-was, lists.Load()-1)
+			}
+			if len(e.api.toolsAgain.busy) != 0 || len(e.api.toolsAgain.at) != 0 {
+				t.Fatalf("left behind: %v %v", e.api.toolsAgain.busy, e.api.toolsAgain.at)
+			}
+		})
+	}
+}
+
+// A step of an automation calls a tool that the service lists only since, as a
+// turn does.
+func TestAStepCallsAToolListedSince(t *testing.T) {
+	t.Parallel()
+	x, s := newSideEnv(t)
+	lists := func(is bool) { s.mu.Lock(); s.lists = is; s.mu.Unlock() }
+	lists(false)
+	if code, raw := with(t, x.env, token, "POST", "/api/v0/integrations/gh/tools", ""); code != http.StatusOK || !strings.Contains(raw, `"unserved":["list_pull_requests"]`) {
+		t.Fatalf("with no tool listed: %d %s", code, raw)
+	}
+	lists(true)
+	x.add(t, dailyFile)
+	to := x.session(t, "Writer")
+	x.r.stopAt = func(point, _ string) bool { return point == pointStarted }
+	st, err := x.api.runState(x.begin(t, token, "daily_prs_mail", `{"inputs":{"session":"`+to.Session+`"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	who, err := x.api.stepCaller(st, st.steps[0].def)
+	c, bad := x.api.callOf(st, st.steps[0].def)
+	if err != nil || bad != "" {
+		t.Fatal(err, bad)
+	}
+	if text, why := x.api.serveTool(context.Background(), who, c); why.text != "" || text == "" || s.calls() != 1 {
+		t.Fatalf("%q %+v, %d calls", text, why, s.calls())
 	}
 }
