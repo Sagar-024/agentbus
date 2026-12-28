@@ -2008,8 +2008,13 @@ func (e *Engine) start(t turn) (*Turn, error) {
 			if r := resultReason(ids.Failed(), hide...); r != "" {
 				line, said = r, true
 			}
-			if why = h.Info().Plain(line); said && why == line {
-				whose = &event.ErrorOf{Author: event.ErrorTurn} // not the plain words put in its place
+			// A sign-in that ran out says what to do by how the turn ran
+			// (signInRanOut), in AgentBus's words; else a known failure's
+			// plain words, else the agent's own line.
+			if why = signInRanOut(h.Info(), line, runnerName, t.walled, t.ownLogin, homeLogin, agentHome); why == "" {
+				if why = h.Info().Plain(line); said && why == line {
+					whose = &event.ErrorOf{Author: event.ErrorTurn} // not the plain words put in its place
+				}
 			}
 			// What is known of the kernel's memory killer while it ran: how
 			// many it stopped in the runner's cgroup, not whose.

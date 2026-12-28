@@ -29,6 +29,7 @@ package jobs
 import (
 	"github.com/staysup/agentbus/harness"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/run"
 )
 
 // ownLogin says j is a turn on its tool's own login: a turn on access
@@ -107,7 +108,7 @@ func (s *Server) loginOf(rn queue.Runner, j queue.Job) (home bool, why string) {
 			case row.Login == harness.LoginYes:
 				return true, ""
 			case row.Own && row.Login == harness.LoginNo:
-				return false, SignedOutHome(h.Info(), rn.Name, row.Line)
+				return false, run.SignedOutHome(h.Info(), rn.Name, row.Line)
 			case row.Own:
 				return true, ""
 			case row.Login == harness.LoginNo && !harness.LocalLoginInHome(h.Info()):
@@ -153,7 +154,7 @@ func NotLoggedIn(info harness.Info, machine string) string {
 // sign the agent in to its own home: the tool's own line, as the machine
 // reported it (queue.HomeLogin.Line), last, so it copies whole.
 func NotLoggedInHome(info harness.Info, machine, line string) string {
-	return info.Label + " isn't logged in on " + machine + ", in this agent's own home or for you. Give this agent a key, or sign it in. " + signInHow(machine, line)
+	return info.Label + " isn't logged in on " + machine + ", in this agent's own home or for you. Give this agent a key, or sign it in. " + run.SignInHow(machine, line)
 }
 
 // NotSignedInHome is the sentence a plan turn ends with when its agent's
@@ -162,26 +163,7 @@ func NotLoggedInHome(info harness.Info, machine, line string) string {
 // line that signs it in.
 func NotSignedInHome(info harness.Info, machine, line string) string {
 	return info.Label + " uses a login of this agent's own home on " + machine + ", and it isn't signed in there. " +
-		"Sign it in, give this agent a key, or, to use your own login, create another agent with home person and start a new session with it. " + signInHow(machine, line)
-}
-
-// SignedOutHome is the sentence a plan turn ends with when its agent's home
-// holds a login of its own and its machine's probe reads it signed out. The
-// turn never moves to the person's login in silence; an agent with home
-// person uses it. An agent's home never changes (agents.HomeFixed), and a
-// session keeps its agent. It ends with the line that signs it in again.
-func SignedOutHome(info harness.Info, machine, line string) string {
-	return info.Label + " is signed out in this agent's own home on " + machine +
-		". Sign it in again, or, to use your own login there, create another agent with home person and start a new session with it. " + signInHow(machine, line)
-}
-
-// signInHow says how to sign an agent's home in on machine: the line, when
-// the machine reported one, last.
-func signInHow(machine, line string) string {
-	if line == "" {
-		return "To sign it in, run on " + machine + " the line GET /api/v0/runners shows for its home."
-	}
-	return "To sign it in, run this on " + machine + " as you: " + line
+		"Sign it in, give this agent a key, or, to use your own login, create another agent with home person and start a new session with it. " + run.SignInHow(machine, line)
 }
 
 // NotOwnLogin is the sentence a plan turn ends with when its tool's own login
