@@ -19,12 +19,12 @@ The basic direction. Not a dated plan. Each issue sits in a milestone, so you ca
 
 - **0.7.6, tools and automations:** a tool is one action an agent can take, such as asking another agent, and you can add
   your own. An automation runs several in order: on a timer, after an event or when asked.
-- **0.7.7, notes and research:** two more integrations, so any agent can search a folder of markdown notes, or a
-  collection of research papers grouped by topic.
-- **0.7.8, agents work in your folders directly:** Copy and Apply are retired.
-- **0.7.9, work runs anywhere:** agents in containers, each turn sent to a machine that has what it needs, and sessions
+- **0.7.7, agents work without copies:** Copy and Apply are retired. An agent that needs a place of its own works in an
+  empty space and opens a pull request. OpenCode can use its own sign-in, once that is proven.
+- **0.7.8, work runs anywhere:** agents in containers, each turn sent to a machine that has what it needs, and sessions
   that move to another machine.
-- **0.7.10, folders by rule:** choose which folders each agent may read, write or not see at all.
+- **0.7.9, folders by rule:** choose which folders each agent may read, write or not see at all.
+- **0.7.10, knowledge:** any agent can search a folder of markdown notes and add to it, by your rules.
 
 ## Then
 
