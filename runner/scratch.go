@@ -7,6 +7,7 @@ package runner
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -123,7 +124,7 @@ func (r *Runner) dropEmptyScratch(at *attempt) {
 	}
 	// Looked at first, so a scratch that holds files never loses its mark, not
 	// even for the moment a stop could fall in.
-	if in, err := os.ReadDir(at.folder); err != nil || len(in) > 0 {
+	if !emptyScratch(r.cfg.Scratch, string(at.job.Spec.Scratch)) {
 		return
 	}
 	mark := r.orderPath(scratchMark(string(at.job.Spec.Scratch)))
@@ -135,6 +136,24 @@ func (r *Runner) dropEmptyScratch(at *attempt) {
 	if os.Remove(at.folder) != nil { // it refuses a folder that holds anything
 		_ = markScratch(mark) // one that fails is written by the next turn
 	}
+}
+
+// emptyScratch says owner's scratch in folder root is there and holds nothing. It
+// is read through a root on the runner's own folder, so a link left at its name
+// leads nowhere outside.
+func emptyScratch(root, owner string) bool {
+	rt, err := os.OpenRoot(root)
+	if err != nil {
+		return false
+	}
+	defer rt.Close()
+	d, err := rt.Open(owner)
+	if err != nil {
+		return false
+	}
+	defer d.Close()
+	_, err = d.Readdirnames(1)
+	return errors.Is(err, io.EOF)
 }
 
 // reclaimScratch removes the scratch recorded removal d names, when no turn made
