@@ -131,7 +131,7 @@ func TestXProcAStoppedRunEndsTurnsOnARunner(t *testing.T) {
 		"level one":       {{"post": ask("level two"), "out": filepath.Join(dir, "two")}},
 		// In the asker's scratch, so it waits behind the asker and never starts.
 		"level two": {{"post": strings.Replace(ask("too late"), "{", `{"scratch":"asker",`, 1), "out": deep}, {"wait": never}},
-		"hold on":         {{"post": ask("beside"), "out": held}, {"wait": never}},
+		"hold on":   {{"post": ask("beside"), "out": held}, {"wait": never}},
 	})
 	if err != nil {
 		t.Fatal(err)
