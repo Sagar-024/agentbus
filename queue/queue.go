@@ -849,7 +849,7 @@ func TurnMode(kind string, spec Spec) string {
 // saved agent stores it). The mode its workspace gives it
 // (TurnMode) must be within its agent's (policy.Policy.Within): a Copy
 // agent always works in a copy. A Direct agent works where it is pointed, in the workspace's mode. A
-// command, and an agent that holds no mode, is held to nothing here. Fixed wording: the API
+// command is held to nothing here. Fixed wording: the API
 // answers it with 409, and a delivery or a retry that it stops names it.
 func ModeRefusal(kind string, spec Spec) string {
 	agent := policy.StoredMode(spec.AgentMode)

@@ -414,8 +414,8 @@ takes no work until you approve it with the code it shows.
 **An agent with `box: none` has no wall.** It runs as you. It can read and
 change AgentBus's data folder, with your stored keys and tokens and the record in
 it. Use it only for an agent you trust as you trust yourself. It holds in your
-folder itself and in a session with no folder: a copy always has the wall. Your own "!" line, and a harness you
-start by its name alone, have no wall in your folder either.
+folder itself and in a session with no folder: a copy always has the wall. Your
+own "!" line has no wall in your folder either.
 
 **A session with no folder works in scratch,** a folder its runner makes. Its
 agent has the wall as in a copy, and writes in the scratch. With `box: none`,

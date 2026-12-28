@@ -50,7 +50,6 @@ type upgrade struct {
 	rows   []row
 	agents []agent
 	keys   []key
-	timers []timer
 	// due is the last mark given to an event the record is owed, from the
 	// highest one still due before (queue/due.go).
 	due int
@@ -61,10 +60,6 @@ type row struct{ id, key string }
 
 // agent is one of the person's saved agents.
 type agent struct{ id, name, key string }
-
-// timer is one live timer: the key it asks with, and the agent and the session its
-// turn names.
-type timer struct{ id, key, agent, session string }
 
 // key is one key as jobs.db keeps it.
 type key struct {
@@ -404,7 +399,7 @@ func (u *upgrade) read(tx *sql.Tx) error {
 	if err != nil {
 		return err
 	}
-	err = each(tx, func(scan func(...any) error) error {
+	return each(tx, func(scan func(...any) error) error {
 		var k key
 		if err := scan(&k.id, &k.by, &k.name, &k.agent, &k.ended, &k.col); err != nil {
 			return err
@@ -415,21 +410,6 @@ func (u *upgrade) read(tx *sql.Tx) error {
 		u.keys = append(u.keys, k)
 		return nil
 	}, `SELECT id, COALESCE(made_by, ''), name, COALESCE(agent, ''), revoked IS NOT NULL, policy FROM api_keys ORDER BY created, rowid`)
-	if err != nil {
-		return err
-	}
-	// Only a build after 0.7.5 keeps timers.
-	var timers bool
-	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM pragma_table_info('ons') WHERE name = 'timer')`).Scan(&timers); err != nil || !timers {
-		return err
-	}
-	return each(tx, func(scan func(...any) error) error {
-		var t timer
-		err := scan(&t.id, &t.key, &t.agent, &t.session)
-		u.timers = append(u.timers, t)
-		return err
-	}, `SELECT id, COALESCE(json_extract(timer, '$.key'), json_extract(action, '$.key'), ''), COALESCE(json_extract(timer, '$.turn.agent'), ''), session
-		FROM ons WHERE off IS NULL AND timer IS NOT NULL ORDER BY created, id`)
 }
 
 // key is the key with this id.
@@ -445,7 +425,7 @@ func (u *upgrade) key(id string) key {
 // lineOn is the first live key's line that names the agent called name, or "".
 func (u *upgrade) lineOn(name string) string {
 	for _, k := range u.keys {
-		if k.ended || k.spec == nil {
+		if k.spec == nil || !u.live(k.id) {
 			continue
 		}
 		if lines := k.spec.Naming(policy.Agent, name); len(lines) > 0 {
@@ -474,24 +454,17 @@ func (u *upgrade) usedBy(tx *sql.Tx, r row) (used []string, err error) {
 	if line := u.lineOn(r.id); line != "" {
 		used = append(used, "a line of "+line)
 	}
-	if slices.ContainsFunc(u.timers, func(t timer) bool { return strings.EqualFold(t.agent, r.id) }) {
-		used = append(used, "timers")
-	}
 	return used, nil
 }
 
-// below says key id is under row r's key, and ends with it: no key between them, nor
-// itself, had ended before.
+// live says key id had not ended before, nor any above it.
+func (u *upgrade) live(id string) bool {
+	return !slices.ContainsFunc(u.chain(id), func(k key) bool { return k.ended })
+}
+
+// below says key id is under row r's key, and ends with it.
 func (u *upgrade) below(r row, id string) bool {
-	for _, k := range u.chain(id) {
-		if k.ended {
-			return false
-		}
-		if k.id == r.key {
-			return true
-		}
-	}
-	return false
+	return u.live(id) && slices.ContainsFunc(u.chain(id), func(k key) bool { return k.id == r.key })
 }
 
 // tellName says what named row r's harness, and what the name reaches now.
@@ -505,38 +478,30 @@ func (u *upgrade) tellName(tx *sql.Tx, r row, said *strings.Builder) error {
 	} else {
 		fmt.Fprintf(said, "%s no longer runs by itself. What named it: %s.", r.id, strings.Join(used, "; "))
 	}
-	timers := "start nothing until you do that"
 	if i := slices.IndexFunc(u.agents, func(a agent) bool { return strings.EqualFold(a.name, r.id) }); i >= 0 {
-		fmt.Fprintf(said, " The name reaches your agent %s (%s) now.\n", u.agents[i].name, u.agents[i].id)
-		timers = "start that agent now"
+		fmt.Fprintf(said, " The name reaches your agent %s (%s) now.", u.agents[i].name, u.agents[i].id)
+		if u.stops(u.agents[i].key) {
+			fmt.Fprintf(said, " It takes no turn, as its key has ended: remove it and save it again.")
+		}
+		fmt.Fprintln(said)
 	} else {
 		fmt.Fprintf(said, " To use the name, add the package %s: in a copy by default, or with mode direct to work in your folder as before.\n", r.id)
 	}
 	if slices.Contains(used, "sessions") {
 		fmt.Fprintf(said, "  Its old sessions stay to read, and take no more turns. Start new ones.\n")
 	}
-	var named []string
-	for _, t := range u.timers {
-		if strings.EqualFold(t.agent, r.id) && !u.stops(r, t) {
-			named = append(named, t.id)
-		}
-	}
-	if len(named) > 0 {
-		fmt.Fprintf(said, "  Timers that name it %s: %s. Set them again if you want another.\n", timers, strings.Join(named, ", "))
-	}
 	return nil
 }
 
-// stops says timer t starts nothing more once row r is no agent: it works in a
-// session of r's, or asks with a key that ends with r's.
-func (u *upgrade) stops(r row, t timer) bool {
-	return t.session != "" && u.sessions[t.session] == r.id && !agents.IsCommand(r.id) || u.below(r, t.key)
+// stops says key id has ended, or ends with a row's.
+func (u *upgrade) stops(id string) bool {
+	return !u.live(id) || slices.ContainsFunc(u.rows, func(r row) bool { return u.below(r, id) })
 }
 
-// tellBelow says what else stops with row r's key: the keys its turns made, the
-// agents on them, and timers.
+// tellBelow says what else stops with row r's key: the keys its turns made and the
+// agents on them.
 func (u *upgrade) tellBelow(r row, said *strings.Builder) {
-	var keys, saved, timers []string
+	var keys, saved []string
 	for _, k := range u.keys {
 		if k.id == r.key || !u.below(r, k.id) {
 			continue
@@ -547,19 +512,11 @@ func (u *upgrade) tellBelow(r row, said *strings.Builder) {
 			keys = append(keys, k.name+" ("+k.id+")")
 		}
 	}
-	for _, t := range u.timers {
-		if u.stops(r, t) {
-			timers = append(timers, t.id)
-		}
-	}
 	if len(keys) > 0 {
 		fmt.Fprintf(said, "  Its turns made these keys, which end with its own: %s. Make new ones.\n", strings.Join(keys, ", "))
 	}
 	if len(saved) > 0 {
 		fmt.Fprintf(said, "  Its turns made these agents, whose keys end with its own, so they take no more turns: %s. Remove each and save it again.\n", strings.Join(saved, ", "))
-	}
-	if len(timers) > 0 {
-		fmt.Fprintf(said, "  These timers start nothing more: %s. Set them again.\n", strings.Join(timers, ", "))
 	}
 }
 

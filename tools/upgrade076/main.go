@@ -9,8 +9,8 @@
 // saved, and a command line is no agent's: it acts with its caller's key. So this
 // program marks each such row removed and ends its key, all in jobs.db and in one
 // transaction. It makes no agent. It says what named each harness (turns, sessions,
-// timers, keys' lines), whether an agent of the person's answers to the name now or
-// which package to add, and which keys, agents and timers stop with the harness's key.
+// keys' lines), whether an agent of the person's answers to the name now or which
+// package to add, and which keys and agents stop with the harness's key.
 //
 // It never lets a command do more than it could before, unless the person says so.
 // The shell's key bounded every command. When that key has ended, or it or a key

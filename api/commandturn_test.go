@@ -32,6 +32,7 @@ func TestAHarnessNameNeedsAnAgent(t *testing.T) {
 		}
 	}
 	refused("opencode with no agent", "opencode", http.StatusBadRequest, `The package opencode makes one: POST /api/v0/agents with {\"from\":{\"package\":\"opencode\"}}`)
+	refused("OpenCode with no agent", "OpenCode", http.StatusBadRequest, `The package opencode makes one: POST /api/v0/agents with {\"from\":{\"package\":\"opencode\"}}`)
 	refused("a name of nothing", "nobody", http.StatusBadRequest, `GET /api/v0/agents lists them"`)
 
 	const gone = `The package opencode makes one: POST /api/v0/agents with {\"from\":{\"package\":\"opencode\"}}`

@@ -332,35 +332,24 @@ func TestWhatEndsWithTheKey(t *testing.T) {
 	}
 }
 
-// Each live timer that names a bare harness, works in its session, or asks with a key
-// that ends, is named with what becomes of it.
-func TestTimersOnABareName(t *testing.T) {
+// A key under one that had ended before had ended too: neither it nor its lines are named.
+// The person's own agent of the name is said to stop when its key does.
+func TestWhatHadEndedIsNotNamed(t *testing.T) {
 	t.Parallel()
-	folder := func() (string, fixture) {
-		home, fx := folder075(t)
-		db := openDB(t, home)
-		defer db.Close()
-		if _, err := db.Exec(`ALTER TABLE ons ADD COLUMN timer TEXT`); err != nil {
-			t.Fatal(err)
-		}
-		for id, o := range map[string]struct{ key, agent, session, off string }{
-			"on_name": {fx.Keys["script"], "Claude", "", ""}, "on_session": {fx.Keys["script"], "", fx.Sessions["claude"], ""},
-			"on_key": {one(t, home, `SELECT key FROM agents WHERE id = 'claude'`), "Lead", "", ""}, "on_other": {fx.Keys["script"], "Lead", "", ""},
-			"on_off": {fx.Keys["script"], "claude", "", "1"},
-		} {
-			if _, err := db.Exec(`INSERT INTO ons (id, team, event, subject, session, maker, created, off, timer) SELECT ?, team, 'timer', '', ?, '{}', 1, NULLIF(?, ''),
-				json_object('key', ?, 'turn', json_object('agent', ?)) FROM api_keys LIMIT 1`, id, o.session, o.off, o.key, o.agent); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return home, fx
-	}
-	home, _ := folder()
-	const stop = "These timers start nothing more: on_key, on_session. Set them again."
-	says(t, home, []string{"; timers.", stop, "Timers that name it start nothing until you do that: on_name."}, "on_other", "on_off")
-	home, fx := folder()
-	change(t, home, `UPDATE agents SET data = json_set(data, '$.name', 'CLAUDE') WHERE id = ?`, fx.Agents["Open"])
-	says(t, home, []string{stop, "Timers that name it start that agent now: on_name."}, "on_other", "on_off")
+	const under = `UPDATE api_keys SET made_by = ? WHERE id = ?`
+	home, fx := folder075(t)
+	open := fx.Agents["Open"]
+	claude := one(t, home, `SELECT key FROM agents WHERE id = 'claude'`)
+	change(t, home, `UPDATE agents SET data = json_set(data, '$.name', 'Claude') WHERE id = ?`, open)
+	change(t, home, `UPDATE api_keys SET made_by = ? WHERE agent = ?`, claude, open)
+	says(t, home, []string{"The name reaches your agent Claude (" + open + ") now. It takes no turn, as its key has ended: remove it and save it again."})
+
+	home, fx = folder075(t)
+	claude = one(t, home, `SELECT key FROM agents WHERE id = 'claude'`)
+	change(t, home, under, claude, fx.Keys["script"])
+	change(t, home, under, fx.Keys["no codex"], claude)
+	change(t, home, `UPDATE api_keys SET revoked = 1 WHERE id = ?`, fx.Keys["no codex"])
+	says(t, home, []string{"claude no longer runs by itself."}, "which end with its own", "script (")
 }
 
 // The shell's key bounded every command. Where it had ended, the program stops,
