@@ -289,6 +289,41 @@ func TestASessionBelowNoneIsStillUnderTheCopy(t *testing.T) {
 	}
 }
 
+// Nor through a session of its key that is under no copy: a turn there may ask the
+// agent with no box, so nothing under a copy sends to it, by an ask, a message to a
+// turn that runs, a timer or a reply it has delivered. A turn under none goes on with it.
+func TestACopySendsToNoSessionOutsideIt(t *testing.T) {
+	t.Parallel()
+	e, grants := scratchEnv(t)
+	code, _, raw := postTurnBody(t, e, `{"agent":"Writer","prompt":"hi"}`)
+	top := startedOf(t, code, raw)
+	grants["tok_top"] = jobs.TurnGrant(turnJob(t, e, top.Turn))
+	code, raw = callAs(t, e, "tok_top", "POST", "/api/v0/turns", `{"agent":"Writer","prompt":"dig","report":"none"}`)
+	open := startedOf(t, code, raw)
+	if _, owners, err := e.store.SessionOpening(open.Session); err != nil || !slices.Contains(owners, grants["tok_copy"].Acts) {
+		t.Fatalf("it belongs to %v: %v, want the copy's turn's own key among them", owners, err)
+	}
+	scratchBelowCopy(t, e, grants, "tok_below")
+	more := fmt.Sprintf(`{"session":%q,"prompt":"more"}`, open.Session)
+	for _, tok := range []string{"tok_copy", "tok_below"} {
+		before := leftNow(t, e)
+		for path, body := range map[string]string{
+			"/api/v0/turns": more,
+			"/api/v0/ons":   fmt.Sprintf(`{"event":"turn.completed","filter":{"session":%q},"session":%q}`, grants[tok].Session, open.Session),
+		} {
+			if code, raw := callAs(t, e, tok, "POST", path, body); code != http.StatusForbidden {
+				t.Errorf("%s to %s: %d %s", tok, path, code, raw)
+			}
+		}
+		if now := leftNow(t, e); now != before {
+			t.Errorf("%s: the refused left %+v, was %+v", tok, now, before)
+		}
+	}
+	if code, raw := callAs(t, e, "tok_top", "POST", "/api/v0/turns", more); code != http.StatusAccepted {
+		t.Errorf("under no copy: %d %s", code, raw)
+	}
+}
+
 // Nor by opening a session of it and having a result start its turn: the session
 // is refused, by a turn in scratch below a copy, before any agent is bound.
 func TestACopyOpensNoUnboxedSessionInScratch(t *testing.T) {

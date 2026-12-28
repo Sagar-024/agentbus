@@ -46,7 +46,7 @@ const (
 	turnSessionTwice   = "send session once: it names the one session the turn is read in"
 	// turnSendRefused: a turn sent to a session that is not the asker's to send
 	// to (maySendTo).
-	turnSendRefused = "a turn token sends work only to its own session and the sessions that belong to its agent's key: those its agent's turns opened, and those opened by the work they asked for. " +
+	turnSendRefused = "a turn token sends work only to its own session and the sessions that belong to its agent's key: those its agent's turns opened, and those opened by the work they asked for. Work that began in a copy goes only to sessions opened from a copy. " +
 		"To ask another agent, open a new session with ask_agent"
 )
 
@@ -84,13 +84,16 @@ func (a *API) queueJob(id string) (queue.Job, error) {
 }
 
 // worksInSession says g may put work in session: its own, or one whose
-// workspace g works in (worksIn).
+// workspace g works in (worksIn), under the copy g is under (keepsCopy).
 func (a *API) worksInSession(g run.Grant, session string) (bool, error) {
 	if session == "" {
 		return false, nil
 	}
-	if g.Direct() || session == g.Session {
+	if session == g.Session {
 		return true, nil
+	}
+	if keeps, err := a.keepsCopy(g, session); err != nil || !keeps || g.Direct() {
+		return keeps, err
 	}
 	ws, found, err := a.workspaceOf(session)
 	if err != nil || !found {
@@ -161,7 +164,8 @@ func (a *API) askChecks(w http.ResponseWriter, g run.Grant, body *TurnRequest) (
 // above its agent's give it nothing, so two agents of one person never reach each
 // other's. And only one whose policy is within the turn's: a turn in a copy sends no
 // work to a session in the folder as it is (policy.Policy.Within, the one check of two
-// modes). It decides no read.
+// modes), and one under a copy none to a session that is not (keepsCopy). It decides no
+// read.
 func (a *API) maySendTo(g run.Grant, session string) (bool, error) {
 	if session == "" || g.Session == "" {
 		return false, nil
@@ -169,6 +173,9 @@ func (a *API) maySendTo(g run.Grant, session string) (bool, error) {
 	if session != g.Session {
 		_, owners, err := a.cfg.Store.SessionOpening(session)
 		if err != nil || g.Acts == "" || !slices.Contains(owners, g.Acts) {
+			return false, err
+		}
+		if keeps, err := a.keepsCopy(g, session); err != nil || !keeps {
 			return false, err
 		}
 	}
@@ -181,6 +188,18 @@ func (a *API) maySendTo(g run.Grant, session string) (bool, error) {
 		return false, err
 	}
 	return withinMode(g, w), nil
+}
+
+// keepsCopy says work g starts in session stays under the copy g is under, if any
+// (store.UnderCopy). What a session is under is read from where it was opened, not
+// from who sent to it later, so work from under a copy goes to no session that is
+// under none: in a scratch there it could ask an agent with no box.
+func (a *API) keepsCopy(g run.Grant, session string) (bool, error) {
+	from, err := a.cfg.Store.UnderCopy(g.Session)
+	if err != nil || !from {
+		return err == nil, err
+	}
+	return a.cfg.Store.UnderCopy(session)
 }
 
 // withinMode says work g sends may run in place w: w gives it

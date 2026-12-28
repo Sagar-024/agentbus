@@ -388,6 +388,7 @@ it is working, the message may reach the running turn as a note.
 An agent may continue the sessions that belong to its key: those it opened, in
 any of its sessions, and those opened by the work it asked for. It may continue
 no other: not one another agent opened for you, and not one from before 0.7.6.
+Work that began in a copy goes only to sessions opened from a copy.
 
 ## Session history
 

@@ -182,8 +182,9 @@ one of a turn's keys has ended, or a key above it:
 **A session belongs to keys too:** those of the turn, or the key, that opened it,
 written once as it is made (`owners` on `session.created`). An agent sends work
 only to its own session and to those that belong to its own key. Your key above
-two agents gives neither the other's sessions, nor yours. This limits sending
-only: what an agent may read, rename or stop is in its key's lines.
+two agents gives neither the other's sessions, nor yours. Work that began in a
+copy goes only to sessions opened from a copy, so it cannot leave its copy
+through one that was not. This limits sending only: what an agent may read, rename or stop is in its key's lines.
 
 **After a leak,** revoke the key. What stays is what its turns made before that:
 
