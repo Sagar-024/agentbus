@@ -1178,7 +1178,14 @@ func (x *autoEnv) lines(t *testing.T, bearer, file string, inputs map[string]any
 // opened is a session of agent with no turn, opened as bearer.
 func (x *autoEnv) opened(t *testing.T, bearer, agent string) string {
 	t.Helper()
-	code, raw := with(t, x.env, bearer, "POST", "/api/v0/sessions", `{"agent":"`+agent+`","report":"none"}`)
+	// A turn's opens in its own scratch, as an ask with no place did before
+	// scratch own became its default: these tests are of automations, not of
+	// the place.
+	place := ""
+	if bearer != token {
+		place = `,"scratch":"asker"`
+	}
+	code, raw := with(t, x.env, bearer, "POST", "/api/v0/sessions", `{"agent":"`+agent+`","report":"none"`+place+`}`)
 	var s CreateSessionResponse
 	if code != http.StatusCreated || json.Unmarshal([]byte(raw), &s) != nil {
 		t.Fatalf("open a session: %d %s", code, raw)

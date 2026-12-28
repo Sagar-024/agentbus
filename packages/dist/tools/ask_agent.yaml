@@ -1,6 +1,6 @@
 package: ask_agent
 kind: tool
-version: 2
+version: 3
 title: Ask an agent
 description: |
   Ask a saved AgentBus agent, of any vendor, to do work.
@@ -9,26 +9,22 @@ description: |
 
   It starts a new session on that agent. Where it works:
 
-  - Neither scratch nor folder: in the place your turn runs in, the same folder,
-    copy or, with no folder, scratch.
+  - Neither scratch nor folder: a new, empty folder of its own, as with scratch
+    own. From a copy, it works in your copy instead, and sees your work there.
   - scratch own: a new, empty folder of its own, on your machine, so a path you
-    name means the same there. It sees none of your files. If your machine
-    cannot run the agent (its tool is not installed or not signed in, or the
-    wall is missing), the asked turn fails and says what is missing; no other
-    machine is tried. When the agent runs in the box, everything in that folder
-    runs in the box from then on, and git works there as in any folder: clone,
-    config, hooks and commit.
+    name means the same there. It sees none of your files, and none of the work
+    you have not pushed. If your machine cannot run the agent (its tool is not
+    installed or not signed in, or the wall is missing), the asked turn fails
+    and says what is missing; no other machine is tried. When the agent runs in
+    the box, everything in that folder runs in the box from then on, and git
+    works there as in any folder: clone, config, hooks and commit.
   - scratch asker: your own scratch, shared with you; refused when your turn
     works in a folder.
   - folder: the folder of that name, as GET /api/v0/folders lists it, in a
     workspace its mode picks.
 
-  When the agent's mode is narrower than your workspace's, it runs instead in a
-  new workspace of its own mode, made for you: a copy agent asked from a direct workspace gets a copy of
-  the same folder, which holds your work. Either way the agent sees your work as
-  it was when you asked, and its writes stay in its own workspace. The reply
-  names that workspace; its copy is put away once a turn of it ends with nothing
-  left to apply.
+  To share work you have not pushed, name your folder, send scratch asker, or
+  push a branch and name it in the prompt.
 
   Its turn has a time limit, 180 minutes: past it the turn is stopped, and you
   hear that it ran past its time limit. timeout_minutes sets another.
@@ -77,7 +73,7 @@ inputs:
     scratch:
       type: string
       enum: [own, asker]
-      description: "Optional, for a new session: own, a new empty folder of its own on your machine, where git works when the agent runs in the box; asker, your own scratch (refused when you work in a folder). Absent: where your turn runs. Not with session or folder."
+      description: "Optional, for a new session: own, a new empty folder of its own on your machine, where git works when the agent runs in the box; asker, your own scratch (refused when you work in a folder). Absent: own, or your copy when you work in one. Not with session or folder."
     folder:
       type: string
       description: "Optional, for a new session: a folder's name as GET /api/v0/folders lists it, for the agent to work on. Not with session or scratch."

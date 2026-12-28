@@ -1410,7 +1410,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 		e.cfg.Logf("run.doc session=%s turn=%s left_out=%s", t.session, t.id, why)
 	}
 	doc = contextText(doc)
-	askText, copyText := contextText(joinText(stepLine(t.origin), askedLine(asked, tools, t.askedApart, t.scratch != "" && t.scratch != t.session))), contextText(t.newCopy)
+	askText, copyText := contextText(joinText(stepLine(t.origin), askedLine(asked, tools, t.askedApart, t.scratch != "" && t.scratch != t.session, t.scratch != "" && t.scratch == t.session))), contextText(t.newCopy)
 	// Both change from turn to turn, so they go after the history: notes
 	// the turn's first model call carries (notes), where own replay
 	// keeps it at its place for the rest of the turn and in the session's
@@ -2338,9 +2338,10 @@ func stepLine(o *event.Origin) string {
 // the ask, of the agent's own narrower mode), its folder holds the asker's
 // work as it was at the ask, which is what it is to read, so it names no read
 // of the asker's session. In its asker's scratch the files are before it, and
-// no change of a scratch is recorded, so it names none either. "" for a turn
-// nobody asked for.
-func askedLine(asked *event.Origin, tools, apart, sameScratch bool) string {
+// no change of a scratch is recorded, so it names none either. In a scratch of
+// its own it has none of the asker's files, and it is told how they can reach
+// it. "" for a turn nobody asked for.
+func askedLine(asked *event.Origin, tools, apart, sameScratch, ownScratch bool) string {
 	if asked == nil {
 		return ""
 	}
@@ -2352,6 +2353,11 @@ func askedLine(asked *event.Origin, tools, apart, sameScratch bool) string {
 	}
 	if sameScratch {
 		return who + " You work in the same scratch folder as that agent: its files are there."
+	}
+	if ownScratch {
+		return who + " You work in a scratch folder of your own, which started empty. It holds none of that agent's files. " +
+			"If you need its work and cannot get it, say so in your reply: that agent can push a branch for you to fetch, " +
+			"or ask again with its folder named (folder) or with its own scratch shared (scratch asker)."
 	}
 	if !tools {
 		return who

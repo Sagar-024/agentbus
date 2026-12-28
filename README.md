@@ -106,6 +106,12 @@ Every turn and every model call is now in the record, with its cost.
 API. The session gets a scratch folder on the machine that runs it. The scratch
 goes when you archive the session.
 
+**Asked by another agent.** An agent that another agent asks gets an empty
+scratch of its own, unless the ask names a place. It does not see the asker's
+files or work the asker has not pushed. To share that work, the asker names the
+folder, shares its own scratch, or pushes a branch. An ask from a Copy session
+works in that copy, as before.
+
 **On a folder of yours.** The agent's mode says where its edits land. You choose
 the mode when you make the agent, and you can change it later.
 
@@ -160,7 +166,9 @@ without asking you first**. Their text says how to make them only report.
 and integrations. A package is a ready-made definition. Adding one runs nothing
 right away. An automation with a schedule, or one that waits for a turn to end,
 then starts by itself. Claude, Codex, Antigravity and OpenCode are general agents with no
-role. Builder, Reviewer and others come with one.
+role. Builder, Reviewer and others come with one. Every agent that comes as a
+package is Direct. Builder hands its work over by pushing a branch and opening a
+pull request on GitHub, and it never merges.
 
 A tool is what an agent, or a step of an automation, calls. As a package it is a
 name, its inputs and one call. Every install starts with three such tools:

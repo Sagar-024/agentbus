@@ -11,12 +11,18 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/staysup/agentbus/event"
 )
 
 // askedEnv starts control and a runner of folder, saves a direct lead and a
-// copy worker, and has the fake agent's turn with prompt "ask someone" call
-// ask_agent for the worker with prompt asked. Its reply goes to
-// the file askedWork reads. more is set in the agent's environment first.
+// copy worker, and has the fake agent's turn with prompt "ask someone" add and
+// run an automation whose one step asks the worker with prompt asked. A step
+// opens its session beside the asking turn, so a copy worker asked from the
+// lead's folder gets a copy workspace made for it and marked asked. (An ask
+// from the lead itself that names no place gets a scratch of its own.) What the
+// lead's calls answer goes to files in out, which stepAskedWork reads. more is set
+// in the agent's environment first.
 func askedEnv(t *testing.T, folder, asked string, more ...string) (x *xproc, lead, worker, out string) {
 	t.Helper()
 	x = startServer(t, "claude")
@@ -32,18 +38,63 @@ func askedEnv(t *testing.T, folder, asked string, more ...string) (x *xproc, lea
 		return a.ID
 	}
 	lead, worker = save("Lead", "direct"), save("Worker", "copy")
-	out = filepath.Join(t.TempDir(), "mcp-out")
-	call, _ := json.Marshal(map[string]any{"name": "ask_agent", "arguments": map[string]any{"agent": worker, "prompt": asked}})
+	out = t.TempDir()
+	file := "package: ask_one\nkind: automation\nversion: 1\ntitle: T\ndescription: D.\nneeds:\n  agents: [Worker]\non:\n  call: {}\nsteps:\n  - id: ask\n    uses: ask_agent\n    with: {agent: Worker, prompt: " + asked + "}\n"
+	added, _ := json.Marshal(map[string]any{"file": file})
+	steps, _ := json.Marshal(map[string]any{"ask someone": []any{
+		map[string]any{"Post": "/api/v0/automations " + string(added), "Out": filepath.Join(out, "added")},
+		map[string]any{"Post": "/api/v0/automations/ask_one/runs {}", "Out": filepath.Join(out, "ran")}}})
 	x.setAgentEnv(more...)
-	x.setAgentEnv("ABTEST_FAKE_MCP_PROMPT=ask someone", "ABTEST_FAKE_MCP="+string(call), "ABTEST_FAKE_MCP_OUT="+out,
+	x.setAgentEnv("ABTEST_FAKE_STEPS="+string(steps),
 		`ABTEST_FAKE_STDOUT={"type":"result","subtype":"success","result":"done","session_id":"asked-life"}`)
 	x.addRunner("far", folder)
 	waitWallReport(t, x, "far")
 	return x, lead, worker, out
 }
 
-// askedWork waits for the asker's ask_agent reply and answers the asked turn,
-// session and workspace it names.
+// stepAskedWork waits for the step's ask and answers the asked turn, its session
+// and its workspace.
+func stepAskedWork(t *testing.T, x *xproc, out string) (turn, session, workspace string) {
+	t.Helper()
+	waitFor(t, "the step's ask", func() bool {
+		for _, name := range []string{"added", "ran"} {
+			if b, err := os.ReadFile(filepath.Join(out, name)); err == nil && len(b) > 0 && !strings.HasPrefix(string(b), "20") {
+				t.Fatalf("the lead's %s call: %s", name, b)
+			}
+		}
+		for _, e := range x.onControl(event.AutomationRunStarted) {
+			if e.Automation.Name == "ask_one" {
+				if r := x.automationRun(e.Automation.Run); len(r.Steps) == 1 && r.Steps[0].Turn != "" {
+					turn = r.Steps[0].Turn
+					return true
+				}
+			}
+		}
+		return false
+	})
+	code, raw := x.get("/api/v0/turns/" + turn)
+	var tv struct {
+		Turn struct {
+			Session string `json:"session"`
+		} `json:"turn"`
+	}
+	if code != 200 || json.Unmarshal(raw, &tv) != nil || tv.Turn.Session == "" {
+		t.Fatalf("the asked turn: %d %s", code, raw)
+	}
+	code, raw = x.get("/api/v0/sessions/" + tv.Turn.Session)
+	var sv struct {
+		Session struct {
+			Workspace string `json:"workspace"`
+		} `json:"session"`
+	}
+	if code != 200 || json.Unmarshal(raw, &sv) != nil || sv.Session.Workspace == "" {
+		t.Fatalf("the asked session: %d %s", code, raw)
+	}
+	return turn, tv.Turn.Session, sv.Session.Workspace
+}
+
+// askedWork waits for the asker's ask_agent reply in the file out and answers
+// the asked turn, session and workspace it names: no workspace for a scratch.
 func askedWork(t *testing.T, out string) (turn, session, workspace string) {
 	t.Helper()
 	var b []byte
@@ -61,7 +112,7 @@ func askedWork(t *testing.T, out string) (turn, session, workspace string) {
 		t.Fatalf("ask_agent: %s", b)
 	}
 	var r struct{ Turn, Session, Workspace string }
-	if err := json.Unmarshal([]byte(env.Result.Content[0].Text), &r); err != nil || r.Workspace == "" {
+	if err := json.Unmarshal([]byte(env.Result.Content[0].Text), &r); err != nil || r.Turn == "" || r.Session == "" {
 		t.Fatalf("ask_agent output %q: %v", env.Result.Content[0].Text, err)
 	}
 	return r.Turn, r.Session, r.Workspace
@@ -140,10 +191,10 @@ func (x *xproc) keptOrClosed(ws string) bool {
 	return false
 }
 
-// 0.6.15: a direct lead asks a copy worker. The ask opens in a copy workspace
-// of the same folder, made for it and marked asked. Its turn ends with
-// nothing to apply, so its copy is put away at once; a later turn in the same
-// session makes a fresh copy and still runs.
+// 0.6.15: a direct lead's ask of a copy worker opens in a copy workspace of
+// the same folder, made for it and marked asked (by a step: askedEnv). Its
+// turn ends with nothing to apply, so its copy is put away at once; a later
+// turn in the same session makes a fresh copy and still runs.
 func TestXProcAskedWorkspaceWithNoChangesIsPutAway(t *testing.T) {
 	t.Parallel()
 	folder := t.TempDir()
@@ -153,7 +204,7 @@ func TestXProcAskedWorkspaceWithNoChangesIsPutAway(t *testing.T) {
 	if code/100 != 2 {
 		t.Fatalf("the lead's turn: %d %+v", code, st)
 	}
-	turn, session, ws := askedWork(t, out)
+	turn, session, ws := stepAskedWork(t, x, out)
 	if w := x.askedWS(ws); w.Mode != "copy" || !w.Asked || w.From != nil {
 		t.Fatalf("the asked workspace: %+v, want an asked copy of the folder", w)
 	}
@@ -189,7 +240,7 @@ func TestXProcAskedWorkspaceWithChangesStays(t *testing.T) {
 	if code, st := x.startTurnX(map[string]any{"agent": lead, "folder_ref": fs[0].Ref, "machine": fs[0].Machine, "prompt": "ask someone", "isolate": false}); code/100 != 2 {
 		t.Fatalf("the lead's turn: %d %+v", code, st)
 	}
-	turn, _, ws := askedWork(t, out)
+	turn, _, ws := stepAskedWork(t, x, out)
 	x.waitTurnEnd(turn, "completed")
 	if !x.keptOrClosed(ws) {
 		t.Fatal("an asked workspace with unapplied changes was put away")
@@ -217,7 +268,7 @@ func TestXProcStoppedAskIsPutAway(t *testing.T) {
 	if code, st := x.startTurnX(map[string]any{"agent": lead, "folder_ref": fs[0].Ref, "machine": fs[0].Machine, "prompt": "ask someone", "isolate": false}); code/100 != 2 {
 		t.Fatalf("the lead's turn: %d %+v", code, st)
 	}
-	turn, _, ws := askedWork(t, out)
+	turn, _, ws := stepAskedWork(t, x, out)
 	// The asked turn's agent runs, so its copy was made: a turn reads working
 	// from control's start, before its copy is made, and one stopped then has
 	// no copy to put away (it ends kept, saying so). Waiting for working

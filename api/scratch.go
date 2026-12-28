@@ -35,7 +35,7 @@ const (
 	scratchBeside        = "scratch is for a new session that names no place: send scratch, or session, workspace, folder or folder_ref, not both"
 	scratchNoAgent       = "scratch own needs agent: the session's agent runs in it"
 	scratchNoAsker       = "scratch asker is the asking turn's scratch, and an API key has no asking turn: send scratch own, or leave scratch out"
-	scratchAskerFolder   = "scratch asker is your turn's own scratch, and your turn works in a folder, not in a scratch: send scratch own for an empty scratch of the new session's own, or leave scratch out to open it where you work"
+	scratchAskerFolder   = "scratch asker is your turn's own scratch, and your turn works in a folder, not in a scratch: leave scratch out for an empty scratch of the new session's own, or name the folder (folder) for the agent to work on"
 	scratchNoMachine     = "your turn's machine is not known yet, so a scratch of its own cannot be put on it: send the machine to open it on"
 	scratchOtherMachine  = "a turn that works in a copy opens a scratch of its own only on its own machine: leave the machine out, or name your own"
 	scratchNoSuchMachine = "no machine has that id; GET /api/v0/runners lists them"
@@ -50,6 +50,34 @@ const (
 // route shows it.
 func scratchPlace(owner ids.SessionID, machine string, own bool) store.Workspace {
 	return store.Workspace{ID: string(owner), Sandbox: true, Mode: store.ModeCopy, Machine: machine, ScratchOwn: own}
+}
+
+// askScratch is the scratch of an ask by c that names no place and no scratch:
+// own, a scratch of the new session's own, for a turn that works in a folder or
+// in a scratch. A turn that works in a copy opens it in that copy as before, so
+// the copy's promise holds: what the asked agent does lands in the copy, for the
+// person to apply. So does a command, which runs where its caller works, a step
+// of an automation, whose run opens its sessions as before, and an API key,
+// which gets a scratch of its own already. "" is the place as before; false once
+// it has answered why not.
+func (a *API) askScratch(w http.ResponseWriter, c *caller, agent ids.AgentID) (string, bool) {
+	l, asked := c.limits.(agentLimits)
+	if !asked || c.step != nil || agent == "" || agents.IsCommand(string(agent)) {
+		return "", true
+	}
+	home, ok := l.home(a, w)
+	if !ok {
+		return "", false
+	}
+	ws, scratch, _, _, found, err := a.place(home)
+	switch {
+	case err != nil:
+		a.internal(w)
+		return "", false
+	case found && scratch == "" && ws.Sandbox:
+		return "", true
+	}
+	return ScratchOwn, true
 }
 
 // askerHasScratch says ws, the asking turn's place ("" for none), is a scratch,

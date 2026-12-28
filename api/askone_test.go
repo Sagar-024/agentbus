@@ -12,6 +12,7 @@ import (
 
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/ids"
+	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/run"
 	"github.com/staysup/agentbus/store"
@@ -27,11 +28,15 @@ func askOneEnv(t *testing.T) (*env, map[string]run.Grant) {
 	t.Helper()
 	e, grants := scratchEnv(t)
 	e.q.ReadMadeWith(e.store.Made) // as control wires it (jobs.New)
+	// Each asker's turn runs on a machine, as every turn that asks does, so a
+	// scratch of its own, the default of an ask, opens there.
+	var ra string
 	give := func(tok, session string) {
-		grants[tok] = asTurn(t, e, run.Grant{Session: session, Root: session}, "Writer")
+		grants[tok] = asTurnOn(t, e, run.Grant{Session: session, Root: session}, "Writer", ra)
 	}
 	one, m := e.folderRef(t, namedDir(t, "one"))
 	two, _ := e.folderRef(t, namedDir(t, "two"))
+	ra = folderRunner(t, e)
 	give("tok_direct", e.makeSession(t, e.makeWorkspace(t, one, m, false)))
 	resp, raw := do(t, e.req(t, "POST", "/api/v0/workspaces", strings.NewReader(fmt.Sprintf(
 		`{"folders":[{"folder_ref":%q},{"folder_ref":%q}],"machine":%q,"mode":"copy"}`, one, two, m))))
@@ -41,9 +46,45 @@ func askOneEnv(t *testing.T) (*env, map[string]run.Grant) {
 	}
 	give("tok_two", e.makeSession(t, ws.Workspace))
 	code, _, raw := postTurnBody(t, e, `{"agent":"Writer","prompt":"hi"}`)
-	give("tok_scratch", startedOf(t, code, raw).Session)
+	// The scratch's own first turn asks: a second would wait behind it.
+	top := startedOf(t, code, raw)
+	takenBy(t, e, ra, top.Turn)
+	grants["tok_scratch"] = jobs.TurnGrant(turnJob(t, e, top.Turn))
 	scratchBelowCopy(t, e, grants, "tok_below")
+	grants["tok_below"] = asTurnOn(t, e, run.Grant{Session: grants["tok_below"].Session, Root: grants["tok_below"].Root, Depth: 1}, "Writer", ra)
 	return e, grants
+}
+
+// asTurnOn is asTurn's grant, of a turn that runner has taken: that is what
+// names its machine (queue.TurnMachine). The test starts it no further.
+func asTurnOn(t *testing.T, e *env, g run.Grant, agent, runner string) run.Grant {
+	t.Helper()
+	ag, ok := e.api.cfg.Agents.Named(agent)
+	if !ok {
+		t.Fatalf("no agent %s", agent)
+	}
+	j, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: ag.Harness, AgentID: ag.ID, AgentBox: "asker", Folder: "/x", Prompt: "asks",
+		Session: ids.SessionID(g.Session)}, queue.Links{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	takenBy(t, e, runner, j.Turn)
+	g.Turn, g.Acts = j.Turn, j.Spec.AgentKey
+	return g
+}
+
+// takenBy has runner take queued jobs until it takes the one of turn.
+func takenBy(t *testing.T, e *env, runner, turn string) {
+	t.Helper()
+	for {
+		got, _, ok, _, err := e.q.Take(runner, time.Minute, queue.LaneInteractive)
+		if err != nil || !ok {
+			t.Fatalf("take: %v %v, before turn %s was taken", ok, err, turn)
+		}
+		if got.Turn == turn {
+			return
+		}
+	}
 }
 
 // agentIDOf is the id of the saved agent named name.
@@ -114,6 +155,10 @@ func askedOf(t *testing.T, e *env, raw string) asked {
 	if mine {
 		out.Spec.Workspace = "new"
 	}
+	if string(out.Spec.Scratch) == st.Session {
+		// A scratch of its own is named by its session.
+		out.Spec.Scratch, out.Spec.Workspace, out.Created.Workspace = "asked", "asked", "asked"
+	}
 	out.Spec.Session, out.Spec.RecordSeq = "asked", 0
 	if out.Agent, _, err = e.store.SessionAgent(ids.SessionID(st.Session)); err != nil {
 		t.Fatal(err)
@@ -136,13 +181,14 @@ func TestOneCallAsksAsTheTwoDo(t *testing.T) {
 	t.Parallel()
 	e, grants := askOneEnv(t)
 	// Where each ask runs, as POST /api/v0/sessions has it: the asker's own
-	// place, a workspace made for it, or refused.
+	// place (a copy's), a scratch of its own (from a folder or a scratch), or
+	// refused.
 	where := map[string]string{
 		"tok_copy Writer": "own", "tok_copy Open": "own",
-		"tok_direct Writer": "new", "tok_direct Open": "own",
+		"tok_direct Writer": "scratch", "tok_direct Open": "scratch",
 		"tok_two Writer": "own", "tok_two Open": "own",
-		"tok_scratch Writer": "own", "tok_scratch Open": "own",
-		"tok_below Writer": "own", "tok_below Open": "refused",
+		"tok_scratch Writer": "scratch", "tok_scratch Open": "scratch",
+		"tok_below Writer": "scratch", "tok_below Open": "refused",
 	}
 	for _, tok := range []string{"tok_copy", "tok_direct", "tok_two", "tok_scratch", "tok_below"} {
 		for _, name := range []string{"Writer", "Open"} {
@@ -178,8 +224,11 @@ func TestOneCallAsksAsTheTwoDo(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if own := a.Spec.Workspace == home; own != (want == "own") || (a.Spec.Workspace == "new") != (want == "new") {
-						t.Errorf("it runs in %s, want %s (the asker's is %s)", a.Spec.Workspace, want, home)
+					if own := a.Spec.Workspace == home; own != (want == "own") || (a.Spec.Scratch == "asked") != (want == "scratch") || a.Spec.Workspace == "new" {
+						t.Errorf("it runs in %s (scratch %q), want %s (the asker's is %s)", a.Spec.Workspace, a.Spec.Scratch, want, home)
+					}
+					if want == "scratch" && a.Spec.Machine != e.fr.Machine() {
+						t.Errorf("its scratch is on %q, want the asker's machine %s", a.Spec.Machine, e.fr.Machine())
 					}
 					if n := map[bool]int{true: 0, false: 1}[report == "none"]; a.Ons != n {
 						t.Errorf("report %s made %d ons, want %d", report, a.Ons, n)
@@ -227,9 +276,6 @@ func TestOneCallAskSentTwiceOpensOneSession(t *testing.T) {
 			}
 		}
 		want := left{before.sessions + 1, before.workspaces, before.ons + 1}
-		if tok == "tok_direct" {
-			want.workspaces++
-		}
 		if now := leftNow(t, e); now != want || !last.Existing {
 			t.Errorf("%s: five sends left %+v (existing %v), want %+v", tok, now, last.Existing, want)
 		}
