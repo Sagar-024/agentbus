@@ -761,7 +761,8 @@ func (r *Runner) Agents() int { return int(r.agents.Load()) }
 func (r *Runner) Busy() int { return int(r.busy.Load()) }
 
 // Away is how long control has not answered the runner: zero while its takes,
-// heartbeats or finishes are answered.
+// or a job's calls (await), are answered. A runner that retires takes nothing,
+// so its jobs' calls alone say it.
 func (r *Runner) Away() time.Duration { return r.down.away(time.Now()) }
 
 // loop takes the jobs of lane, one take at a time, until ctx ends or the

@@ -385,8 +385,10 @@ const retireEvery = 500 * time.Millisecond
 // behind: it retires too, drops a start control has not answered, and keeps
 // on disk a turn's end it could not send while control is away, for the next
 // runner (runner/pending.go), so it never waits on control to leave. A runner
-// that retired for a new build gives up the same way when control goes away
-// after.
+// that retired for a new build is on its way out already, and its jobs' calls
+// alone tell it of control (runner.Away): it gives up once control was away
+// for a whole lease (jobs.Lease), when control has ended its attempts anyway,
+// so one call that failed as up restarts drops nothing.
 //
 // A new build is read first. It is a fact on disk. Away is a guess: it stays
 // set from the takes that failed while up was gone until a call is answered
@@ -396,12 +398,14 @@ const retireEvery = 500 * time.Millisecond
 // TestRestartUpNewBuild waited for new_build until the binary's timeout.)
 func (s *service) watchRetire(c config, agents func() int, away func() time.Duration) {
 	file := filepath.Join(c.home, buildFile)
+	var patience time.Duration
 	for {
 		time.Sleep(retireEvery)
 		if b, err := os.ReadFile(file); err == nil && len(b) > 0 && string(b) != c.builtin.build {
 			s.leave("new_build")
+			patience = jobs.Lease
 		}
-		if away() > 0 && agents() == 0 {
+		if d := away(); d > 0 && d >= patience && agents() == 0 {
 			s.leave("control_away")
 			s.giveUpOnce.Do(func() {
 				s.log.Printf("runner.giving_up why=control_away running=%d", s.busy())
