@@ -42,6 +42,7 @@ const (
 	turnNoAgent          = "a first turn needs agent: send agent and prompt to start a session, or session to continue one"
 	turnReportAlone      = "report is for a first turn, which opens its session: a session reports as it was opened to, and POST /api/v0/ons adds another report"
 	turnOnAlone          = "on goes with folder or folder_ref"
+	turnOnNoScratch      = "on goes with folder or folder_ref, or with scratch own"
 	badTurnFolder        = "folder must be a folder's name as GET /api/v0/folders lists it, 1 to 255 bytes with no / in it; a path goes to POST /api/v0/sessions"
 	badTurnOn            = "on must be a machine's name or id as GET /api/v0/runners lists it, 1 to 255 bytes"
 	badAgentName         = "agent must be a saved agent's id or name, at most 100 bytes; GET /api/v0/agents lists them"
@@ -109,6 +110,12 @@ func (a *API) isAgentID(v ids.AgentID) bool {
 func (a *API) firstTurn(w http.ResponseWriter, r *http.Request, body *TurnRequest, k queue.Asked) {
 	named := body.Folder != "" || body.FolderRef != ""
 	switch {
+	case body.Scratch != "" && (body.Session != "" || named):
+		writeError(w, http.StatusBadRequest, scratchBeside)
+		return
+	case body.On != "" && !named && body.Scratch != ScratchOwn:
+		writeError(w, http.StatusBadRequest, turnOnNoScratch)
+		return
 	case body.Session != "":
 		writeError(w, http.StatusBadRequest, turnFolderAndSession)
 		return
@@ -170,7 +177,7 @@ func (a *API) firstTurn(w http.ResponseWriter, r *http.Request, body *TurnReques
 	if asked && !named && !who.decide(a, w, "createSession", policy.New(policy.Session)) {
 		return
 	}
-	req := SessionRequest{Agent: body.Agent, Report: body.Report}
+	req := SessionRequest{Agent: body.Agent, Report: body.Report, Scratch: body.Scratch}
 	if k.Key != "" {
 		req.IdempotencyKey = "turn/" + k.Scoped()
 	}
@@ -186,6 +193,18 @@ func (a *API) firstTurn(w http.ResponseWriter, r *http.Request, body *TurnReques
 			return
 		}
 		req.FolderRef, req.Machine = ref, machine
+	}
+	if body.Scratch == ScratchOwn && body.On != "" {
+		machine, status, msg, err := a.namedMachine(r, body.On)
+		if err != nil {
+			a.internal(w)
+			return
+		}
+		if msg != "" {
+			writeError(w, status, msg)
+			return
+		}
+		req.Machine = machine
 	}
 	if !a.openSession(w, r, req, plan) {
 		return
@@ -335,6 +354,9 @@ func turnFingerprint(b TurnRequest) string {
 	if b.Command != "" {
 		parts = append(parts, "command="+strconv.Quote(b.Command))
 	}
+	if b.Scratch != "" {
+		parts = append(parts, "scratch="+strconv.Quote(b.Scratch))
+	}
 	return requestHash(parts...)
 }
 
@@ -362,6 +384,33 @@ func turnScope(c *caller) string {
 // errPlanTaken: the record already holds another session for the plan's key,
 // or another agent for its session. No first turn can make it, which answers 500.
 var errPlanTaken = errors.New("api: the planned session is taken")
+
+// namedMachine is the id of the machine on names, by its id or its name, as GET
+// /api/v0/runners lists it: an id first, as namedFolder reads on. No such
+// machine is 400, and a name two machines share 409, naming both.
+func (a *API) namedMachine(r *http.Request, on string) (machine string, status int, msg string, err error) {
+	reports, _, err := a.runnerReports(r)
+	if err != nil {
+		return "", 0, "", err
+	}
+	var byName []string
+	for _, m := range reports {
+		switch {
+		case m.ID == on:
+			return m.ID, 0, "", nil
+		case m.Name == on && !slices.Contains(byName, m.ID):
+			byName = append(byName, m.ID)
+		}
+	}
+	switch len(byName) {
+	case 0:
+		return "", http.StatusBadRequest, "no machine has the name or id " + strconv.Quote(on) + "; GET /api/v0/runners lists them", nil
+	case 1:
+		return byName[0], 0, "", nil
+	}
+	slices.Sort(byName)
+	return "", http.StatusConflict, "machines " + strings.Join(byName, " and ") + " are both named " + strconv.Quote(on) + ": send on with the machine's id", nil
+}
 
 // namedFolder is the folder a turn names, by its name or its reference, and
 // its machine, read from the machines' reports (runnerReports, the rows GET

@@ -5,6 +5,7 @@ package api
 // makes, on the runner that takes the first of them (queue/scratch.go).
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/staysup/agentbus/agents"
@@ -20,12 +21,99 @@ import (
 const turnUnboxedRefused = "a turn that works in a copy cannot ask an agent that runs with no box (box: none) to work in a session with no folder: " +
 	"with no box it could write past the copy. Ask an agent that runs in the box, or ask the person"
 
+// The scratch a new session asks for (SessionRequest.Scratch, TurnRequest.Scratch).
+const (
+	// ScratchOwn: a new, empty scratch of its own.
+	ScratchOwn = "own"
+	// ScratchAsker: the asking turn's own scratch.
+	ScratchAsker = "asker"
+)
+
+// Refusals of scratch. Fixed wording.
+const (
+	scratchBad           = "scratch must be own or asker"
+	scratchBeside        = "scratch is for a new session that names no place: send scratch, or session, workspace, folder or folder_ref, not both"
+	scratchNoAgent       = "scratch own needs agent: the session's agent runs in it"
+	scratchNoAsker       = "scratch asker is the asking turn's scratch, and an API key has no asking turn: send scratch own, or leave scratch out"
+	scratchAskerFolder   = "scratch asker is your turn's own scratch, and your turn works in a folder, not in a scratch: send scratch own for an empty scratch of the new session's own, or leave scratch out to open it where you work"
+	scratchNoMachine     = "your turn's machine is not known yet, so a scratch of its own cannot be put on it: send the machine to open it on"
+	scratchOtherMachine  = "a turn that works in a copy opens a scratch of its own only on its own machine: leave the machine out, or name your own"
+	scratchNoSuchMachine = "no machine has that id; GET /api/v0/runners lists them"
+)
+
 // scratchPlace is where a session with no folder works, as a workspace the
 // checks of a session's place read: its id is the owner's, the session whose
 // scratch it is, and its mode is copy's, since its turns put work only in their
-// own line (queue.TurnMode). It is never stored, and no route shows it.
-func scratchPlace(owner ids.SessionID) store.Workspace {
-	return store.Workspace{ID: string(owner), Sandbox: true, Mode: store.ModeCopy}
+// own line (queue.TurnMode). Its machine is the one its owner's session.created
+// names, "" when that left it to its first turn's runner. It is never stored,
+// and no route shows it.
+func scratchPlace(owner ids.SessionID, machine string) store.Workspace {
+	return store.Workspace{ID: string(owner), Sandbox: true, Mode: store.ModeCopy, Machine: machine}
+}
+
+// askerHasScratch says ws, the asking turn's place ("" for none), is a scratch,
+// as scratch asker needs, and has answered why not when it is not.
+func (a *API) askerHasScratch(w http.ResponseWriter, ws ids.WorkspaceID) bool {
+	if ws == "" {
+		writeError(w, http.StatusBadRequest, scratchNoAsker)
+		return false
+	}
+	_, ok, err := a.cfg.Store.ScratchAt(ws)
+	switch {
+	case err != nil:
+		a.internal(w)
+	case !ok:
+		writeError(w, http.StatusConflict, scratchAskerFolder)
+	}
+	return err == nil && ok
+}
+
+// scratchMachine is the machine a scratch own that c asks for is on from the
+// start: named when sent, else the asking turn's (queue.TurnMachine), so a path
+// the asker names means the same thing there. An API key that names none gets ""
+// (its first turn's runner decides, as without scratch). A turn that works in a
+// copy names only its own machine: the scratch gives it no machine it could not
+// reach before. false once it has answered why not.
+func (a *API) scratchMachine(w http.ResponseWriter, c *caller, named string) (string, bool) {
+	l, asked := c.limits.(agentLimits)
+	if !asked && named == "" {
+		return "", true
+	}
+	if a.cfg.Queue == nil {
+		writeError(w, http.StatusNotFound, noTurns)
+		return "", false
+	}
+	own := ""
+	if asked {
+		m, ok, err := a.cfg.Queue.TurnMachine(queue.DefaultTeam, l.g.Turn)
+		if err != nil {
+			a.internal(w)
+			return "", false
+		}
+		if ok {
+			own = m
+		}
+	}
+	if named == "" {
+		if own == "" {
+			writeError(w, http.StatusConflict, scratchNoMachine)
+			return "", false
+		}
+		return own, true
+	}
+	if asked && !l.g.Direct() && named != own {
+		writeError(w, http.StatusForbidden, scratchOtherMachine)
+		return "", false
+	}
+	switch _, err := a.cfg.Queue.Machine(queue.DefaultTeam, named); {
+	case errors.Is(err, queue.ErrNotFound):
+		writeError(w, http.StatusBadRequest, scratchNoSuchMachine)
+		return "", false
+	case err != nil:
+		a.internal(w)
+		return "", false
+	}
+	return named, true
 }
 
 // place is workspaceOrPending for every place a session's turns run in: a
@@ -40,15 +128,21 @@ func (a *API) place(ws ids.WorkspaceID) (w store.Workspace, scratch ids.SessionI
 	if err != nil || !ok {
 		return w, "", "", "", false, err
 	}
-	return scratchPlace(owner), owner, "", "", true, nil
+	machine, err := a.cfg.Store.ScratchMachine(owner)
+	if err != nil {
+		return w, "", "", "", false, err
+	}
+	return scratchPlace(owner, machine), owner, "", "", true, nil
 }
 
 // placeOn puts a turn job of spec in the place w: its workspace, or the scratch
-// of owner when owner is set.
+// of owner when owner is set. A scratch whose machine was named as it was made
+// names it on each of its jobs, as a workspace's folders do: only that machine
+// takes them (queue, machineTake).
 func placeOn(spec *queue.Spec, w store.Workspace, owner ids.SessionID) {
 	spec.Workspace = ids.WorkspaceID(w.ID)
 	if owner != "" {
-		spec.Scratch = owner
+		spec.Scratch, spec.Machine = owner, w.Machine
 		return
 	}
 	spec.FolderRef, spec.Folders, spec.Machine = w.FolderRef, Places(w), w.Machine

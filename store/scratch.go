@@ -2,6 +2,8 @@ package store
 
 import (
 	"cmp"
+	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/staysup/agentbus/event"
@@ -39,6 +41,19 @@ func (s *Store) ScratchAt(place ids.WorkspaceID) (owner ids.SessionID, ok bool, 
 	}
 	// The one place a scratch's id is read as its session's.
 	return ids.SessionID(place), !recorded, nil
+}
+
+// ScratchMachine is the machine owner's scratch was put on as its session was
+// made (session.created's machine), "" when it was left to the runner that takes
+// its first turn (queue/scratch.go).
+func (s *Store) ScratchMachine(owner ids.SessionID) (string, error) {
+	var m sql.NullString
+	err := s.r.QueryRow(`SELECT json_extract(data, '$.machine') FROM events WHERE kind = ? AND session = ? ORDER BY seq LIMIT 1`,
+		string(event.SessionCreated), string(owner)).Scan(&m)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("store: read scratch machine: %w", err)
+	}
+	return m.String, nil
 }
 
 // UnderCopy says session, or one whose turn opened it, heard from again or not, or

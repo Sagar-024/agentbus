@@ -851,7 +851,7 @@ func TestAutomationsRefused(t *testing.T) {
 		{"two of one id", swap("id: file", "id: scan"), "steps[1].id", "another step's id"},
 		{"no such tool", swap("uses: ask_agent", "uses: ask_nobody"), "steps[0].uses", "GET /api/v0/tools"},
 		{"a tool of several calls", swap("uses: ask_agent", "uses: start_agent"), "steps[0].uses", "no tool package"},
-		{"no such input", swap("agent: Scout", "agent: Scout\n      folder: x"), "steps[0].with.folder", "no input of ask_agent"},
+		{"no such input", swap("agent: Scout", "agent: Scout\n      workspace: x"), "steps[0].with.workspace", "no input of ask_agent"},
 		{"an input left out", swap("      agent: Scout\n", ""), "steps[0].with.agent", "is required by ask_agent"},
 		{"an input of another type", swap("agent: Scout", "agent: Scout\n      timeout_minutes: soon"), "steps[0].with.timeout_minutes", "must be a integer"},
 		{"an input out of its bounds", swap("agent: Scout", "agent: Scout\n      timeout_minutes: 999"), "steps[0].with.timeout_minutes", "from 1 to 240"},

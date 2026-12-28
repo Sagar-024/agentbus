@@ -275,6 +275,8 @@ var agentRefusals = map[string]string{
 	`API.timerCaller: "the timer's key has ended"`: limBrake,
 	// A copy's promise: no turn it asks for in scratch goes without the box.
 	`API.mayAskUnboxed: turnUnboxedRefused`: limWhere,
+	// A copy's scratch own goes on no machine but its own.
+	`API.scratchMachine: scratchOtherMachine`: limWhere,
 	// A push through an integration that the edge refuses: a ref other than
 	// the branches its package names, a delete or a non-fast-forward. The
 	// owner's rules for that integration, set in its package.

@@ -158,7 +158,8 @@ type SessionRequest struct {
 	Workspace      *string     `json:"workspace,omitempty" doc:"The workspace the session's turns run in (ws_ and 16 hex digits), from POST /api/v0/workspaces. Leave it out and send agent with folder or folder_ref to have AgentBus pick it from the agent's mode. Without either, a turn token opens the session where its own session works, its workspace or its scratch, and an API key, with agent, opens one with no folder, in a scratch of its own. Sent empty, it answers 400 for every token. A workspace named here that gives agent more room than its mode is refused with 409."`
 	Folder         string      `json:"folder,omitempty" doc:"In place of workspace, with agent: the folder the session works on, an absolute path or one starting with ~/ on the machine named by machine. Its machine's runner checks it first, so it needs idempotency_key: the answer is 202 with the folder check until the folder is registered, and the same request sent again then makes the session (201), or answers the check's refusal (400). AgentBus picks the workspace from the agent's mode, as for folder_ref."`
 	FolderRef      string      `json:"folder_ref,omitempty" doc:"In place of workspace, with agent: the folder's reference (fld_ and 16 hex digits), from GET /api/v0/folders. AgentBus picks the workspace from the agent's mode: a copy agent gets a new copy of the folder, and a direct agent the folder itself, in the folder's oldest direct workspace (made the first time). The workspace records which it is (mode), and the reply names it."`
-	Machine        string      `json:"machine,omitempty" doc:"With folder or folder_ref: the machine that holds the folder (con_ and 16 hex digits), as POST /api/v0/workspaces reads it."`
+	Machine        string      `json:"machine,omitempty" doc:"With folder or folder_ref: the machine that holds the folder (con_ and 16 hex digits), as POST /api/v0/workspaces reads it. With scratch own: the machine its scratch opens on, one GET /api/v0/runners lists (400 for any other)."`
+	Scratch        string      `json:"scratch,omitempty" doc:"For a new session that names no workspace and no folder: where it works. own: a new, empty scratch folder of its own, with agent (400 without). Opened by a turn token, it is on the asking turn's machine, recorded as the session is made, so a path the asker names means the same there; with machine, on that machine instead (a turn that works in a copy may name only its own, 403). Only that machine runs its turns: while it is offline or busy they wait, and when it cannot run the agent (its tool is not installed or not signed in there, or it lacks the wall) the turn ends failed with what is missing. Opened by an API key with no machine, it is on the machine that takes its first turn, as without scratch. asker: the asking turn's own scratch, as a turn token with neither opens; 409 when the asking turn works in a folder, and 400 for an API key, which has no asker. Absent: as before. Sent with workspace, folder or folder_ref it is 400; machine goes with own only. ask_agent sends it."`
 	Title          string      `json:"title,omitempty" doc:"An optional name for the session, at most 120 characters. GET /api/v0/sessions shows it until a later rename or, without a title, the first message replaces it."`
 	IdempotencyKey string      `json:"idempotency_key,omitempty" doc:"Optional, 1 to 128 characters of A-Z, a-z, 0-9 and . _ : -. A retry with the same key returns the session the key first created and makes nothing new."`
 	Agent          ids.AgentID `json:"agent,omitempty" doc:"Optional: the session's agent, set as the session is made (event session.agent), so its row shows it from the start. A saved agent, by its id or its name (GET /api/v0/agents), or shell for a session of commands. Without it, the session's first agent's turn sets it. Every agent turn in the session then runs on it, and a turn naming another is refused with 409; a command runs in any session and changes nothing. A session whose agent is shell takes commands only. A removed or unknown agent is refused with 400. For a turn token that leaves workspace out, it also picks the workspace: When that agent's mode is narrower than your workspace's, AgentBus makes a new workspace of the agent's mode, recorded as made by your turn and marked asked, and opens the session there, so the agent never runs with more room than its mode. That is a copy agent asked from a workspace that works in the folder as it is: it gets a copy of the same folders as they are, which hold your work. Its copy is put away when a turn of it ends with nothing left to apply. An agent whose mode AgentBus does not know is refused with 409 before anything is made. Otherwise the session opens in your workspace, as without it. ask_agent and review_turn send it."`
@@ -915,9 +916,10 @@ func (a *API) createSession(w http.ResponseWriter, r *http.Request) {
 	if !a.openSession(w, r, body, plan) {
 		return
 	}
-	// A first turn is held to this by firstTurn, in a scratch of its own too.
+	// A first turn is held to this by firstTurn too. A turn's scratch own is
+	// held here as the asker's scratch is: its session is under the asker's copy.
 	c := callerOf(r)
-	if plan.created != nil && string(plan.scratch) != plan.session && !a.mayAskUnboxed(w, c, plan.scratch, plan.own) {
+	if plan.created != nil && !a.mayAskUnboxed(w, c, plan.scratch, plan.own) {
 		return
 	}
 	var err error
@@ -1026,6 +1028,20 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 	// A session made from a folder names no workspace: the agent's mode
 	// picks it (agentWorkspace), once the request is known to be new.
 	fromFolder := body.Folder != "" || body.FolderRef != ""
+	switch {
+	case body.Scratch != "" && body.Scratch != ScratchOwn && body.Scratch != ScratchAsker:
+		writeError(w, http.StatusBadRequest, scratchBad)
+		return false
+	case body.Scratch != "" && (body.Workspace != nil || fromFolder):
+		writeError(w, http.StatusBadRequest, scratchBeside)
+		return false
+	case body.Scratch == ScratchOwn && body.Agent == "":
+		writeError(w, http.StatusBadRequest, scratchNoAgent)
+		return false
+	case body.Scratch == ScratchOwn && body.Machine != "" && !queue.ConnectorShape.MatchString(body.Machine):
+		writeError(w, http.StatusBadRequest, "machine must be "+queue.ConnectorShape.String())
+		return false
+	}
 	if fromFolder {
 		switch {
 		case body.Workspace != nil:
@@ -1053,15 +1069,15 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 			writeError(w, http.StatusNotFound, noTurns)
 			return false
 		}
-	} else if body.Machine != "" {
-		writeError(w, http.StatusBadRequest, "machine goes with folder or folder_ref")
+	} else if body.Machine != "" && body.Scratch != ScratchOwn {
+		writeError(w, http.StatusBadRequest, "machine goes with folder or folder_ref, or with scratch own")
 		return false
 	}
 	var wsID ids.WorkspaceID
 	if body.Workspace != nil {
 		wsID = ids.WorkspaceID(*body.Workspace)
 	}
-	if wsID == "" && !fromFolder {
+	if wsID == "" && !fromFolder && body.Scratch != ScratchOwn {
 		// The grant's home when the body names none: an ask opens its session
 		// beside the asker, in its own workspace.
 		home, ok := c.limits.home(a, w)
@@ -1070,9 +1086,13 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 		}
 		wsID = home
 	}
-	// No folder and no turn to open beside: the session has a scratch of its
-	// own, for its agent. With no agent the request names no place at all.
-	ownScratch := wsID == "" && !fromFolder && body.Agent != ""
+	if body.Scratch == ScratchAsker && !a.askerHasScratch(w, wsID) {
+		return false
+	}
+	// No folder and no turn to open beside, or scratch own: the session has a
+	// scratch of its own, for its agent. With no agent the request names no
+	// place at all.
+	ownScratch := body.Scratch == ScratchOwn || wsID == "" && !fromFolder && body.Agent != ""
 	if wsID != "" {
 		// The session's turns put their edits there.
 		if !a.mayWorkIn(w, c, wsID, turnWorkspaceRefused) {
@@ -1120,6 +1140,11 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 		// As 0.7.5 hashed it, so a retry from before an upgrade still matches.
 		parts = []string{"scratch", title}
 	}
+	if body.Scratch != "" {
+		// Sent, it is part of the ask, and so are who asks and the machine as
+		// sent; left out it adds nothing.
+		parts = append(parts, "scratch="+body.Scratch, "asker="+askerSession, "machine="+body.Machine)
+	}
 	if fromFolder {
 		// The folder is the request's place in place of a workspace.
 		parts = append(parts, "folder="+body.Folder, "folder_ref="+body.FolderRef, "machine="+body.Machine)
@@ -1132,7 +1157,7 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 	narrow := false
 	if body.Agent != "" {
 		parts = append(parts, "agent="+string(body.Agent))
-		if body.Workspace == nil && !fromFolder && asker != nil {
+		if body.Workspace == nil && !fromFolder && body.Scratch != ScratchOwn && asker != nil {
 			// Only a session that leaves its workspace to AgentBus may get a
 			// narrower one: a request naming the same workspace is another.
 			narrow = true
@@ -1184,9 +1209,19 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 			wsID = ids.WorkspaceID(made)
 		}
 		if ownScratch {
+			// The machine a scratch own is on from the start (scratchMachine),
+			// read once the key is known to make a new session; "" leaves it to
+			// the runner that takes its first turn.
+			scratchOn := ""
+			if body.Scratch == ScratchOwn {
+				var ok bool
+				if scratchOn, ok = a.scratchMachine(w, c, body.Machine); !ok {
+					return event.Event{}, false
+				}
+			}
 			owner := ids.SessionID(id)
-			plan.workspace, plan.scratch = scratchPlace(owner), owner
-			return event.Event{ID: "sc_" + id, Kind: event.SessionCreated, Time: a.cfg.Now().UTC(), Session: id, Workspace: id,
+			plan.workspace, plan.scratch = scratchPlace(owner, scratchOn), owner
+			return event.Event{ID: "sc_" + id, Kind: event.SessionCreated, Time: a.cfg.Now().UTC(), Session: id, Workspace: id, Machine: scratchOn,
 				Title: title, Origin: from, Owners: owners, ReviewsTurn: reviewsTurn, ReviewsWorkspace: reviewsWS}, true
 		}
 		// A workspace still being made (its folder is being checked)

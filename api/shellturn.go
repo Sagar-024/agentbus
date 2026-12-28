@@ -57,12 +57,12 @@ func refuseLimit(w http.ResponseWriter, limit string) {
 
 // commandElsewhere refuses a turn's command that names a place: it runs where
 // the turn works, on the files its caller's own box holds, and nowhere else.
-const commandElsewhere = "a command of an agent's turn runs where your turn works, always: leave out session, folder, folder_ref and on"
+const commandElsewhere = "a command of an agent's turn runs where your turn works, always: leave out session, folder, folder_ref, on and scratch"
 
 // placesCommand says b, a turn's, is a command that names where to run. It is
 // asked for both forms a command has, command and agent shell.
 func (b *TurnRequest) placesCommand(c *caller, sentSession bool) bool {
-	return c.Turn != "" && agents.IsCommand(string(b.Agent)) && (sentSession || b.Folder != "" || b.FolderRef != "" || b.On != "")
+	return c.Turn != "" && agents.IsCommand(string(b.Agent)) && (sentSession || b.Folder != "" || b.FolderRef != "" || b.On != "" || b.Scratch != "")
 }
 
 // commandAlone refuses a command sent with what names an agent's work.

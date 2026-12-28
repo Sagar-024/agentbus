@@ -1,9 +1,11 @@
 package queue
 
-// The turns of a session with no working folder. Such a turn names no folder
-// and no machine. It runs in its session's scratch, a folder the runner makes
-// under its own work folder (runner/scratch.go), and any runner that can run
-// its agent may take the first one.
+// The turns of a session with no working folder. Such a turn names no folder,
+// and no machine unless its scratch was put on one as its session was made
+// (scratch own, api/scratch.go): then only that machine takes it (machineTake).
+// It runs in its session's scratch, a folder the runner makes under its own
+// work folder (runner/scratch.go), and with no machine named any runner that
+// can run its agent may take the first one.
 //
 // From then on the session belongs to that runner's machine. The fact is the
 // copies row of the scratch's id, as a copy's place is: the row that already
@@ -54,7 +56,9 @@ func pinScratch(tx *sql.Tx, j Job, runnerID string, now time.Time) error {
 // unpinScratch lets a scratch go to another machine again when turn job j, which
 // was refused at its setup, is the only one that ever started there: nothing
 // ran, so the scratch is empty, and the next turn may find a runner that can
-// run it. Once another turn of its line has started, the machine stays.
+// run it. Once another turn of its line has started, the machine stays. A
+// scratch whose machine was named as its session was made stays there all the
+// same: each of its jobs names that machine (machineTake).
 func unpinScratch(tx *sql.Tx, j Job) error {
 	if j.Kind != KindTurn || j.Spec.Scratch == "" {
 		return nil

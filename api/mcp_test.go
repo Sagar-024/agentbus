@@ -181,10 +181,12 @@ func TestMCPCallSendsTheRoute(t *testing.T) {
 		return dig(v, "result", "isError") == true, c[0].(map[string]any)["text"].(string)
 	}
 	for params, want := range map[string]string{
-		`{"name":"ask_agent","arguments":{"prompt":"x"}}`:                             "agent is required",
-		`{"name":"ask_agent","arguments":{"agent":"a_x","prompt":"x","folder":"/x"}}`: "no input of that name",
-		// No folder: the asking session's folder, always.
-		`{"name":"ask_agent","arguments":{"agent":"a_x","folder":"/x","prompt":"x"}}`: "no input of that name",
+		`{"name":"ask_agent","arguments":{"prompt":"x"}}`:                                  "agent is required",
+		`{"name":"ask_agent","arguments":{"agent":"a_x","prompt":"x","workspace":"ws_x"}}`: "no input of that name",
+		// folder and scratch go on to the route, which says what it makes of them
+		// (here: no queue).
+		`{"name":"ask_agent","arguments":{"agent":"a_x","folder":"x","prompt":"x"}}`:    "keeps no queue",
+		`{"name":"ask_agent","arguments":{"agent":"a_x","scratch":"own","prompt":"x"}}`: "keeps no queue",
 		// read_only retired (B12): ask_agent no longer takes it.
 		`{"name":"ask_agent","arguments":{"agent":"a_x","prompt":"x","read_only":true}}`: "no input of that name",
 		// A session that is not a string is refused, never read as none

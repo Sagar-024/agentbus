@@ -22,8 +22,9 @@ The reply names the new session and its first turn.
   that has the agent's harness takes the turn, and the session stays on that
   runner.
 - **There is no copy and nothing to apply.** The agent's mode plays no part.
-- **An agent it asks works in the same scratch,** one turn at a time. A turn
-  with no folder cannot ask for work on a folder.
+- **An agent it asks works in the same scratch,** one turn at a time, unless the
+  ask sends `scratch` `own`: then it gets an empty scratch of its own, on the
+  asker's machine. A turn with no folder cannot ask for work on a folder.
 - **The scratch is not storage.** It is removed once every session that works in
   it is archived.
 - **The runner must be 0.7.5 or later.** Until one is, the turn waits.
