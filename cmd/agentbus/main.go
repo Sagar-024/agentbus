@@ -1740,7 +1740,7 @@ func (s *service) startRunner(c config, self, enrollToken string, svcLog *logfil
 			}
 			return w
 		},
-		Workdir: copiesIn(c.work), Scratch: scratchIn(c.work), StateFile: filepath.Join(c.home, runnerState), Settings: s.settings,
+		Workdir: copiesIn(c.work), Scratch: scratchIn(c.work), Caches: cachesIn(c.work), StateFile: filepath.Join(c.home, runnerState), Settings: s.settings,
 		Forward: true, NoSecrets: c.noSecrets(), StartHold: c.startHold, SetupHold: c.setupHold, ProbeHold: c.probeHold, HoldCopy: c.holdCopy, LimitAfter: c.limitAfter(),
 		Finishes: filepath.Join(c.home, finishesDir), Outbox: filepath.Join(c.home, outboxDir),
 		Settled: func(session, turn string) bool {

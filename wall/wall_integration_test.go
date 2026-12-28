@@ -477,7 +477,7 @@ func TestRealSrtHidesWhatOtherSessionsMakeLater(t *testing.T) {
 	own := map[string]string{
 		"copy":  filepath.Join(copies, "ws_a"),
 		"temp":  filepath.Join(copies, ".temps", "ws_a", "s_a"),
-		"cache": filepath.Join(copies, ".caches", "ws_a"),
+		"cache": filepath.Join(work, "caches", "key_a"),
 		"home":  filepath.Join(work, "homes", "sessions", "s_a"),
 	}
 	for _, d := range append([]string{data}, own["copy"], own["temp"], own["cache"], own["home"]) {
@@ -496,7 +496,7 @@ func TestRealSrtHidesWhatOtherSessionsMakeLater(t *testing.T) {
 	}
 	others := []string{
 		filepath.Join(copies, ".temps", "ws_b", "s_b", "agentbus-tools-0123", ".agents", "mcp_config.json"),
-		filepath.Join(copies, ".caches", "ws_b", "f"),
+		filepath.Join(work, "caches", "key_b", "f"),
 		filepath.Join(copies, "ws_b", "f"),
 		filepath.Join(work, "homes", "sessions", "s_b", "f"),
 		filepath.Join(work, "homes", "agents", "a_b", "f"),
@@ -505,7 +505,7 @@ func TestRealSrtHidesWhatOtherSessionsMakeLater(t *testing.T) {
 	if err := exec.Command("mkfifo", gate).Run(); err != nil {
 		t.Fatalf("mkfifo: %v", err)
 	}
-	script := `cat gate > /dev/null; ` +
+	script := `cat gate > /dev/null; ( : > "` + filepath.Join(work, "caches", "key_b", "planted") + `" ) 2>/dev/null; ` +
 		`for f in "$@"; do cat "$f"; done > others 2>/dev/null; ls "` + filepath.Join(copies, ".temps") + `" > listed 2>/dev/null; ` +
 		`for d in "` + own["temp"] + `" "` + own["cache"] + `" "` + own["home"] + `"; do cat "$d/f"; echo; done > ownRead; cat f >> ownRead; ` +
 		`cat "` + login + `" > login 2>/dev/null; echo done > done`
@@ -551,6 +551,9 @@ func TestRealSrtHidesWhatOtherSessionsMakeLater(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(own["copy"], "listed")); bytes.Contains(b, []byte("ws_b")) {
 		t.Errorf("the command in the wall listed another session's temp folder: %q", b)
+	}
+	if _, err := os.Lstat(filepath.Join(work, "caches", "key_b", "planted")); !os.IsNotExist(err) {
+		t.Errorf("the command in the wall wrote another agent's cache: %v", err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(own["copy"], "login")); len(b) != 0 {
 		t.Errorf("the command in the wall read a login file hidden in its own home: %q", b)

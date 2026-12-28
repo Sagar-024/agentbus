@@ -233,7 +233,7 @@ func TestXProcWallReportAndRefusal(t *testing.T) {
 		}
 		// Writes are an allow-list: the turn's copy, and nothing that is or
 		// holds the person's folder. In the runner's work folder only this
-		// workspace's own copy, temp folder and caches; nothing of the
+		// workspace's own copy and temp folder and its agent's cache; nothing of the
 		// runner's state folder, which is hidden whole.
 		fs := w.Settings.Filesystem
 		if !slices.Contains(fs.AllowWrite, w.Dir) {
@@ -242,7 +242,16 @@ func TestXProcWallReportAndRefusal(t *testing.T) {
 		state, work := stateOf(walledHome), workOf(walledHome)
 		copies := copiesIn(work)
 		ws := filepath.Base(w.Dir)
-		own := []string{w.Dir, filepath.Join(copies, ".temps", ws), filepath.Join(copies, ".caches", ws)}
+		own := []string{w.Dir, filepath.Join(copies, ".temps", ws)}
+		cached := 0
+		for _, a := range fs.AllowWrite {
+			if filepath.Dir(a) == cachesIn(work) {
+				own, cached = append(own, a), cached+1
+			}
+		}
+		if cached != 1 {
+			t.Errorf("the Copy wall lets %s write %d agents' caches, want its own: %q", h, cached, fs.AllowWrite)
+		}
 		for _, a := range fs.AllowWrite {
 			if a == "/" || a == walled || strings.HasPrefix(walled, strings.TrimSuffix(a, "/")+"/") || strings.HasPrefix(a, walled+"/") {
 				t.Errorf("the Copy wall lets %s write the person's folder %s: %s", h, walled, a)
@@ -256,7 +265,7 @@ func TestXProcWallReportAndRefusal(t *testing.T) {
 					mine = mine || a == o || strings.HasPrefix(a, o+"/")
 				}
 				if !mine {
-					t.Errorf("the Copy wall lets %s write outside its own copy, temp folder and caches: %s", h, a)
+					t.Errorf("the Copy wall lets %s write outside its own copy, temp folder and cache: %s", h, a)
 				}
 			}
 		}

@@ -101,11 +101,27 @@ func (d *diskRunner) copyTurnOf(t *testing.T, agent, folder, prompt string) (ses
 	return st.Session, workspaceOf(t, d.x, st.Session)
 }
 
-// plantBuild writes a build output in the cache of the copy ws, as a tool
-// of its turn would: an empty cache folder takes no blocks on APFS.
-func (d *diskRunner) plantBuild(t *testing.T, ws string) {
+// caches are the agents' caches on the runner, but those of not.
+func (d *diskRunner) caches(not ...string) []string {
+	dirs, _ := filepath.Glob(filepath.Join(d.real, "work", "caches", "*"))
+	return slices.DeleteFunc(dirs, func(p string) bool { return slices.Contains(not, p) })
+}
+
+// theCache is the one agent's cache on the runner that is none of not.
+func (d *diskRunner) theCache(t *testing.T, not ...string) string {
 	t.Helper()
-	p := d.copyPath(".caches", ws, "go-build", "ab", "out")
+	got := d.caches(not...)
+	if len(got) != 1 {
+		t.Fatalf("agents' caches %v, want one but %v", got, not)
+	}
+	return got[0]
+}
+
+// plantBuild writes a build output in an agent's cache, as a tool
+// of its turn would: an empty cache folder takes no blocks on APFS.
+func (d *diskRunner) plantBuild(t *testing.T, cache string) {
+	t.Helper()
+	p := filepath.Join(cache, "go-build", "ab", "out")
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -124,28 +140,29 @@ func tightFree(t *testing.T, s *xStorage) int64 {
 	return (s.TightMark + s.FullMark) / 2
 }
 
-// Under the tight mark the runner clears a quiet copy's cache and temps:
-// its changes stay in the copy, it still takes turns, and the next turn
-// there runs and makes its cache again.
+// Under the tight mark the runner clears a quiet agent's cache and a quiet
+// copy's temps: its changes stay in the copy, it still takes turns, and the
+// next turn there runs and makes the cache again.
 func TestXProcDiskTightClearsQuietCache(t *testing.T) {
 	t.Parallel()
 	folder := folderWith(t)
 	d := startDiskRunner(t, []string{folder})
 	session, ws := d.copyTurn(t, folder, "hi")
-	// A build output in its cache, and a turn after it: the walk measures a
-	// part again once a job that names it ended.
-	d.plantBuild(t, ws)
+	// A build output in its agent's cache, and a turn after it: the walk
+	// measures a part again once a job that names it ended.
+	cache := d.theCache(t)
+	d.plantBuild(t, cache)
 	code, second := d.x.startTurnX(map[string]any{"session": session, "agent": "claude", "prompt": "build"})
 	if code/100 != 2 {
 		t.Fatalf("the second turn: %d %+v", code, second)
 	}
 	d.x.waitTurnEnd(second.Turn, "completed")
-	ok := waitStorage(t, d.x, "far", "ok with the copy's cache", func(s *xStorage) bool {
+	ok := waitStorage(t, d.x, "far", "ok with the agent's cache", func(s *xStorage) bool {
 		b, _ := s.kind("caches")
 		return s.State == "ok" && b > 0
 	})
-	if _, err := os.Stat(d.copyPath(".caches", ws)); err != nil {
-		t.Fatalf("the copy's cache before: %v", err)
+	if _, err := os.Stat(cache); err != nil {
+		t.Fatalf("the agent's cache before: %v", err)
 	}
 
 	d.setFree(tightFree(t, ok))
@@ -162,8 +179,8 @@ func TestXProcDiskTightClearsQuietCache(t *testing.T) {
 	if !strings.Contains(tight.Why, "tight mark") {
 		t.Errorf("why %q, want it to name the tight mark", tight.Why)
 	}
-	if _, err := os.Lstat(d.copyPath(".caches", ws)); !os.IsNotExist(err) {
-		t.Errorf("the quiet copy's cache: %v, want it cleared", err)
+	if _, err := os.Lstat(cache); !os.IsNotExist(err) {
+		t.Errorf("the quiet agent's cache: %v, want it cleared", err)
 	}
 	if b, err := os.ReadFile(d.inCopy(t, ws, "made.txt")); err != nil || string(b) != "made by the turn\n" {
 		t.Errorf("the copy's change: %q %v, want it kept", b, err)
@@ -183,14 +200,15 @@ func TestXProcDiskTightClearsQuietCache(t *testing.T) {
 	}
 }
 
-// Under the tight mark a copy whose turn runs keeps its cache, and the turn
-// its temp folder, while a quiet copy's cache goes.
+// Under the tight mark an agent whose turn runs keeps its cache, and the turn
+// its temp folder, while a quiet agent's cache goes.
 func TestXProcDiskTightKeepsRunningCache(t *testing.T) {
 	t.Parallel()
 	quietFolder, runFolder := folderWith(t), folderWith(t)
 	release := filepath.Join(t.TempDir(), "release")
 	d := startDiskRunner(t, []string{quietFolder, runFolder}, "ABTEST_FAKE_WAIT="+release, "ABTEST_FAKE_WAIT_PROMPT=hold")
-	_, quiet := d.copyTurn(t, quietFolder, "hi")
+	d.copyTurnOf(t, newAgent(t, d.x, "Quiet", "copy", ""), quietFolder, "hi")
+	quiet := d.theCache(t)
 	d.plantBuild(t, quiet)
 
 	code, held := d.x.startTurnX(map[string]any{"folder": runFolder, "agent": "claude", "prompt": "hold", "mode": "copy"})
@@ -198,11 +216,8 @@ func TestXProcDiskTightKeepsRunningCache(t *testing.T) {
 		t.Fatalf("the held turn: %d %+v", code, held)
 	}
 	waitFor(t, "the held turn running", func() bool { return d.x.turnState(held.Turn) == "working" })
-	running := workspaceOf(t, d.x, held.Session)
-	waitFor(t, "the running copy's cache", func() bool {
-		_, err := os.Stat(d.copyPath(".caches", running))
-		return err == nil
-	})
+	waitFor(t, "the running agent's cache", func() bool { return len(d.caches(quiet)) == 1 })
+	running := d.theCache(t, quiet)
 	d.plantBuild(t, running)
 	// The running turn's own temp folder, in the runner's folder of them
 	// (engine.TurnTemps), outside the copies.
@@ -224,11 +239,11 @@ func TestXProcDiskTightKeepsRunningCache(t *testing.T) {
 	waitStorage(t, d.x, "far", "tight with a cache cleared", func(s *xStorage) bool {
 		return s.State == "tight" && s.freed("caches") > 0
 	})
-	if _, err := os.Lstat(d.copyPath(".caches", quiet)); !os.IsNotExist(err) {
-		t.Errorf("the quiet copy's cache: %v, want it cleared", err)
+	if _, err := os.Lstat(quiet); !os.IsNotExist(err) {
+		t.Errorf("the quiet agent's cache: %v, want it cleared", err)
 	}
-	if _, err := os.Stat(d.copyPath(".caches", running)); err != nil {
-		t.Errorf("the running copy's cache: %v, want it kept", err)
+	if _, err := os.Stat(filepath.Join(running, "go-build", "ab", "out")); err != nil {
+		t.Errorf("the running agent's cache: %v, want it kept", err)
 	}
 	if _, err := os.Stat(ownTemp); err != nil {
 		t.Errorf("the running turn's temp folder: %v, want it kept", err)

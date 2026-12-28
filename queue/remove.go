@@ -38,7 +38,7 @@ import (
 )
 
 // KindRemove removes an archived session's home and its workspace's copy, or
-// a removed agent's home, from one machine (Spec.Remove). It starts no turn. A
+// a removed agent's home and cache, from one machine (Spec.Remove). It starts no turn. A
 // runner of a build before it refuses it, as any kind it does not run.
 const KindRemove = "remove"
 
@@ -64,8 +64,11 @@ type Removal struct {
 	// Shared: the copy stays because another session of the workspace is open,
 	// or the scratch because one that works in it is.
 	Shared bool `json:"shared,omitempty"`
-	// Agent, in place of Session, is the removed agent, whose home goes.
+	// Agent, in place of Session, is the removed agent, whose home goes. Key is
+	// the key it acted with, which names its cache on a machine
+	// (Spec.AgentKey): the cache goes too. QueueRemoval fills it.
 	Agent ids.AgentID `json:"agent,omitempty"`
+	Key   string      `json:"key,omitempty"`
 }
 
 // RemovedFiles is what a remove job's runner removed (Result.Removed).
@@ -138,6 +141,12 @@ func (q *Queue) QueueRemoval(team string, r Removal, machine string) (n int, gon
 	copyOn := ""
 	if r.Session != "" {
 		if copyOn, err = q.machineOfCopy(team, CopyKey(r.Workspace, r.Session)); err != nil {
+			return 0, nil, err
+		}
+	}
+	if r.Agent != "" {
+		// The row stays once the agent is removed (agents.go).
+		if r.Key, err = keyOfAgent(q.db, Spec{AgentID: r.Agent}); err != nil && !errors.Is(err, ErrNoAgentKey) {
 			return 0, nil, err
 		}
 	}
@@ -246,15 +255,17 @@ func (q *Queue) machineOfCopy(team string, ws ids.WorkspaceID) (string, error) {
 	return m, nil
 }
 
-// ranOn are the machines a turn of r's session was taken on, or a turn in the
-// own home of r's agent.
+// ranOn are the machines a turn of r's session was taken on, or one that may
+// hold something of r's agent: a turn in its own home, or a turn in the box
+// that acted with its key, a command it handed over too, which used its cache.
 func (q *Queue) ranOn(team string, r Removal) ([]string, error) {
-	where, arg := `j.session = ?`, r.Session
+	where, args := `j.session = ?`, []any{team, r.Session}
 	if r.Agent != "" {
-		where, arg = `json_extract(j.spec, '$.agent_id') = ? AND json_extract(j.spec, '$.agent_home') = '`+HomeAgent+`'`, string(r.Agent)
+		where, args = `(json_extract(j.spec, '$.agent_id') = ? AND json_extract(j.spec, '$.agent_home') = '`+HomeAgent+`'
+			OR json_extract(j.spec, '$.agent_key') = ? AND COALESCE(json_extract(j.spec, '$.wall'), '') <> '')`, []any{team, string(r.Agent), r.Key}
 	}
 	rows, err := q.db.Query(`SELECT DISTINCT `+machineColOf("r")+` FROM jobs j JOIN attempts a ON a.job = j.id JOIN runners r ON r.id = a.runner
-		WHERE j.team = ? AND j.kind = 'turn' AND `+where+` ORDER BY 1`, team, arg)
+		WHERE j.team = ? AND j.kind = 'turn' AND `+where+` ORDER BY 1`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("queue: read machines: %w", err)
 	}

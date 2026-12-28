@@ -105,8 +105,8 @@ type sized struct {
 }
 
 // touch is what a job may change: by name, the state folder, its session's
-// home and its agent's home; by key, its copy (its copy, record, cache and
-// temps).
+// home, its agent's home and its agent's cache (by the key it acts with); by
+// key, its copy (its copy, record and temps).
 type touch struct {
 	names []string
 	copy  workspace.CopyKey
@@ -115,7 +115,7 @@ type touch struct {
 // touchOf is what job may change.
 func touchOf(job queue.Job) touch {
 	t := touch{names: []string{stateName}, copy: copyKeyOf(job)}
-	own := []string{job.Session, string(job.Spec.AgentID), string(job.Spec.Scratch)}
+	own := []string{job.Session, string(job.Spec.AgentID), job.Spec.AgentKey, string(job.Spec.Scratch)}
 	if d := job.Spec.Remove; d != nil {
 		own = append(own, d.Session, string(d.Agent), string(d.Scratch))
 	}
@@ -375,6 +375,19 @@ func (r *Runner) measureStorage(now time.Time) *queue.StorageReport {
 		switch {
 		case p == r.cfg.Workdir && e.IsDir():
 			total += r.measureCopies(rows, copySize, unrecorded)
+		case p == r.cfg.Caches && e.IsDir():
+			keys := isolation.AgentCaches(p)
+			subs, _ := os.ReadDir(p)
+			for _, sub := range subs {
+				sp := filepath.Join(p, sub.Name())
+				if !slices.Contains(keys, sub.Name()) {
+					unrecorded(sp)
+					continue
+				}
+				b := size(sp, sub.Name())
+				add(queue.StorageCaches, b, false)
+				total += b
+			}
 		case p == r.cfg.Scratch && e.IsDir():
 			subs, _ := os.ReadDir(p)
 			for _, sub := range subs {
