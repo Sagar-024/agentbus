@@ -171,7 +171,7 @@ func newSessionRuleEnv(t *testing.T) sessionRuleEnv {
 // pathOf is rt's path with {id} as id and every other parameter as x.
 func pathOf(rt route, id string) string {
 	p := strings.ReplaceAll(rt.path, "{id}", id)
-	for _, param := range []string{"{call}", "{message}", "{kind}", "{name}", "{path}"} {
+	for _, param := range []string{"{call}", "{message}", "{kind}", "{name}", "{path}", "{signin}"} {
 		p = strings.ReplaceAll(p, param, "x")
 	}
 	p = strings.ReplaceAll(p, "{n}", "1")

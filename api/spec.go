@@ -703,6 +703,11 @@ func describeRoutes(table []route, runner bool) (*openapi3.T, error) {
 				WithDescription("A message's id (m_ and 16 hex digits), as POST /api/v0/turns named it in message.").
 				WithSchema(&openapi3.Schema{Type: &openapi3.Types{"string"}, Pattern: sessionID.String()})})
 		}
+		if strings.Contains(rt.path, "{signin}") {
+			op.Parameters = append(op.Parameters, &openapi3.ParameterRef{Value: openapi3.NewPathParameter("signin").
+				WithDescription("A cockpit sign-in's id (si_ and 16 hex digits), from GET /api/v0/keys/{id}/signins or GET /api/v0/keys/me.").
+				WithSchema(&openapi3.Schema{Type: &openapi3.Types{"string"}, Pattern: sessionID.String()})})
+		}
 		if strings.Contains(rt.path, "{path}") {
 			op.Parameters = append(op.Parameters, &openapi3.ParameterRef{Value: openapi3.NewPathParameter("path").
 				WithDescription("A path of the integration's service, one or more parts with their slashes, such as octo/repo.git/info/refs. Only the paths the integration lists are passed.").

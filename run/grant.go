@@ -28,9 +28,11 @@ type Grant struct {
 	// control's table, never from the request. Both empty for a turn's job
 	// key.
 	KeyID, KeyName string
-	// Acts is the key KeyID acts with: itself, or, for a key the cockpit's
-	// sign-in made, the key that made it. An on it registers holds this one,
-	// so signing in again ends no on. A turn's is its agent's key.
+	// SignIn is the cockpit sign-in of KeyID the token is, "" for the key's
+	// own value: who asked, for the record only. It decides nothing.
+	SignIn string
+	// Acts is the key the grant acts with: KeyID for an API key, its agent's
+	// key for a turn.
 	Acts string
 
 	// The agent the owner acts through: the turn whose token this is. All

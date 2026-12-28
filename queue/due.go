@@ -45,7 +45,8 @@ package queue
 // A change of a saved agent (settings.changed), the making of a
 // key (key.created), a change of its policy (key.updated) and the end of any key
 // (key.revoked) are marked by the write that makes them (agents.go, keys.go),
-// with who did it. The add and the removal of an integration (integration.added,
+// with who did it, and so are the making and the end of a sign-in
+// (signin.created, signin.ended; signins.go). The add and the removal of an integration (integration.added,
 // integration.removed) are marked the same way (integrations.go).
 
 import (
@@ -87,6 +88,8 @@ const (
 	DueKeyMade      = "key.made"
 	DueKeyUpdated   = "key.updated"
 	DueKeyRevoked   = "key.revoked"
+	DueSignInMade   = "signin.made"
+	DueSignInEnded  = "signin.ended"
 
 	DueIntegrationChanged = "integration.changed"
 )
@@ -120,6 +123,9 @@ type Due struct {
 	// Version are what the fact set: as made, or as that one change left them. Change is an agent.changed's, with
 	// when (At).
 	APIKey Key
+	// SignIn is a signin.made's or a signin.ended's, with when (At) and who
+	// (Actor).
+	SignIn SignIn
 	Actor  json.RawMessage
 	Change agentrow.Change
 	// Integration is an integration.changed's: an add or a removal, with
@@ -150,6 +156,8 @@ var dueKinds = []struct{ what, table, column string }{
 	{DueKeyMade, "api_keys", "made_due"},
 	{DueKeyUpdated, "key_changes", "due"},
 	{DueKeyRevoked, "api_keys", "revoked_due"},
+	{DueSignInMade, "signins", "made_due"},
+	{DueSignInEnded, "signins", "ended_due"},
 	{DueIntegrationChanged, "integration_changes", "due"},
 }
 
@@ -318,6 +326,8 @@ func (q *Queue) DueFacts(limit int) ([]Due, error) {
 			err = q.dueAgent(d)
 		case DueKeyMade, DueKeyUpdated, DueKeyRevoked:
 			err = q.dueKey(d)
+		case DueSignInMade, DueSignInEnded:
+			err = q.dueSignIn(d)
 		case DueIntegrationChanged:
 			err = q.dueIntegration(d)
 		default:

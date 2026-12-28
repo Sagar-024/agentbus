@@ -957,7 +957,7 @@ func (a *API) serveCall(ctx context.Context, who *caller, c filledCall) (code in
 	if c.body != nil {
 		r.Header.Set("Content-Type", "application/json")
 	}
-	a.noteKeyUse(who.step.key)
+	a.noteKeyUse(who.step.key, "")
 	a.route(rec, r, who.Grant)
 	if rec.code == 0 {
 		rec.code = http.StatusOK
@@ -970,7 +970,7 @@ func (a *API) serveCall(ctx context.Context, who *caller, c filledCall) (code in
 // secret nothing here sees. why says that it failed: of the
 // service's, text is its words.
 func (a *API) serveTool(ctx context.Context, who *caller, c filledCall) (text string, why reason) {
-	a.noteKeyUse(who.step.key)
+	a.noteKeyUse(who.step.key, "")
 	var rec integration.Record
 	there := false
 	if a.cfg.Integrations != nil {

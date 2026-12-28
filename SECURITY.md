@@ -148,9 +148,14 @@ copies it applies or closes. The service log has a line for every call it makes,
 reads included.
 
 **The tree of keys.** Every key names the key that made it. Your first key is the
-root, and every other key leads up to it. What a cockpit sign-in makes is made
-by the key that made the sign-in, so signing in again ends nothing. A sign-in
-has no policy of its own and takes none: change the key it holds instead.
+root, and every other key leads up to it.
+
+**A cockpit sign-in is a login of a key, not a key.** A browser that signs in
+holds a sign-in of the key that made its link, or of the root key from a link
+`agentbus up` or `agentbus open` made. It has no policy and owns nothing: what
+it does is done by its key, and the record names the key, with the sign-in
+beside it. `GET /api/v0/keys/{id}/signins` lists a key's sign-ins. Ending one
+signs that browser out and ends nothing else. Ending the key ends them all.
 
 **An agent's key.** Every agent has a key of its own, made with it. The agent's
 turns act with it. It has no value, so nobody can use it from outside. What an
@@ -211,19 +216,18 @@ To find and stop them:
    every key, agent and trigger it made.
 5. Read the service log for the key's own calls, reads included.
 
-A leaked cockpit sign-in makes keys and agents below the key that made the
-sign-in. Revoking the sign-in does not end them, so look for those too.
+A leaked cockpit sign-in acts as its key: what it made belongs to that key.
+Ending the sign-in does not end it, so look for that too.
 
 **Getting back in.** Run `agentbus open` on the machine. It prints a one-time
 sign-in link and needs no key. It works through a socket in the data folder,
 with a proof that is made new at each start. Only your OS user can read that
 folder. The wall hides it from turns in the box, with the exceptions under
-[Ways past the wall](#ways-past-the-wall). Each sign-in gets a key of its own,
-which you can revoke. It acts with the root key, or with the key that made its
-code, as that key is at each call. What you make in the browser belongs to that
-key, so ending a sign-in ends nothing else. Past ten of them, the one used
-longest ago is revoked. When the root key was revoked, the sign-in gets a new
-root key above it.
+[Ways past the wall](#ways-past-the-wall). Each sign-in is a sign-in of the
+root key, or of the key that made its code, as that key is at each call. What
+you make in the browser belongs to that key, so ending a sign-in ends nothing
+else. Past ten sign-ins of one key, the one used longest ago ends. When the
+root key was revoked, the sign-in is of a new root key.
 
 **Your first key.** `agentbus up` makes it at the first start and shows it once
 if it runs in a terminal. It is also in the data folder's `token` file (mode

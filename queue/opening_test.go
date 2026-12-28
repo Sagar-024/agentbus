@@ -92,7 +92,7 @@ func TestCreateOpeningTurnWritesOnlyWhenMade(t *testing.T) {
 	}
 
 	// A revoked key above the request.
-	k, _, err := q.CreateKey(DefaultTeam, "gone", false, policy.Root(), nil, HashToken(NewID("tok_")), time.Now())
+	k, err := q.CreateKey(DefaultTeam, "gone", policy.Root(), nil, HashToken(NewID("tok_")), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

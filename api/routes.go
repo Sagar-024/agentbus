@@ -40,8 +40,9 @@ type route struct {
 	// action is the action Decide is asked, when it is not op: GET
 	// /api/v0/keys/{id}/made is getKey, as reading the key is.
 	action string
-	// always marks the one route no line can refuse: the calling key read by
-	// itself.
+	// always marks the routes no line can refuse at the door: the calling key
+	// read by itself, and a sign-in's end, which a sign-in may ask of itself
+	// and whose handler decides any other caller (keys.go, endSignIn).
 	always bool
 	// res is the type of object the route acts on (policy.ResourceTypes),
 	// such as Session, or "" for none of them (a setting, a runner, a tool, a
@@ -777,7 +778,7 @@ var routes = slices.Concat([]route{
 		tag:     "Agents",
 		summary: "Save an agent",
 		doc: "Save a new agent: a name, a harness, how it reaches its model, the model, its mode and, in description, its role. It gets a new id.\n\n" +
-			"It gets a key of its own too, made with it in one write: key_id names it. The key is made by the caller's: the API key that asks (for a cockpit sign-in, the key that made the sign-in), or, for a turn, the key of that turn's agent. So it ends when that key does, and may do no more than it. policy takes away from it, as POST /api/v0/keys takes one, and is held to the same rule. PATCH /api/v0/keys/{key_id} changes it later. No request names or attaches a key for an agent.\n\n" +
+			"It gets a key of its own too, made with it in one write: key_id names it. The key is made by the caller's: the API key that asks (through a cockpit sign-in of it too), or, for a turn, the key of that turn's agent. So it ends when that key does, and may do no more than it. policy takes away from it, as POST /api/v0/keys takes one, and is held to the same rule. PATCH /api/v0/keys/{key_id} changes it later. No request names or attaches a key for an agent.\n\n" +
 			"mode is required: direct or copy. It says where the agent's edits land when it works on a folder, in the folder as it is or in a copy, and nothing else of what it may do; there is no default. With mode copy, and no policy sent and none in its package, the key gets two lines, shown in the reply's policy: forbid permissions and forbid applyWorkspace. So the agent changes no key, agent or secret, and its work reaches the folder when someone else applies it. With a policy sent, {} too, the key holds that and nothing more. " +
 			"A body without mode, or with another word, is refused with 400 and the error mode must be direct or copy, and nothing is saved.\n\n" +
 			"box: none asks to run the agent's turns with no box. Absent, they run in the box, wherever they work. The ask is granted by the agent's key: it must allow the action box on Box::none. The root key does, and so does every key that nobody narrowed. A line forbid permissions takes it away too, unless it has except: [box]. " +
@@ -1042,24 +1043,26 @@ var routes = slices.Concat([]route{
 	{method: "POST", path: SignInPath, op: "signIn", level: policy.Permissions, in: inNone,
 		tag:     "Service",
 		summary: "Sign in with a code",
-		doc: "Trade a one-time sign-in code for an API key: how the cockpit that agentbus up serves signs in. " +
+		doc: "Trade a one-time sign-in code for a sign-in: how the cockpit that agentbus up serves signs in. " +
 			"agentbus up prints http://127.0.0.1:<port>/?t=<code> when it starts, and agentbus open prints and opens a new one for the running service, through its socket in the data folder; the page sends the code here once. " +
 			"A code works once, for 10 minutes. Takes no token. " +
-			"The reply is a new API key of the cockpit's own, the same kind as every other: it is named after the browser and the day, such as cockpit, Chrome, Dec 9 (the browser is one word of a fixed list, read from the User-Agent's product tokens; cockpit, Dec 9 when none is known). GET /api/v0/keys lists it and DELETE /api/v0/keys/{id} revokes it. Past 10 of the sign-in's keys, the one used longest ago is revoked. " +
+			"The reply is a token for a new sign-in: a credential of the key that made the code, or, from a link agentbus up or agentbus open made, of the root key (with the root key revoked, of a new root key with no value). It is no key: it has no policy and owns nothing, and what it asks is asked by its key, which the record names, with by.signin. A signin.created event records it. " +
+			"It is labelled after the browser and the day, such as cockpit, Chrome, Dec 9 (the browser is one word of a fixed list, read from the User-Agent's product tokens; cockpit, Dec 9 when none is known). GET /api/v0/keys/{id}/signins lists it and DELETE /api/v0/keys/{id}/signins/{signin} ends it. Past 10 sign-ins of one key, the one used longest ago ends. The end of its key, or of one above it, ends it. " +
+			"A cockpit given a key's value pasted signs in the same way: it makes a code with that key (POST /api/v0/signin/codes) and trades it here, so the browser keeps a sign-in, not the key. " +
 			"Only this service's own address may call it: a request whose Origin is another address, or that the browser marks cross-site, is refused with 403, " +
 			"the reply never carries Access-Control-Allow-Origin, and no preflight for it is answered. The body must be application/json.",
 		body: SignInRequest{},
-		replies: []reply{ok(200, SignedIn{}, "An API key."), badRequest,
+		replies: []reply{ok(200, SignedIn{}, "The sign-in's token."), badRequest,
 			fail(http.StatusUnauthorized, "The code is wrong, used or expired."),
 			fail(http.StatusUnsupportedMediaType, "The body is not application/json."),
-			fail(http.StatusServiceUnavailable, "Sign-in is not available here, or the cockpit's key could not be made.")},
+			fail(http.StatusServiceUnavailable, "Sign-in is not available here, or the sign-in could not be made.")},
 		public: true},
 	{method: "POST", path: SignInCodesPath, op: "newSignInCode", level: policy.Permissions, in: inNone,
 		tag:     "Service",
 		summary: "Make a sign-in code",
 		doc: "Make a new one-time sign-in code for the cockpit, with no restart: what agentbus open calls. " +
 			"The link is http://<this service's address>/?t=<code>; it works once, for 10 minutes, through POST /api/v0/signin. " +
-			"The key it trades for acts with the key that makes the code. It is at permissions, for an API key and a turn alike. agentbus open does not call this: it asks the service through its socket in the data folder, which only the person's OS user can open, with a proof read from the data folder that no turn in the box can read, and which needs no key, so the person gets back in with every key revoked. A Copy turn's token gets 403, since the code trades for an API key; a Direct turn may make one, as it may make a key. Each code made is recorded as a signin.code_made event, never the code. No body is read.",
+			"It trades for a sign-in of the key that makes the code, or, made by a turn, of that turn's agent's key. It is at permissions, for an API key and a turn alike. agentbus open does not call this: it asks the service through its socket in the data folder, which only the person's OS user can open, with a proof read from the data folder that no turn in the box can read, and which needs no key, so the person gets back in with every key revoked. A Copy turn's token gets 403, since the code trades for a sign-in that acts as a key; a Direct turn may make one, as it may make a key. Each code made is recorded as a signin.code_made event, never the code. No body is read.",
 		replies: []reply{ok(200, SignInCode{}, "The new code."), badRequest},
 		serve:   plain((*API).newSignInCode)},
 }, packageRoutes, commandRoutes, updateRoutes, runnerRoutes, settingsRoutes, subscriptionRoutes, keyRoutes(), secretRoutes, automationRoutes, integrationRoutes, integrationHTTPRoutes, apiKeyRoutes, []route{modelsRoute})
@@ -1118,7 +1121,7 @@ func (rt *route) match(p string) (id string, vals map[string]string, ok bool) {
 				vals = map[string]string{}
 			}
 			vals["path"] = got[i]
-		case w == "{call}" || w == "{n}" || w == "{message}":
+		case w == "{call}" || w == "{n}" || w == "{message}" || w == "{signin}":
 			if (w != "{n}" && !sessionID.MatchString(got[i])) || (w == "{n}" && !pieceNumber.MatchString(got[i])) {
 				return "", nil, false
 			}

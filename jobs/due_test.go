@@ -285,7 +285,7 @@ func TestRunDueWritesAtOnce(t *testing.T) {
 // and saved agent, or the person, with the key.
 func TestOnRegisteredSaysWho(t *testing.T) {
 	q, st := openQS(t)
-	k, _, err := q.CreateKey(queue.DefaultTeam, "deploy", false, policy.Root(), nil, "h-deploy", time.Now())
+	k, err := q.CreateKey(queue.DefaultTeam, "deploy", policy.Root(), nil, "h-deploy", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,7 @@ func byRef(ref string) *By {
 	case ref == "":
 		return nil
 	case isKey(ref):
-		return PersonBy(Cause{}, ref, "")
+		return PersonBy(Cause{}, ref, "", "")
 	}
 	return AgentBy(Cause{}, "", ref, "")
 }
@@ -501,7 +501,7 @@ func TestTheEndOfAKeyStopsNoRunningWork(t *testing.T) {
 	x := newRunRig(t)
 	x.q.ReadReplyWith(func(_, _ string) (string, error) { return "the answer", nil })
 	key := func(name, by string) Key {
-		k, _, err := x.q.CreateKey(DefaultTeam, name, false, policy.Spec{}, byRef(by), "h-"+name, x.c.now())
+		k, err := x.q.CreateKey(DefaultTeam, name, policy.Spec{}, byRef(by), "h-"+name, x.c.now())
 		if err != nil {
 			t.Fatal(err)
 		}

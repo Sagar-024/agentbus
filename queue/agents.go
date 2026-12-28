@@ -319,10 +319,8 @@ func keyOfTurn(db rowReader, team, turn string) (string, error) {
 	return key, nil
 }
 
-// actingKey is the key that makes what caller ref makes: a turn's agent's key;
-// for a cockpit sign-in the key that made it, since a sign-in only holds its
-// maker's key in a browser, so rotating sign-ins ends nothing they made; an
-// API key itself; and the root for the person with none.
+// actingKey is the key that makes what caller ref makes: a turn's agent's key,
+// an API key itself, and the root for the person with none.
 func actingKey(db rowReader, team, ref string) (string, error) {
 	switch {
 	case ref == "":
@@ -330,22 +328,7 @@ func actingKey(db rowReader, team, ref string) (string, error) {
 	case !isKey(ref):
 		return keyOfTurn(db, team, ref)
 	}
-	k, err := scanKey(db.QueryRow(`SELECT `+keyCols+` FROM api_keys WHERE team = ? AND id = ?`, team, ref))
-	if err != nil {
-		return "", fmt.Errorf("queue: read key: %w", err)
-	}
-	return k.acting(), nil
-}
-
-// acting is the key k acts with: for a cockpit sign-in the key it holds in the
-// browser, its maker; any other key itself. A sign-in holds no lines of its own,
-// and none can be given to it (UpdateKey). One whose row holds some all the same,
-// or some that cannot be read, acts as itself, so that they bind what it makes.
-func (k Key) acting() string {
-	if k.SignIn && k.MadeBy != "" && k.Policy != nil && k.Policy.Allow == nil && len(k.Policy.Forbid) == 0 {
-		return k.MadeBy
-	}
-	return k.ID
+	return ref, nil
 }
 
 // AgentsBelow are the agents whose key is key or one made below it, at any

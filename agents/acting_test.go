@@ -12,12 +12,12 @@ import (
 // change, so the record says who did it, and its key is made by the caller's.
 func TestEditorNamesItsCaller(t *testing.T) {
 	s, db := openAt(t, t.TempDir())
-	k, _, err := db.CreateKey(queue.DefaultTeam, "deploy", false, policy.Spec{}, nil, "h-deploy", fixed())
+	k, err := db.CreateKey(queue.DefaultTeam, "deploy", policy.Spec{}, nil, "h-deploy", fixed())
 	if err != nil {
 		t.Fatal(err)
 	}
 	by := json.RawMessage(`{"kind":"person","key_id":"` + k.ID + `","key_name":"deploy"}`)
-	asker := queue.PersonBy(queue.Cause{}, k.ID, "")
+	asker := queue.PersonBy(queue.Cause{}, k.ID, "", "")
 	ed := s.As(asker, by)
 	a, err := ed.Create(Fields{Name: "builder", Harness: Claude, Access: "subscription", Mode: "copy"})
 	if err != nil {

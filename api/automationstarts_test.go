@@ -931,26 +931,29 @@ func TestAKeysEndStopsNoTurnAtWork(t *testing.T) {
 	}
 }
 
-// All made through a cockpit sign-in belongs to the key it holds: signing out ends no
+// All made through a cockpit sign-in belongs to its key: signing out ends no
 // automation, no timer and no run, refuses nothing they send, and the run goes on.
 func TestSigningOutEndsNothing(t *testing.T) {
 	t.Parallel()
 	x := newAutoEnv(t)
 	held := makeKeyWith(t, x, token, `{}`)
 	const cookie = "abp_the_sign_in"
-	in, _, err := x.q.CreateKey(queue.DefaultTeam, "cockpit, Chrome, Dec 28", true, policy.Spec{}, queue.PersonBy(queue.Cause{}, held.ID, ""), HashOf(cookie), x.at)
+	in, _, err := x.q.CreateSignIn(queue.DefaultTeam, "cockpit, Chrome, Dec 28", queue.PersonBy(queue.Cause{}, held.ID, "", ""), HashOf(cookie), nil, x.at)
 	if err != nil {
 		t.Fatal(err)
 	}
-	signIn := run.Grant{KeyID: in.ID, KeyName: in.Name, Acts: held.ID}
+	signIn := run.Grant{KeyID: held.ID, KeyName: held.Name, SignIn: in.ID, Acts: held.ID}
 	x.added(t, cookie, startedBy(gapScan, hourly+"\n  call: {}"), nil)
 	timer := x.made(t, cookie, `{"every":"1h","key":"`+held.ID+`","turn":{"agent":"Writer","prompt":"look"}}`)
 	run := x.run(t, cookie, "gap_scan", `{}`)
 	scan := x.theTurn(t, run, "scan")
 	x.finish(t, scan, "", atWork)
 	own := turnJob(t, x.env, startTurnAs(t, x.env, cookie, x.session(t, "Writer").Session, turnJob(t, x.env, x.session(t, "Writer").Turn).Spec.AgentID))
-	if code, raw := with(t, x.env, token, "DELETE", "/api/v0/keys/"+in.ID, ""); code != http.StatusNoContent {
+	if code, raw := with(t, x.env, cookie, "DELETE", "/api/v0/keys/"+held.ID+"/signins/"+in.ID, ""); code != http.StatusNoContent {
 		t.Fatalf("sign out: %d %s", code, raw)
+	}
+	if code, _ := with(t, x.env, cookie, "GET", "/api/v0/sessions", ""); code != http.StatusUnauthorized {
+		t.Errorf("the browser after it signed out: %d, want 401", code)
 	}
 	x.loop(t)
 	for what, c := range map[string]*caller{"the run's turn": {Grant: jobs.TurnGrant(scan)}, "a turn it asked for": {Grant: jobs.TurnGrant(own)}, "its own call under way": {Grant: signIn}} {

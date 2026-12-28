@@ -279,9 +279,6 @@ func (a *API) timerKey(c *caller, name string) (id, msg string, err error) {
 			continue
 		}
 		at := k.ID
-		if k.SignIn {
-			at = own // a sign-in holds its maker's key in a browser
-		}
 		if k.ID == name {
 			return at, "", nil
 		}
@@ -486,7 +483,7 @@ func (a *API) startTimer(w http.ResponseWriter, on queue.On, f queue.Firing) {
 	}
 	r := withCaller(context.Background(), c)
 	k := queue.Asked{Key: f.Key(), Sent: turnFingerprint(body), Fire: &f}
-	a.noteKeyUse(key)
+	a.noteKeyUse(key, "")
 	if body.Session == "" {
 		a.firstTurn(w, r, &body, k)
 		return

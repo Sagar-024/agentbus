@@ -505,7 +505,7 @@ func ResultKey(on, id, session string) string { return "result/" + on + "/" + id
 // or of a turn made before 0.6.15 named them, gets that job too.
 func hashLinks(l Links) Links {
 	l.ApplyBy, l.MadeBy = nil, ""              // who asked, not what
-	l.KeyID, l.KeyName = "", ""                // which of the person's API keys asked: who, not what
+	l.KeyID, l.KeyName, l.SignIn = "", "", ""  // which of the person's API keys asked: who, not what
 	l.Message, l.Answers, l.Steer = "", "", "" // control makes them, the caller never sends them
 	if l.Chain != nil && l.Chain.By != "" {
 		l.Chain = &Chain{Root: l.Chain.Root}

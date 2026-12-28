@@ -16,57 +16,18 @@ import (
 	"github.com/staysup/agentbus/testwait"
 )
 
-// The eviction case, as review found it (2026-12-10): at the sign-in limit,
-// a code made by the oldest sign-in key is traded. The trade's eviction
-// revokes that oldest key, so the code's maker is revoked, and the new key must
-// not be live, whatever order CreateKey reads things in.
-func TestEvictedMakersCodeMakesNoLiveKey(t *testing.T) {
-	q := keysQueue(t)
-	now := time.Unix(1_800_000_000, 0)
-	var oldest Key
-	for i := 0; i < MaxSignInKeys; i++ {
-		k, _, err := q.CreateKey(DefaultTeam, "cockpit", true, policy.Spec{}, nil, fmt.Sprintf("h-sign-%d", i), now.Add(time.Duration(i)*time.Second))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if i == 0 {
-			oldest = k
-		}
-	}
-	// The trade of a code the oldest made, which evicts the oldest.
-	k, revoked, err := q.CreateKey(DefaultTeam, "cockpit", true, policy.Spec{}, byRef(oldest.ID), "h-traded", now.Add(time.Hour))
-	if err == nil {
-		if revoked == nil || revoked.ID != oldest.ID {
-			t.Fatalf("the trade evicted %+v, want the oldest", revoked)
-		}
-		if _, err := q.KeyByHash("h-traded"); !errors.Is(err, ErrNotFound) {
-			t.Errorf("the key traded from a code below the evicted key works: %+v %v", k, err)
-		}
-	} else if !errors.Is(err, ErrMakerRevoked) {
-		t.Fatalf("the trade: %v, want ErrMakerRevoked or a key that is refused at use", err)
-	}
-	if _, err := q.KeyByHash("h-traded"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("a live key under the evicted key: %v", err)
-	}
-	// Refused, the trade rolls back with its eviction: the oldest key is as
-	// it was.
-	if _, err := q.KeyByHash("h-sign-0"); err != nil {
-		t.Errorf("the oldest key after the refused trade: %v, want it to work", err)
-	}
-}
-
 // tenLinks is a chain of ten keys below top, each made by the one before. It
 // answers top and the last key, whose hash is h-link-9.
 func tenLinks(tb testing.TB, q *Queue) (top, last Key) {
 	tb.Helper()
 	now := time.Unix(1_800_000_000, 0)
-	top, _, err := q.CreateKey(DefaultTeam, "top", false, policy.Spec{}, nil, "h-top", now)
+	top, err := q.CreateKey(DefaultTeam, "top", policy.Spec{}, nil, "h-top", now)
 	if err != nil {
 		tb.Fatal(err)
 	}
 	last = top
 	for i := 0; i < 10; i++ {
-		if last, _, err = q.CreateKey(DefaultTeam, fmt.Sprintf("link %d", i), false, policy.Spec{}, byRef(last.ID), fmt.Sprintf("h-link-%d", i), now); err != nil {
+		if last, err = q.CreateKey(DefaultTeam, fmt.Sprintf("link %d", i), policy.Spec{}, byRef(last.ID), fmt.Sprintf("h-link-%d", i), now); err != nil {
 			tb.Fatal(err)
 		}
 	}
@@ -79,7 +40,7 @@ func tenLinks(tb testing.TB, q *Queue) (top, last Key) {
 func TestTenLinksDeepIsRefusedWhenItsTopIs(t *testing.T) {
 	q := keysQueue(t)
 	top, last := tenLinks(t, q)
-	beside, _, err := q.CreateKey(DefaultTeam, "beside", false, policy.Spec{}, nil, "h-beside", time.Unix(1_800_000_000, 0))
+	beside, err := q.CreateKey(DefaultTeam, "beside", policy.Spec{}, nil, "h-beside", time.Unix(1_800_000_000, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,11 +95,11 @@ func TestFinishedTurnsMakingStaysLive(t *testing.T) {
 	if j := get(t, q, a.ID); j.Ended == nil {
 		t.Fatal("the turn did not end")
 	}
-	if _, _, err := q.CreateKey(DefaultTeam, "cockpit", true, policy.Spec{}, byRef(a.Turn), "h-after-finish", time.Now()); err != nil {
-		t.Fatalf("a key made by a finished turn (its code traded after it ended): %v", err)
+	if _, _, err := q.CreateSignIn(DefaultTeam, "cockpit", byRef(a.Turn), "h-after-finish", nil, time.Now()); err != nil {
+		t.Fatalf("a sign-in from a finished turn's code, traded after it ended: %v", err)
 	}
-	if _, err := q.KeyByHash("h-after-finish"); err != nil {
-		t.Errorf("the key made by a finished turn: %v, want live", err)
+	if _, _, err := q.SignInByHash("h-after-finish"); err != nil {
+		t.Errorf("the sign-in from a finished turn's code: %v, want live", err)
 	}
 }
 
@@ -148,7 +109,7 @@ func TestFinishedTurnsMakingStaysLive(t *testing.T) {
 func TestStoppedCoordinatorsBuilderStillDelivers(t *testing.T) {
 	q := keysQueue(t)
 	now := time.Unix(1_800_000_000, 0)
-	k, _, err := q.CreateKey(DefaultTeam, "person", false, policy.Spec{}, nil, "h-person", now)
+	k, err := q.CreateKey(DefaultTeam, "person", policy.Spec{}, nil, "h-person", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +131,7 @@ func TestStoppedCoordinatorsBuilderStillDelivers(t *testing.T) {
 func TestQueuedApplyOfARevokedKeyNeverRuns(t *testing.T) {
 	q, _ := open(t)
 	now := time.Unix(1_800_000_000, 0)
-	k, _, err := q.CreateKey(DefaultTeam, "leaked", false, policy.Spec{}, nil, "h-leaked", now)
+	k, err := q.CreateKey(DefaultTeam, "leaked", policy.Spec{}, nil, "h-leaked", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,28 +221,28 @@ func outcomeDue(t *testing.T, q *Queue, id string) bool {
 func TestKeysBelowARevokedKeyHoldNoPlace(t *testing.T) {
 	q := keysQueue(t)
 	now := time.Unix(1_800_000_000, 0)
-	root, _, err := q.CreateKey(DefaultTeam, "root", false, policy.Spec{}, nil, "h-root", now)
+	root, err := q.CreateKey(DefaultTeam, "root", policy.Spec{}, nil, "h-root", now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	made := 2 // the queue's root, and this one
 	for ; made < MaxKeys; made++ {
-		if _, _, err := q.CreateKey(DefaultTeam, fmt.Sprintf("below %d", made), false, policy.Spec{}, byRef(root.ID), fmt.Sprintf("h-below-%d", made), now); err != nil {
+		if _, err := q.CreateKey(DefaultTeam, fmt.Sprintf("below %d", made), policy.Spec{}, byRef(root.ID), fmt.Sprintf("h-below-%d", made), now); err != nil {
 			t.Fatalf("key %d below the root: %v", made, err)
 		}
 	}
-	if _, _, err := q.CreateKey(DefaultTeam, "one too many", false, policy.Spec{}, nil, "h-over", now); !errors.Is(err, ErrTooManyKeys) {
+	if _, err := q.CreateKey(DefaultTeam, "one too many", policy.Spec{}, nil, "h-over", now); !errors.Is(err, ErrTooManyKeys) {
 		t.Fatalf("a key past the limit: %v, want ErrTooManyKeys", err)
 	}
 	if _, err := q.RevokeKey(DefaultTeam, root.ID); err != nil {
 		t.Fatal(err)
 	}
 	for i := 1; i < MaxKeys; i++ {
-		if _, _, err := q.CreateKey(DefaultTeam, fmt.Sprintf("new %d", i), false, policy.Spec{}, nil, fmt.Sprintf("h-new-%d", i), now); err != nil {
+		if _, err := q.CreateKey(DefaultTeam, fmt.Sprintf("new %d", i), policy.Spec{}, nil, fmt.Sprintf("h-new-%d", i), now); err != nil {
 			t.Fatalf("new key %d after the root was revoked: %v, want made", i, err)
 		}
 	}
-	if _, _, err := q.CreateKey(DefaultTeam, "past the limit", false, policy.Spec{}, nil, "h-past", now); !errors.Is(err, ErrTooManyKeys) {
+	if _, err := q.CreateKey(DefaultTeam, "past the limit", policy.Spec{}, nil, "h-past", now); !errors.Is(err, ErrTooManyKeys) {
 		t.Errorf("a key past the limit of live keys: %v, want ErrTooManyKeys", err)
 	}
 }
@@ -308,11 +269,11 @@ func TestWithLiveSerializesAgainstRevoke(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	root, _, err := q1.CreateKey(DefaultTeam, "root", false, policy.Spec{}, nil, "h-root", now)
+	root, err := q1.CreateKey(DefaultTeam, "root", policy.Spec{}, nil, "h-root", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, _, err := q1.CreateKey(DefaultTeam, "child", false, policy.Spec{}, byRef(root.ID), "h-child", now)
+	child, err := q1.CreateKey(DefaultTeam, "child", policy.Spec{}, byRef(root.ID), "h-child", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,15 +340,15 @@ func TestQueueWritesRefuseRevokedChain(t *testing.T) {
 		return applied.State{Mark: -1}, nil
 	})
 
-	root, _, err := q.CreateKey(DefaultTeam, "root", false, policy.Spec{}, nil, "h-root", now)
+	root, err := q.CreateKey(DefaultTeam, "root", policy.Spec{}, nil, "h-root", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, _, err := q.CreateKey(DefaultTeam, "child", false, policy.Spec{}, byRef(root.ID), "h-child", now)
+	child, err := q.CreateKey(DefaultTeam, "child", policy.Spec{}, byRef(root.ID), "h-child", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	beside, _, err := q.CreateKey(DefaultTeam, "beside", false, policy.Spec{}, nil, "h-beside", now)
+	beside, err := q.CreateKey(DefaultTeam, "beside", policy.Spec{}, nil, "h-beside", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -668,7 +629,7 @@ func TestAHeldNoteIsHeldToItsKeys(t *testing.T) {
 		t.Run(fmt.Sprintf("agent %v", agent), func(t *testing.T) {
 			q, _ := open(t)
 			now := time.Unix(1_800_000_000, 0)
-			k, _, err := q.CreateKey(DefaultTeam, "asks", false, policy.Spec{}, nil, "h-asks", now)
+			k, err := q.CreateKey(DefaultTeam, "asks", policy.Spec{}, nil, "h-asks", now)
 			if err != nil {
 				t.Fatal(err)
 			}

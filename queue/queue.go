@@ -735,6 +735,10 @@ type Links struct {
 	// the first key's.
 	KeyID   string `json:"key_id,omitempty"`
 	KeyName string `json:"key_name,omitempty"`
+	// SignIn: the sign-in of KeyID the cockpit asked for this turn through,
+	// for the record only; never carried down. Not part of the request's
+	// identity, as KeyID is not.
+	SignIn string `json:"signin,omitempty"`
 	// MadeBy: for a turn an on delivered, the on's maker: the turn that
 	// registered it, or the API key (Maker.Ref). That key, or the key of that
 	// turn's agent, must be live for the delivery to be made (live.go). Not
@@ -1202,18 +1206,21 @@ type By struct {
 	Session string      `json:"session,omitempty"`
 	Turn    string      `json:"turn,omitempty"`
 	Agent   ids.AgentID `json:"agent,omitempty"` // agent: the saved agent its token names
-	// person: the API key the person asked with, from control's table.
+	// person: the API key the person asked with, from control's table, and
+	// the sign-in of it the cockpit asked through, if one did.
 	KeyID   string `json:"key_id,omitempty"`
 	KeyName string `json:"key_name,omitempty"`
+	SignIn  string `json:"signin,omitempty"`
 	// from is what else caused what it asks for, such as the run a step is of.
 	// Kept as what the job carries (carries.go), and set by PersonBy and AgentBy.
 	from Cause
 }
 
-// PersonBy is a person who asks through API key keyID, as c caused it, and
-// AgentBy an agent's turn. They are the one way to a By outside this package.
-func PersonBy(c Cause, keyID, keyName string) *By {
-	return &By{Kind: SenderPerson, KeyID: keyID, KeyName: keyName, from: c}
+// PersonBy is a person who asks through API key keyID, as c caused it, through
+// its sign-in signIn when the cockpit asks ("" for none), and AgentBy an
+// agent's turn. They are the one way to a By outside this package.
+func PersonBy(c Cause, keyID, keyName, signIn string) *By {
+	return &By{Kind: SenderPerson, KeyID: keyID, KeyName: keyName, SignIn: signIn, from: c}
 }
 
 func AgentBy(c Cause, session, turn string, agent ids.AgentID) *By {
@@ -1436,7 +1443,7 @@ func openOn(driver, path string, now func() time.Time, owner ids.OwnerID) (*Queu
 			return nil, fmt.Errorf("queue: migrate sessions to copies: %w", err)
 		}
 	}
-	if _, err := db.Exec(schema + loginsSchema + notesSchema + carriesSchema + updateAsksSchema + keysSchema + agentsSchema + integrationsSchema); err != nil {
+	if _, err := db.Exec(schema + loginsSchema + notesSchema + carriesSchema + updateAsksSchema + keysSchema + signInsSchema + agentsSchema + integrationsSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("queue: create tables: %w", err)
 	}

@@ -325,7 +325,9 @@ func TestReadingKeysAndAgents(t *testing.T) {
 
 // Every route is decided: a key that allows nothing gets a policy's 403 on
 // each route of the table, by the action the route is decided as, but the one
-// that is always allowed. So no route is left open by an omission.
+// that is always allowed. So no route is left open by an omission. The end of
+// a sign-in passes the door for the sign-in's own end, and its handler decides
+// any other caller as the rest.
 func TestEveryRouteIsDecided(t *testing.T) {
 	t.Parallel()
 	x := newSessionRuleEnv(t)
@@ -346,7 +348,7 @@ func TestEveryRouteIsDecided(t *testing.T) {
 			id = x.ws1
 		}
 		code, raw := with(t, x.env, none.Key, rt.method, pathOf(rt, id), "")
-		if rt.always {
+		if rt.always && rt.op != "endSignIn" {
 			if rt.op != "getOwnKey" || code != http.StatusOK {
 				t.Errorf("%s %s is always allowed: %d %s", rt.method, rt.path, code, raw)
 			}
@@ -830,29 +832,6 @@ func TestWhatAKeyMadeInTwoGroups(t *testing.T) {
 	}
 	if code, _ := with(t, e, token, "GET", "/api/v0/keys/key_00000000000000ff/made", ""); code != http.StatusNotFound {
 		t.Errorf("no such key: %d", code)
-	}
-}
-
-// A change of a cockpit sign-in's key is refused on the API whoever asks, with
-// words that name the key to change.
-func TestPatchOfASignInNamesTheKeyItHolds(t *testing.T) {
-	t.Parallel()
-	e := newJobsEnv(t)
-	resp, raw := trade(t, e.srv, e.api.NewSignInCode(), e.srv.URL, nil)
-	var in struct{ Token string }
-	if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(raw), &in) != nil || in.Token == "" {
-		t.Fatalf("sign in: %d", resp.StatusCode)
-	}
-	_, raw = with(t, e, in.Token, "GET", "/api/v0/keys/me", "")
-	var me KeyView
-	if json.Unmarshal([]byte(raw), &me) != nil || !me.SignIn {
-		t.Fatalf("the browser's key: %s", raw)
-	}
-	for _, who := range []string{in.Token, token} {
-		code, raw := with(t, e, who, "PATCH", "/api/v0/keys/"+me.ID, `{"version":1,"policy":{"forbid":[{"action":"permissions"}]}}`)
-		if code != http.StatusBadRequest || !strings.Contains(raw, "acts as the key "+me.MadeBy) {
-			t.Errorf("a change of the sign-in's key: %d %s, want 400 naming %s", code, raw, me.MadeBy)
-		}
 	}
 }
 

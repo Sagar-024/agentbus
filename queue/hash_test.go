@@ -308,7 +308,7 @@ func TestIdempotencyKeyMakesOneJobThroughManyKeysAtOnce(t *testing.T) {
 // does not hold is no live key (live.go), so the tests use saved ones.
 func keyLinks(t *testing.T, q *Queue, name string) Links {
 	t.Helper()
-	k, _, err := q.CreateKey(DefaultTeam, name, false, policy.Root(), nil, "hash-"+name, q.now())
+	k, err := q.CreateKey(DefaultTeam, name, policy.Root(), nil, "hash-"+name, q.now())
 	if err != nil {
 		t.Fatal(err)
 	}

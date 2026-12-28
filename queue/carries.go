@@ -195,14 +195,10 @@ func (q *Queue) runsFor(db reader, team string, c Cause) (carried, error) {
 			}
 		}
 	}
-	var asked []string // a sign-in too, which may ask only while it lasts
 	for _, ref := range c.Turns {
 		keys, err := keysOf(db, team, ref)
 		if err != nil {
 			return carried{}, err
-		}
-		if isKey(ref) {
-			asked = append(asked, ref)
 		}
 		for _, key := range keys {
 			out.all = append(out.all, carry{carryKey, key})
@@ -219,7 +215,7 @@ func (q *Queue) runsFor(db reader, team string, c Cause) (carried, error) {
 			return carried{}, ErrRunEnded
 		}
 	}
-	if err := live(db, team, append(asked, out.of(carryKey)...)); err != nil {
+	if err := live(db, team, out.of(carryKey)); err != nil {
 		return carried{}, err
 	}
 	return out, nil

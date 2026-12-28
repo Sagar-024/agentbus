@@ -62,13 +62,13 @@ func TestTurnRouteDoesNotWaitForAWrite(t *testing.T) {
 	}
 
 	// The writer, held by a transaction of the queue's own.
-	holder, _, err := e.q.CreateKey(queue.DefaultTeam, "holder", false, policy.Root(), nil, HashOf("abp_route_holder"), at)
+	holder, err := e.q.CreateKey(queue.DefaultTeam, "holder", policy.Root(), nil, HashOf("abp_route_holder"), at)
 	if err != nil {
 		t.Fatal(err)
 	}
 	entered, release, held := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() {
-		held <- e.q.WithLive(queue.DefaultTeam, queue.PersonBy(queue.Cause{}, holder.ID, ""), func() error {
+		held <- e.q.WithLive(queue.DefaultTeam, queue.PersonBy(queue.Cause{}, holder.ID, "", ""), func() error {
 			close(entered)
 			<-release
 			return nil

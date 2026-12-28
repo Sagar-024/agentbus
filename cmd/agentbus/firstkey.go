@@ -117,7 +117,7 @@ func firstKey(home string, q *queue.Queue, st *store.Store, now time.Time) (show
 	}
 	redact.Known.Pin(tok)
 	// The root key: every level (policy.Root).
-	if _, _, err := q.CreateKey(queue.DefaultTeam, firstKeyName, false, policy.Root(), nil, api.HashOf(tok), now); err != nil {
+	if _, err := q.CreateKey(queue.DefaultTeam, firstKeyName, policy.Root(), nil, api.HashOf(tok), now); err != nil {
 		return "", "", err
 	}
 	// Its key.created.

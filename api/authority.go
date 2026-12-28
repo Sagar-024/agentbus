@@ -102,7 +102,7 @@ func (a *API) ownersOf(c *caller) ([]string, error) {
 // queue.Cause is made (queue/carries.go).
 func (c *caller) cause() queue.Cause {
 	by := c.from
-	by.Turns = append([]string{c.Turn, c.KeyID}, by.Turns...) // a sign-in's own id too, which may ask only while it lasts
+	by.Turns = append([]string{c.Turn, c.KeyID}, by.Turns...)
 	return by
 }
 
@@ -134,8 +134,8 @@ func callerOf(r *http.Request) *caller {
 func (c *caller) actor() *queue.By {
 	if c.Turn == "" {
 		// The person, through the API key named from control's table
-		// (never from the request).
-		return queue.PersonBy(c.cause(), c.KeyID, c.KeyName)
+		// (never from the request), and the sign-in of it, if one.
+		return queue.PersonBy(c.cause(), c.KeyID, c.KeyName, c.SignIn)
 	}
 	return queue.AgentBy(c.cause(), c.Session, c.Turn, c.Agent)
 }

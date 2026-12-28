@@ -239,7 +239,7 @@ func TestRevokeInFlightWins(t *testing.T) {
 		t.Errorf("a code stored after its key's revoke: %d %s, want 401", resp.StatusCode, body)
 	}
 	by := &queue.By{Kind: event.ByPerson, KeyID: k.ID, KeyName: k.Name}
-	if _, err := e.api.makeKey("late", false, by, policy.Spec{}); !errors.Is(err, queue.ErrMakerRevoked) {
+	if _, err := e.api.makeKey("late", by, policy.Spec{}); !errors.Is(err, queue.ErrMakerRevoked) {
 		t.Errorf("POST /api/v0/keys after its key's revoke: %v, want ErrMakerRevoked", err)
 	}
 	l, raw := listKeysAs(t, e, token)
@@ -285,7 +285,7 @@ func TestSignInKeyTracesBackToTheCodesMaker(t *testing.T) {
 		switch {
 		case ev.Kind == event.SignInCodeMade:
 			codes = append(codes, ev.By)
-		case ev.Kind == event.KeyCreated && strings.HasPrefix(ev.KeyName, "cockpit"):
+		case ev.Kind == event.SignInCreated:
 			signIns = append(signIns, ev.By)
 		}
 	}
@@ -296,7 +296,7 @@ func TestSignInKeyTracesBackToTheCodesMaker(t *testing.T) {
 		t.Errorf("signin.code_made by: %+v, want one, by the deploy key", codes)
 	}
 	if len(signIns) != 2 || !isDeploy(signIns[0]) || signIns[1] != nil {
-		t.Errorf("the sign-ins' key.created by: %+v, want the deploy key, then none", signIns)
+		t.Errorf("the sign-ins' signin.created by: %+v, want the deploy key, then none", signIns)
 	}
 }
 
@@ -436,7 +436,9 @@ func TestCanceledStreamWritesNothing(t *testing.T) {
 	}
 }
 
-func TestSignInKeyIsNamedListedAndRevoked(t *testing.T) {
+// A sign-in is labelled after its browser and the day, GET /api/v0/keys/me
+// names it, and its end refuses it from its next use.
+func TestSignInIsLabelledListedAndEnded(t *testing.T) {
 	t.Parallel()
 	srv, a, _ := signInEnv(t)
 	const chrome = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -446,26 +448,19 @@ func TestSignInKeyIsNamedListedAndRevoked(t *testing.T) {
 		t.Fatalf("the sign-in: %d %s", resp.StatusCode, body)
 	}
 	e := &env{srv: srv, api: a}
-	l, raw := listKeysAs(t, e, in.Token)
-	want := "cockpit, Chrome, " + a.cfg.Now().Local().Format("Jan 2")
-	var id string
-	for _, k := range l.Keys {
-		if k.Name == want {
-			id = k.ID
-		}
+	v := me(t, e, in.Token)
+	if want := "cockpit, Chrome, " + a.cfg.Now().Local().Format("Jan 2"); v.SignIn == nil || v.SignIn.Label != want || v.ID != v.SignIn.Key {
+		t.Fatalf("the sign-in: %+v, want labelled %q", v, want)
 	}
-	if id == "" {
-		t.Fatalf("no key named %q: %s", want, raw)
-	}
-	if code, raw := with(t, e, token, "DELETE", "/api/v0/keys/"+id, ""); code != http.StatusNoContent {
-		t.Fatalf("revoke the sign-in's key: %d %s", code, raw)
+	if code, raw := with(t, e, token, "DELETE", "/api/v0/keys/"+v.ID+"/signins/"+v.SignIn.ID, ""); code != http.StatusNoContent {
+		t.Fatalf("end the sign-in: %d %s", code, raw)
 	}
 	if code, _ := with(t, e, in.Token, "GET", "/api/v0/sessions", ""); code != http.StatusUnauthorized {
-		t.Fatalf("the revoked sign-in key: %d", code)
+		t.Fatalf("the ended sign-in: %d", code)
 	}
 }
 
-func TestSignInKeyName(t *testing.T) {
+func TestSignInLabel(t *testing.T) {
 	t.Parallel()
 	day := time.Date(2026, 12, 9, 12, 0, 0, 0, time.Local)
 	for ua, want := range map[string]string{
@@ -478,7 +473,7 @@ func TestSignInKeyName(t *testing.T) {
 		"":                     "cockpit, Dec 9",
 		"Evil/1 <script>, x\n": "cockpit, Dec 9",
 	} {
-		if got := signInKeyName(ua, day); got != want {
+		if got := signInLabel(ua, day); got != want {
 			t.Errorf("%q: %q, want %q", ua, got, want)
 		}
 	}
@@ -697,9 +692,9 @@ func kindEvents(t *testing.T, e *env, kind event.Kind) []event.Event {
 	return out
 }
 
-// A sign-in code a Direct turn makes trades for a key made by that turn's
-// agent's key, so ending the agent ends the key too.
-func TestDirectTurnsCodeKeyIsMadeByItsAgent(t *testing.T) {
+// A sign-in code a Direct turn makes trades for a sign-in of that turn's
+// agent's key, so ending the agent ends the sign-in too.
+func TestDirectTurnsCodeIsASignInOfItsAgentsKey(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.api.cfg.RunnerTokens = fakeTurns(e.store, map[string]run.Grant{
@@ -710,21 +705,13 @@ func TestDirectTurnsCodeKeyIsMadeByItsAgent(t *testing.T) {
 	if code != http.StatusOK || json.Unmarshal([]byte(raw), &made) != nil {
 		t.Fatalf("a code made by a Direct turn: %d %s", code, raw)
 	}
-	if resp, body := trade(t, e.srv, made.Code, e.srv.URL, nil); resp.StatusCode != http.StatusOK {
+	resp, body := trade(t, e.srv, made.Code, e.srv.URL, nil)
+	var in SignedIn
+	if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &in) != nil {
 		t.Fatalf("trading it: %d %s", resp.StatusCode, body)
 	}
-	l, raw := listKeysAs(t, e, token)
-	found := false
-	for _, k := range l.Keys {
-		if strings.HasPrefix(k.Name, "cockpit") {
-			found = true
-			if k.MadeBy != "key_of_t_direct" {
-				t.Errorf("the key traded from a Direct turn's code is made by %q, want the turn's agent's key", k.MadeBy)
-			}
-		}
-	}
-	if !found {
-		t.Fatalf("no sign-in key: %s", raw)
+	if v := me(t, e, in.Token); v.ID != "key_of_t_direct" || v.SignIn == nil {
+		t.Errorf("the sign-in traded from a Direct turn's code: %+v, want one of the turn's agent's key", v)
 	}
 }
 
@@ -1207,7 +1194,11 @@ func TestRevokeAtHandlerEntryRefusesWrites(t *testing.T) {
 		}
 	})
 
-	t.Run("cockpit sign-in eviction at handler entry refuses write", func(t *testing.T) {
+	// A sign-in is a credential of its key, not a key: one the limit ends
+	// while a request it sent is past the door ends that browser's access, not
+	// its key's. The write already let in lands, as its key's; the next request
+	// is refused.
+	t.Run("cockpit sign-in ended at handler entry lets the write in flight land", func(t *testing.T) {
 		e := newJobsEnv(t)
 		sid := seenSession(t, e)
 		base := time.Unix(1_800_000_000, 0)
@@ -1215,36 +1206,37 @@ func TestRevokeAtHandlerEntryRefusesWrites(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for i := 0; i < queue.MaxSignInKeys; i++ {
+		for i := 0; i < queue.MaxSignIns; i++ {
 			hash := fmt.Sprintf("h-si-%d", i)
 			if i == 0 {
 				hash = HashOf(oldest)
 			}
-			if _, _, err := e.q.CreateKey(queue.DefaultTeam, "cockpit", true, policy.Spec{}, nil, hash, base.Add(time.Duration(i)*time.Second)); err != nil {
+			if _, _, err := e.q.CreateSignIn(queue.DefaultTeam, "cockpit", nil, hash, nil, base.Add(time.Duration(i)*time.Minute)); err != nil {
 				t.Fatal(err)
 			}
 		}
 		before := e.store.Last()
 		code11 := e.api.NewSignInCode()
 		rec := serveHooked(t, e, oldest, "POST", "/api/v0/events",
-			`{"kind":"x.review.finding","session":"`+sid+`","text":"evicted"}`, nil,
+			`{"kind":"x.review.finding","session":"`+sid+`","text":"in flight"}`, nil,
 			func() {
 				resp, body := trade(t, e.srv, code11, e.srv.URL, nil)
 				if resp.StatusCode != http.StatusOK {
 					t.Fatalf("11th sign-in trade: %d %s", resp.StatusCode, body)
 				}
 			})
-		if rec.Code != http.StatusUnauthorized {
-			t.Fatalf("POST /api/v0/events after sign-in eviction: %d %s, want 401", rec.Code, rec.Body.String())
+		if rec.Code/100 != 2 {
+			t.Fatalf("POST /api/v0/events let in before its sign-in ended: %d %s, want it to land", rec.Code, rec.Body.String())
 		}
 		recs, _, err := e.store.Page(before, store.Filter{}, 100, store.PageBytes)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, r := range recs {
-			if r.Kind == "x.review.finding" {
-				t.Fatalf("event appended after sign-in eviction: %+v", r)
-			}
+		if !slices.ContainsFunc(recs, func(r store.Record) bool { return r.Kind == "x.review.finding" }) {
+			t.Error("the write in flight did not land")
+		}
+		if code, _ := with(t, e, oldest, "GET", "/api/v0/sessions", ""); code != http.StatusUnauthorized {
+			t.Errorf("the ended sign-in's next request: %d, want 401", code)
 		}
 	})
 
@@ -1419,7 +1411,7 @@ func TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry(t *testing.T) {
 				}
 				live := makeKeyAs(t, e, token, "live-"+rt.op)
 				switch rt.op {
-				case "updateAgent", "removeAgent", "removeAutomation", "removeOn": // the first key made what they name
+				case "updateAgent", "removeAgent", "removeAutomation", "removeOn", "endSignIn": // the first key made what they name, or holds it
 					live.Key = token
 				}
 				mcpBefore := e.store.Last()
@@ -1450,7 +1442,7 @@ func TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry(t *testing.T) {
 			// the real write and the revoked attempt did not mutate the target.
 			live := makeKeyAs(t, e, token, "live-"+rt.op)
 			switch rt.op {
-			case "updateAgent", "removeAgent", "removeAutomation", "removeOn": // the first key made what they name
+			case "updateAgent", "removeAgent", "removeAutomation", "removeOn", "endSignIn": // the first key made what they name, or holds it
 				live.Key = token
 			}
 			var rd io.Reader
@@ -1875,8 +1867,12 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 		t.Fatal(err)
 	}
 
-	// Seed a spare key to revoke.
+	// Seed a spare key to revoke, and a sign-in to end.
 	spareKey := makeKeyAs(t, e, token, "spare-target")
+	signIn, _, err := e.q.CreateSignIn(queue.DefaultTeam, "cockpit", nil, "h-route-signin", nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
 	patchKey := makeKeyAs(t, e, token, "patch-target")
 
 	// Automations to run, to remove, and with a run to stop.
@@ -1935,19 +1931,20 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 				}
 			},
 		},
-		"POST /api/v0/machine-actions":         {path: "/api/v0/machine-actions", body: `{"kind":"folder.check","machine":"` + machine + `","input":{"folder":"/tmp"}}`},
-		"POST /api/v0/events":                  {path: "/api/v0/events", body: `{"kind":"x.test.route","session":"` + sMain + `","text":"ok"}`},
-		"POST /api/v0/mcp":                     {path: "/api/v0/mcp", body: `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"call_api","arguments":{"method":"POST","path":"/api/v0/events","body":{"kind":"x.test.mcp","session":"` + sMain + `","text":"ok"}}}}`, mcp: true},
-		"POST /api/v0/signin/codes":            {path: "/api/v0/signin/codes"},
-		"POST /api/v0/packages/check":          {path: "/api/v0/packages/check", body: `{"package":"test_route","kind":"agent","version":1,"title":"Route","description":"Route.","spec":{"name":"Route","harness":"claude","access":"subscription","mode":"copy"}}`},
-		"POST /api/v0/keys":                    {path: "/api/v0/keys", body: `{"name":"created-live"}`},
-		"PUT /api/v0/secrets/{kind}/{name}":    {path: "/api/v0/secrets/model/anthropic", body: `{"value":"FAKE-secret-value-0123456789"}`, hdrs: map[string]string{"If-Match": "*"}},
-		"DELETE /api/v0/secrets/{kind}/{name}": {path: "/api/v0/secrets/model/openai", hdrs: map[string]string{"If-Match": "*"}},
-		"DELETE /api/v0/keys/{id}":             {path: "/api/v0/keys/" + spareKey.ID},
-		"PATCH /api/v0/keys/{id}":              {path: "/api/v0/keys/" + patchKey.ID, body: `{"version":1,"policy":{"allow":[{"action":"read"}]}}`},
-		"POST /api/v0/updates":                 {path: "/api/v0/updates", turnToken: true},
-		"POST /api/v0/commands":                {path: "/api/v0/commands", body: `{}`, retired: true},
-		"POST /api/v0/commands/{id}/stop":      {path: "/api/v0/commands/c_0123456789abcdef/stop", retired: true},
+		"POST /api/v0/machine-actions":              {path: "/api/v0/machine-actions", body: `{"kind":"folder.check","machine":"` + machine + `","input":{"folder":"/tmp"}}`},
+		"POST /api/v0/events":                       {path: "/api/v0/events", body: `{"kind":"x.test.route","session":"` + sMain + `","text":"ok"}`},
+		"POST /api/v0/mcp":                          {path: "/api/v0/mcp", body: `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"call_api","arguments":{"method":"POST","path":"/api/v0/events","body":{"kind":"x.test.mcp","session":"` + sMain + `","text":"ok"}}}}`, mcp: true},
+		"POST /api/v0/signin/codes":                 {path: "/api/v0/signin/codes"},
+		"POST /api/v0/packages/check":               {path: "/api/v0/packages/check", body: `{"package":"test_route","kind":"agent","version":1,"title":"Route","description":"Route.","spec":{"name":"Route","harness":"claude","access":"subscription","mode":"copy"}}`},
+		"POST /api/v0/keys":                         {path: "/api/v0/keys", body: `{"name":"created-live"}`},
+		"PUT /api/v0/secrets/{kind}/{name}":         {path: "/api/v0/secrets/model/anthropic", body: `{"value":"FAKE-secret-value-0123456789"}`, hdrs: map[string]string{"If-Match": "*"}},
+		"DELETE /api/v0/secrets/{kind}/{name}":      {path: "/api/v0/secrets/model/openai", hdrs: map[string]string{"If-Match": "*"}},
+		"DELETE /api/v0/keys/{id}":                  {path: "/api/v0/keys/" + spareKey.ID},
+		"DELETE /api/v0/keys/{id}/signins/{signin}": {path: "/api/v0/keys/" + signIn.Key + "/signins/" + signIn.ID},
+		"PATCH /api/v0/keys/{id}":                   {path: "/api/v0/keys/" + patchKey.ID, body: `{"version":1,"policy":{"allow":[{"action":"read"}]}}`},
+		"POST /api/v0/updates":                      {path: "/api/v0/updates", turnToken: true},
+		"POST /api/v0/commands":                     {path: "/api/v0/commands", body: `{}`, retired: true},
+		"POST /api/v0/commands/{id}/stop":           {path: "/api/v0/commands/c_0123456789abcdef/stop", retired: true},
 	}
 	for _, name := range credentials.KeyNames {
 		p := "/api/v0/subscriptions/" + name + "/key"

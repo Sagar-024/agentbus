@@ -15,7 +15,7 @@ import (
 func TestARelayedCallAsksTheTurnsKeys(t *testing.T) {
 	srv, q := newServerQ(t)
 	s := srv.Config.Handler.(*Server)
-	k, _, err := q.CreateKey(queue.DefaultTeam, "asks", false, policy.Spec{}, nil, "h-asks", time.Now())
+	k, err := q.CreateKey(queue.DefaultTeam, "asks", policy.Spec{}, nil, "h-asks", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

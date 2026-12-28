@@ -524,16 +524,17 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if g.KeyID != "" {
-		a.noteKeyUse(g.KeyID)
+		a.noteKeyUse(g.KeyID, g.SignIn)
 	}
 	noteCaller(r, g)
 	a.route(w, r, g)
 }
 
 // authorized resolves the bearer token to the grant it carries. Two kinds of
-// token are taken: an API key (keys.go), to the key's chain, its rules and
-// those of every key above it, for the record's owner, through that key's
-// name (run.KeyGrant); and a turn's token, which control made for one attempt
+// token are taken: an API key (keys.go), or a cockpit sign-in of one, to the
+// key's chain, its rules and those of every key above it, for the record's
+// owner, through that key's name (run.KeyGrant), the sign-in named beside it;
+// and a turn's token, which control made for one attempt
 // of one job (jobs/tokens.go), to the grant built from that job
 // (jobs.TurnGrant): its owner, its mode and its place in its request tree,
 // with the chain of the key it acts with. Each chain is read by the one call
@@ -547,11 +548,9 @@ func (a *API) authorized(r *http.Request) (g run.Grant, ok bool) {
 	}
 	// Hashed first, so the compare takes the same time whatever the length.
 	sum := sha256.Sum256([]byte(got))
-	if k, ok := a.keyOf(sum); ok {
+	if k, signIn, ok := a.keyOf(sum); ok {
 		g := run.KeyGrant(a.grantOwner(), k.ID, k.Name, k.Chain)
-		if k.Acts != "" {
-			g.Acts = k.Acts
-		}
+		g.SignIn = signIn
 		return g, true
 	}
 	if a.cfg.RunnerTokens != nil {

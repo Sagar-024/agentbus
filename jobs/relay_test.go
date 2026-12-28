@@ -101,7 +101,7 @@ func TestARevokedKeysRunningTurnKeepsItsModelKey(t *testing.T) {
 	t.Cleanup(func() { q.Close() })
 	s := &Server{cfg: Config{Secrets: src, Queue: q}}
 	now := time.Unix(1_800_000_000, 0)
-	k, _, err := q.CreateKey(queue.DefaultTeam, "leaked", false, policy.Spec{}, nil, "h-leaked", now)
+	k, err := q.CreateKey(queue.DefaultTeam, "leaked", policy.Spec{}, nil, "h-leaked", now)
 	if err != nil {
 		t.Fatal(err)
 	}

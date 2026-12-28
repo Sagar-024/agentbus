@@ -41,7 +41,7 @@ func EventBy(b *queue.By) *event.By {
 	if b == nil {
 		return nil
 	}
-	return &event.By{Kind: b.Kind, Session: b.Session, Turn: b.Turn, Agent: b.Agent, KeyID: b.KeyID, KeyName: b.KeyName}
+	return &event.By{Kind: b.Kind, Session: b.Session, Turn: b.Turn, Agent: b.Agent, KeyID: b.KeyID, KeyName: b.KeyName, SignIn: b.SignIn}
 }
 
 func changedID(j queue.Job) string { return "evt_tc_" + j.ID }

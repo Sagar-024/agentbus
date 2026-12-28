@@ -17,7 +17,7 @@ func TestAKeyATurnMakesIsItsAgentsKeys(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	root, own := testRoot(t, q), agentKey(t, q, "claude")
 	j := treeJob(t, q, Links{KeyID: root.ID, KeyName: root.Name})
-	child, _, err := q.CreateKey(DefaultTeam, "made by a turn", false, policy.Spec{Allow: lines("read")}, byRef(j.Turn), "h-child", now)
+	child, err := q.CreateKey(DefaultTeam, "made by a turn", policy.Spec{Allow: lines("read")}, byRef(j.Turn), "h-child", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,8 +25,8 @@ func TestAKeyATurnMakesIsItsAgentsKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if k.MadeBy != own || k.ByTurn != j.Turn || k.Acts != k.ID {
-		t.Fatalf("the child: %+v, want made by %s, asked for by %s, acting as itself", k, own, j.Turn)
+	if k.MadeBy != own || k.ByTurn != j.Turn {
+		t.Fatalf("the child: %+v, want made by %s, asked for by %s", k, own, j.Turn)
 	}
 	if got := k.Chain; len(got) != 3 || got[0].Key != root.ID || got[1].Key != own || got[2].Key != child.ID || got[2].Spec == nil || got[2].Spec.Allow[0].Action != "read" {
 		t.Errorf("the child's chain: %+v, want the root, the agent's key, then the child with its lines", got)
@@ -57,11 +57,11 @@ func mustChain(t *testing.T, q *Queue, ref string) []policy.Link {
 func TestAnOnsDeliveryCarriesItsMakersKey(t *testing.T) {
 	q := keysQueue(t)
 	now := time.Unix(1_800_000_000, 0)
-	wide, _, err := q.CreateKey(DefaultTeam, "wide", false, policy.Root(), nil, "h-wide", now)
+	wide, err := q.CreateKey(DefaultTeam, "wide", policy.Root(), nil, "h-wide", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	narrow, _, err := q.CreateKey(DefaultTeam, "narrow", false, policy.Spec{Allow: []policy.Rule{{Action: "read"}}}, byRef(wide.ID), "h-narrow", now)
+	narrow, err := q.CreateKey(DefaultTeam, "narrow", policy.Spec{Allow: []policy.Rule{{Action: "read"}}}, byRef(wide.ID), "h-narrow", now)
 	if err != nil {
 		t.Fatal(err)
 	}

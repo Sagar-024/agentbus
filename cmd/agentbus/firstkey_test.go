@@ -123,7 +123,7 @@ func TestOldKeyHiddenByItsHash(t *testing.T) {
 	raw := make([]byte, 32)
 	rand.Read(raw)
 	old := hex.EncodeToString(raw)
-	k, _, err := q.CreateKey(queue.DefaultTeam, firstKeyName, false, policy.Root(), nil, api.HashOf(old), time.Now())
+	k, err := q.CreateKey(queue.DefaultTeam, firstKeyName, policy.Root(), nil, api.HashOf(old), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func signInWith(t *testing.T, svc *service, code string) string {
 
 // A fresh install: the first start shows the first key once (the lines up
 // prints), the key works, and the sign-in link signs the cockpit in with a
-// key of its own. The next start shows no key. The value is written to the
+// sign-in of it. The next start shows no key. The value is written to the
 // token file (0600) for the person to save, and only its hash is kept: once
 // the person removes the file, the key still works.
 func TestFirstKeyWorksAfterItsFileIsRemoved(t *testing.T) {
@@ -220,8 +220,8 @@ func TestFirstKeyWorksAfterItsFileIsRemoved(t *testing.T) {
 		t.Fatalf("the first key: %d %s", code, raw)
 	}
 	cockpit := signInWith(t, svc, svc.api.NewSignInCode())
-	if code, raw := keyCall(t, svc, cockpit, "GET", "/api/v0/keys", ""); code != http.StatusOK || !strings.Contains(raw, `"name":"cockpit, `) {
-		t.Fatalf("the cockpit's key: %d %s", code, raw)
+	if code, raw := keyCall(t, svc, cockpit, "GET", "/api/v0/keys/me", ""); code != http.StatusOK || !strings.Contains(raw, `"name":"first key"`) || !strings.Contains(raw, `"label":"cockpit, `) {
+		t.Fatalf("the cockpit's sign-in of the first key: %d %s", code, raw)
 	}
 	wantMode(t, filepath.Join(home, tokenFile), 0o600)
 	svc.stop()
