@@ -51,11 +51,13 @@ func foldEvents() []event.Event {
 	// no run.ended carries a resume_id. e: first seen from a terminal, its
 	// run ended with no resume_id.
 	add(event.Event{Kind: event.WorkspaceCreated, Workspace: "ws_d", Sandbox: &no})
-	add(event.Event{Kind: event.SessionCreated, Session: "d", Workspace: "ws_d"})
+	add(event.Event{Kind: event.SessionCreated, Session: "d", Workspace: "ws_d", Owners: []string{"key_0000000000000001"}})
 	add(event.Event{Kind: event.SessionAgent, Session: "d", AgentID: "shell", Harness: "shell"})
 	add(event.Event{Kind: event.RunStarted, Session: "d", Turn: "t6", Hold: "h3", Harness: "shell", Folder: "/d", Continuity: "none"})
 	add(event.Event{Kind: event.TurnStarted, Session: "d", Turn: "t6", Harness: "shell", Folder: "/d", Workspace: "ws_d", Text: "ls", Continuity: "none"})
 	add(event.Event{Kind: event.RunEnded, Session: "d", Turn: "t6", Hold: "h3"})
+	// A second session.created names other keys: the first one's stay.
+	add(event.Event{Kind: event.SessionCreated, Session: "d", Workspace: "ws_d", Owners: []string{"key_0000000000000002"}})
 	add(event.Event{Kind: event.RunStarted, Session: "e", Hold: "h4", Harness: "claude", Folder: "/e"})
 	add(event.Event{Kind: event.RunEnded, Session: "e", Hold: "h4"})
 	add(event.Event{Kind: event.EventsDropped, AllSessions: true})
@@ -132,7 +134,8 @@ func TestSnapshotFoldMatchesAFoldFromTheStart(t *testing.T) {
 		t.Errorf("session c = %+v", c)
 	}
 	// Made by AgentBus, its only turn a shell line: it takes the next turn.
-	if d := session(t, snap, "d"); !d.Resumable || d.Open || d.Harness != "shell" || d.AgentID != "shell" {
+	if d := session(t, snap, "d"); !d.Resumable || d.Open || d.Harness != "shell" || d.AgentID != "shell" ||
+		!reflect.DeepEqual(d.OwnerKeys, []string{"key_0000000000000001"}) {
 		t.Errorf("session d, whose only turn ran no model = %+v", d)
 	}
 	// From a terminal with no resume id: as before, it does not.
