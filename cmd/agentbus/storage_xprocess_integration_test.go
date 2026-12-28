@@ -149,14 +149,16 @@ func workspaceOf(t *testing.T, x *xproc, session string) string {
 
 // 7 and 9. After a Copy turn of an agent with its own home, storage shows one
 // copy with bytes, the agent's home, and the folder made by hand in
-// work/homes/agents/ as unrecorded. After the close the copy, its cache and
-// its temps are gone from it, the agent's home still counts, and the planted
+// work/homes/agents/ as unrecorded. After the close the copy and its temps
+// are gone from it, the agent's home and its cache still count, and the planted
 // folder is still there and still unrecorded.
 func TestXProcStorageReport(t *testing.T) {
 	t.Parallel()
 	x, folder, real, planted := storageSetup(t, "1000000000000")
 	agent := newAgent(t, x, "Keeper", "copy", "agent")
-	code, st := x.startTurnX(map[string]any{"folder": folder, "agent": agent, "prompt": "hi", "mode": "copy"})
+	body := map[string]any{"folder": folder, "agent": agent, "prompt": "hi", "mode": "copy"}
+	x.closeWorkspace(workspaceOf(t, x, signInHome(t, x, "far", agent, body).Session))
+	code, st := x.startTurnX(body)
 	if code/100 != 2 {
 		t.Fatalf("the turn: %d %+v", code, st)
 	}
@@ -192,16 +194,19 @@ func TestXProcStorageReport(t *testing.T) {
 		_, n := s.kind("copies")
 		_, u := s.kind("unrecorded")
 		left := int64(0)
-		for _, k := range []string{"copies", "caches", "temps"} {
+		for _, k := range []string{"copies", "temps"} {
 			b, _ := s.kind(k)
 			left += b
 		}
 		return n == 0 && u == 1 && left == 0
 	})
-	for _, k := range []string{"copies", "caches", "temps"} {
+	for _, k := range []string{"copies", "temps"} {
 		if b, _ := closed.kind(k); b != 0 {
 			t.Errorf("%s after the close: %d bytes, want 0", k, b)
 		}
+	}
+	if dirs, err := os.ReadDir(filepath.Join(real, "work", "caches")); err != nil || len(dirs) != 1 {
+		t.Errorf("agents' caches after the close: %v (%v), want the agent's", dirs, err)
 	}
 	if b, n := closed.kind("agent_homes"); n != 1 || b <= 0 {
 		t.Errorf("agent_homes after the close: %d bytes, count %d, want the agent's home", b, n)

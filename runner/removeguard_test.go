@@ -30,6 +30,7 @@ import (
 // itself or through another function of the package not on the list, fails.
 var removeAllowed = map[string]string{
 	"reclaimPart":      "the one function's copy parts",
+	"clearCache":       "the one function's agents' caches: reclaimCache and reclaimAgentCache alone use it, each holding the cache",
 	"reclaimLog":       "the one function's logs",
 	"reclaimBlobs":     "the one function's blob cache",
 	"reclaimRetired":   "the one function's leftovers of closed copies",
@@ -70,6 +71,7 @@ var homePath = map[string][]string{
 	"reclaimScratch":  {"reclaimRecorded"},
 	"reclaimCopy":     {"reclaimRecorded"},
 	"reclaimRecorded": {"reclaimDisk"},
+	"clearCache":      {"reclaimAgentCache", "reclaimCache"},
 	"kindRecorded":    {"reclaimDisk", "removeWork"},
 	"recorded":        {"removeWork"},
 	"removeWork":      {"work"},

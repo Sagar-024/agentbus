@@ -10,9 +10,9 @@ import (
 )
 
 // Clearing what rebuilds itself, for a runner that makes room on its disk
-// (runner/disk.go). A space's cache and temps are its tools' build and
-// package caches and its turns' private temp folders: the next turn there
-// makes them again (CacheDir, TempDir). They are cleared whole and nothing
+// (runner/disk.go). A space's temps are its sessions' state folders, which the
+// next turn there makes again (TempDir), and its cache is what an older
+// runner's turns left (CacheDir). They are cleared whole and nothing
 // else is: never the copy, its record or its checkpoints, so a space's
 // unapplied work stays. The caller holds the space's job lock, so no job of
 // the space runs while they go.

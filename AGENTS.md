@@ -165,7 +165,8 @@ and every review checks against it. The rules below say how they apply to this c
 - **The principles apply as written** in `DESIGN_PRINCIPLES.md`: no custom rulings in core (#9),
   extend the primitive one step (#10), async by default (#12), parts talk only through the event
   log or the public API (#13), start simple from what already works (#16), fix the root cause
-  (#18), experiments change one thing (#22). They are not repeated here.
+  (#18), experiments change one thing (#22), no silent fallbacks (#32). They are not repeated
+  here.
 - **Deployed is not committed.** After changing anything that is deployed or installed, check that
   the running artefact matches the repo: read the version off the running binary, not the file date.
 
@@ -183,7 +184,10 @@ differs per harness lives in `harness/`, one file each, and the rest of the code
    in `planned` instead, as opencode did before it could run.
 3. Add its cases to `cmd/agentbus/launch_integration_test.go`, run it with `-update-launch`, and
    read the diff of `testdata/launch.golden` line by line. Existing lines must not change.
-4. Own replay needs a history format in `replay/`. Without one, leave `Info.Replay` empty: its
+4. Add `gateway/testdata/wire/<name>.http`: the request line and headers it really sends, captured
+   against a local stand-in (never the vendor), every value invented, with its version and date.
+   The gateway's wire test fails without it.
+5. Own replay needs a history format in `replay/`. Without one, leave `Info.Replay` empty: its
    sessions continue by the vendor's resume. The gateway refuses a harness's tool that an AgentBus
    tool replaces (`Info.Replacements`, `gateway/guard.go`) by API format, so check that it sees the
    new harness's calls.

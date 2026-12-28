@@ -15,6 +15,9 @@ package runner
 //     it): the copy's job lock (tryHoldCopy), no job of the copy running, a
 //     record for the copy, and the rule: the disk still under its target
 //     (tight), or the copy's last use 24 h back (idle, lastUsedOf);
+//   - an agent's cache: no turn that acts with its key running, held so while
+//     it goes (cacheUse), and the rule: the disk still under its target
+//     (tight), or its last use 24 h back (idle, cacheUsedAt);
 //   - a log: the meter's lock (the lock a job's start takes, jobBegan), no
 //     job of its session running, and the rule: a rotated log with the disk
 //     under its target (tight), or a session's run log unwritten 30 days,
@@ -26,7 +29,7 @@ package runner
 //     ClearIdleTemps), after a sweep or under the tight mark;
 //   - the blob cache past its grace (blob_cache, tight): the disk still
 //     under its target; the sweep's own grace keeps a blob a job fetched;
-//   - a session's home, its scratch, its workspace's copy and an agent's home (recorded):
+//   - a session's home, its scratch, its workspace's copy, an agent's home and its cache (recorded):
 //     only what control recorded as archived or removed (a remove job,
 //     removals.go). It waits for the copy's line to empty, or for the
 //     agent's last turn here, and then reads whether a turn made after the
@@ -91,6 +94,9 @@ type candidate struct {
 	why string
 	// part is a copy's cache or temps (caches, temps).
 	part isolation.Part
+	// cache is the key an agent's cache is named by (caches), in place of
+	// part.
+	cache string
 	// log is a log file (logs).
 	log oldLog
 	// measure is how turn_temps counts what it frees: on the tight disk
@@ -108,6 +114,10 @@ func (r *Runner) reclaimDisk(ctx context.Context, c candidate) (int64, bool) {
 	var ok bool
 	switch c.kind {
 	case queue.StorageCaches, queue.StorageTemps:
+		if c.cache != "" {
+			n, ok = r.reclaimCache(c)
+			break
+		}
 		n, ok = r.reclaimPart(c)
 	case queue.StorageLogs:
 		n, ok = r.reclaimLog(c)
@@ -340,7 +350,13 @@ func (r *Runner) reclaimRecorded(ctx context.Context, c candidate) (int64, bool)
 	rm, done := d.removal, d.done
 	name := "event=" + rm.Event
 	if rm.Agent != "" {
-		// A removed agent never comes back, so there is no order to read.
+		// A removed agent never comes back, so there is no order to read. Its
+		// cache first: it is let go before the home is held, so no turn that
+		// waits for one holds the other.
+		if !r.reclaimAgentCache(ctx, d) {
+			done.left = true
+			return 0, false
+		}
 		if !r.agentUse.remove(ctx, d.stale, rm.Agent) {
 			done.left = true
 			return 0, false

@@ -9,8 +9,9 @@ package runner
 //     clears what rebuilds itself, in this order, until free space is back
 //     above the tight mark plus 5% of the disk: what no live turn holds in
 //     its folder of turns' temp folders, the temps of copies with no
-//     running job, then their caches, least recently used first, each under
-//     its copy's job lock (holdCopy), then its blob cache past its grace,
+//     running job, each under its copy's job lock (holdCopy), then the
+//     caches of agents with no running turn (cache.go), least recently used
+//     first, then its blob cache past its grace,
 //     then its store's free pages while it runs no job, then its rotated
 //     service logs, oldest first, never one it writes now (his word,
 //     2026-12-21). A session's run log is never cleared to make room: it
@@ -20,8 +21,9 @@ package runner
 //     Turns already running carry on; apply, discard, update, close,
 //     put-away and commands still run.
 //
-// A copy's own files, and so its unapplied work, stay whole: only its caches
-// and temps go, and the next turn there makes them again. Homes, the record,
+// A copy's own files, and so its unapplied work, stay whole: only its temps
+// go, and the next turn there makes them again, as an agent's next turn makes
+// its cache. Homes, the record,
 // and anything outside the runner's folder are never touched; what else uses
 // the disk is reported as outside_bytes. The runner logs each thing it
 // cleared and reports the bytes (freed_bytes). Control only reads the
@@ -159,32 +161,33 @@ func (r *Runner) makeRoom(ctx context.Context, d diskReading) diskReading {
 			r.cfg.Logf("runner.disk_cleared kind=%s bytes=%d", queue.StorageTemps, n)
 		}
 	}
+	type usedAt struct {
+		candidate
+		at time.Time
+	}
+	var temps, caches []usedAt
 	if wd := r.cfg.Workdir; wd != "" {
 		parts := r.rebuildable(wd)
 		used := r.lastUsed(isolation.Parts(wd), parts)
-		var temps, caches []isolation.Part
 		for _, p := range parts {
 			if p.Kind == isolation.PartTemp {
-				temps = append(temps, p)
+				temps = append(temps, usedAt{candidate{kind: queue.StorageTemps, why: whyTight, part: p}, used[p.Key]})
 			} else {
-				caches = append(caches, p)
+				caches = append(caches, usedAt{candidate{kind: queue.StorageCaches, why: whyTight, part: p}, used[p.Key]})
 			}
 		}
-		oldest := func(a, b isolation.Part) int { return used[a.Key].Compare(used[b.Key]) }
-		slices.SortStableFunc(temps, oldest)
-		slices.SortStableFunc(caches, oldest)
-		for _, g := range []struct {
-			kind  string
-			parts []isolation.Part
-		}{{queue.StorageTemps, temps}, {queue.StorageCaches, caches}} {
-			kind := g.kind
-			for _, p := range g.parts {
-				if ctx.Err() != nil || enough() {
-					return r.roomMade(d, cleared)
-				}
-				if n, ok := r.reclaimDisk(ctx, candidate{kind: kind, why: whyTight, part: p}); ok {
-					cleared += n
-				}
+	}
+	for _, key := range isolation.AgentCaches(r.cfg.Caches) {
+		caches = append(caches, usedAt{candidate{kind: queue.StorageCaches, why: whyTight, cache: key}, r.cacheUsedAt(key)})
+	}
+	for _, g := range [][]usedAt{temps, caches} {
+		slices.SortStableFunc(g, func(a, b usedAt) int { return a.at.Compare(b.at) })
+		for _, c := range g {
+			if ctx.Err() != nil || enough() {
+				return r.roomMade(d, cleared)
+			}
+			if n, ok := r.reclaimDisk(ctx, c.candidate); ok {
+				cleared += n
 			}
 		}
 	}

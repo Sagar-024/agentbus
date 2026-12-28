@@ -377,6 +377,62 @@ func TestAgentRemovalGoesToEachMachine(t *testing.T) {
 	}
 }
 
+// Removing an agent that works in the person's home takes its cache: a removal
+// that names its key goes to each machine a turn in the box acted with that
+// key on, a command the agent handed over too, and to no machine where it ran
+// with no box, which gave it no cache.
+func TestAgentRemovalTakesItsCache(t *testing.T) {
+	l := newLifeRig(t)
+	ag, err := l.saved.Create(agents.Fields{Mode: settings.ModeCopy, Name: "Cached", Harness: "claude", Access: agents.Subscription})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := func(sp *queue.Spec) { sp.AgentID, sp.AgentMode, sp.AgentBox = ag.ID, settings.ModeCopy, "" }
+	boxed, command, bare, never := l.machine(), l.machine(), l.machine(), l.machine()
+	ws := l.workspace(boxed)
+	asker := l.turn(boxed, ws, l.session(ws), in)
+	j, at := l.take(boxed)
+	wc := l.workspace(command)
+	made, _, err := l.q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "shell", AgentID: "shell", FolderRef: lifeRef, Machine: command.MachineID(), Isolate: true,
+		Workspace: wc, Session: ids.SessionID(l.session(wc)), Prompt: "true"}, queue.Links{Chain: &queue.Chain{Root: asker.Session, Depth: 1, By: asker.Turn, BySession: asker.Session}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.end(boxed, j, at, queue.Result{})
+	// A command an agent's turn handed over is delegated work, which takes a
+	// place of its machine's.
+	places := 1
+	if _, err := l.q.SetTurnsAtOnce(queue.DefaultTeam, command.MachineID(), &places); err != nil {
+		t.Fatal(err)
+	}
+	if j, at, _, _, err = l.q.Take(command.ID, time.Minute, queue.LaneDelegated); err != nil || j.ID != made.ID {
+		t.Fatalf("took %q (%v), want the command", j.ID, err)
+	}
+	if _, _, err := l.q.Start(command.ID, at.ID, at.Number, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	l.end(command, j, at, queue.Result{})
+	bs := queue.NewID("s_")
+	l.append(event.Event{ID: "sc_" + bs, Kind: event.SessionCreated, Session: bs})
+	l.ran(bare, l.workspace(bare), bs, in, func(sp *queue.Spec) { sp.AgentMode, sp.AgentBox, sp.Isolate = settings.ModeDirect, "none", false })
+	wn := l.workspace(never)
+	l.ran(never, wn, l.session(wn))
+	if err := l.saved.Remove(ag.ID); err != nil {
+		t.Fatal(err)
+	}
+	l.catchUp()
+	got := map[string]string{}
+	for _, j := range l.removals() {
+		if j.Spec.Remove.Agent != ag.ID {
+			t.Errorf("a removal of %q", j.Spec.Remove.Agent)
+		}
+		got[j.Spec.Machine] = j.Spec.Remove.Key
+	}
+	if key := made.Spec.AgentKey; key == "" || len(got) != 2 || got[boxed.MachineID()] != key || got[command.MachineID()] != key {
+		t.Errorf("removals by machine %v, want %s and %s with the key %q", got, boxed.MachineID(), command.MachineID(), key)
+	}
+}
+
 // The end of an agent's key ends its home as the agent's removal does: a
 // revoke of a key above two agents' keys takes both homes, each once, and
 // leaves the home of an agent beside them. An agent that is only below the

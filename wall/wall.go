@@ -44,7 +44,7 @@ const (
 
 // Copy is the wall of a Copy turn: an allow-list of writes. Its processes
 // write only the turn's copy (Spec.Dir), the turn's own folders (Spec.Keep:
-// its private temp folder, the session's cache and home) and each agent
+// its private temp folder, its agent's cache, the session's home) and each agent
 // CLI's state (Spec.State), and on macOS the one Keychain lock file
 // (keychainLock). Everything else is refused: the person's code wherever it
 // is, the home's config files, the shared /tmp and /private/var/folders,
@@ -481,7 +481,7 @@ type Spec struct {
 	// wall's command must start in it.
 	Dir string
 	// Keep are the folders the turn writes besides Dir, whole: its private
-	// temp folder, the session's own cache, and the session's own home when
+	// temp folder, its agent's cache, and the session's own home when
 	// the turn runs in one. Never the person's home.
 	Keep []string
 	// State are the paths of the person's each agent CLI writes as it runs,

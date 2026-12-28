@@ -165,35 +165,16 @@ type Info struct {
 	// reached the way it is with the real HOME.
 	WallHome  bool
 	HomeLinks []string
-	// LocalLoginEnv and LocalLoginLinks are the local login: how a turn in
-	// its agent's own home (run.Request.AgentHome), on the tool's own login,
-	// reaches the person's login at its default place on this machine. A
-	// laptop convenience, not a general way to hand a login over: it covers
-	// the default places only, and a login the person keeps elsewhere (a
-	// CODEX_HOME of their own) is theirs and is not reached. LocalLoginEnv
-	// are variables, each NAME=value, that point the tool's login store
-	// back at the default one (claude's Keychain item); LocalLoginLinks are
-	// files of the person's home, relative to it, each in ConfigDir, linked
-	// into a folder of the turn's own that stands in for the config folder
-	// (ConfigEnv there), never into the agent's home (run's borrowsLogin):
-	// the agent's home of a tool that can keep a login there holds nothing
-	// of the person's login. Never a copy. The agent's home itself is the
-	// harness's switch: ConfigEnv at <agent home>/<ConfigDir>, or HOME
-	// there for a harness with no ConfigEnv.
-	LocalLoginEnv   []string
-	LocalLoginLinks []string
 	// HomeLogin, when set, says the tool can keep a login of its own in an
 	// agent's home (DESIGN_login_folders L1, L2): the person signs the agent
 	// in by running the vendor's own command with the switch at that home,
 	// the line the runner reports (HomeLoginLine), and the tool renews it
-	// there itself. AgentBus never
-	// reads, copies, writes or renews it. Nil: the agent's home always uses
-	// the local login (LocalLoginEnv, LocalLoginLinks). The switch is
-	// ConfigEnv at the home's config folder, or HOME at the home for a
-	// harness with no ConfigEnv (HomeSwitch). An agent home of a harness
-	// that has one never gets a link to the person's login (run's
-	// inAgentHome): on the person's login, a harness with no ConfigEnv
-	// cannot run there at all (LocalLoginInHome).
+	// there itself. AgentBus never reads, copies, writes or renews it. Every
+	// harness that offers its own login has one: a turn of an agent whose
+	// home is its own runs on the home's login or not at all, never on the
+	// person's (run's setUpAgentHome). The switch is ConfigEnv at the home's
+	// config folder, or HOME at the home for a harness with no ConfigEnv
+	// (HomeSwitch).
 	HomeLogin *HomeLogin
 	// ToolServer says the harness takes the tool server for one run
 	// (Turn.Tools), its key read from ToolsKeyEnv as every agent's CLI reads
@@ -1281,16 +1262,6 @@ func HomeSwitch(info Info, home string) (name, value string, ok bool) {
 // own, and HomeLoginPins for a HOME switch).
 var HomeVars = []string{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"}
 
-// LocalLoginInHome says a turn of info in an agent's own home can run on
-// the person's login (the local login): always for a harness with no
-// HomeLogin, and for one with a ConfigEnv, whose local login is a folder of
-// the turn's own. False for a harness that keeps a login in an agent's home
-// with HOME as its switch: its home holds nothing of the person's login,
-// so a turn there runs on the home's own login or not at all.
-func LocalLoginInHome(info Info) bool {
-	return info.HomeLogin == nil || info.ConfigEnv != ""
-}
-
 // HomeEnv is the switch that points info's tool at an agent's home
 // (HomeSwitch), as NAME=value. Nil for a harness with no HomeLogin.
 func HomeEnv(info Info, home string) []string {
@@ -1393,9 +1364,7 @@ func shellWord(w string) string {
 // in the agent home home may see, each with the value AgentBus gives it:
 // the switch at the home (HomeSwitch), each Stores variable at its folder
 // in the home, each Set variable at its value, and each Clear variable,
-// each LocalLoginEnv variable not
-// already pointed into the home, and, for a HOME switch, each other of
-// HomeVars, at nothing. The one list:
+// and, for a HOME switch, each other of HomeVars, at nothing. The one list:
 // the turn and the probe take their environment
 // (HomeLoginEnv) and their settings layer (HomeCommand) from it, so what
 // the two layers hold cannot drift apart. Nil for a harness with no
@@ -1421,12 +1390,6 @@ func HomeLoginPins(info Info, home string) map[string]string {
 	}
 	for _, k := range info.HomeLogin.Clear {
 		pins[k] = ""
-	}
-	for _, kv := range info.LocalLoginEnv {
-		k, _, _ := strings.Cut(kv, "=")
-		if _, ok := pins[k]; !ok {
-			pins[k] = ""
-		}
 	}
 	return pins
 }

@@ -265,15 +265,18 @@ const (
 // call of a server on its own machine from control again before each request
 // (localcall.go), so none leaves once its turn was stopped. One of 20 or 21 reads
 // it once, so control hands it no such call: its next heartbeat ends the call,
-// with why. Control takes no runner before 22 (MinProtocol): since 0.7.6 the runner
-// says what of a copy is recorded and what an update left there, and one of 21
-// does neither, so an apply could miss work or bring older content back.
-const ProtocolVersion = 22
+// with why. Control took no runner before 22: since 0.7.6 the runner says what of
+// a copy is recorded and what an update left there, and one of 21 does neither, so
+// an apply could miss work or bring older content back. 23: a turn of an agent
+// whose home is its own never runs on the person's login (run's setUpAgentHome,
+// #852). One of 22 lends it, and reads a home that links the person's login file
+// as signed in, so control takes no runner before 23 (MinProtocol).
+const ProtocolVersion = 23
 
 // MinProtocol is the oldest runner protocol control gives work. An older runner is
 // refused at its take and its sign-in, and its row says to update AgentBus there
 // (refuseProtocol). What it took before control was updated it may still end.
-const MinProtocol = 22
+const MinProtocol = 23
 
 // speaks says control takes a runner of protocol p.
 func speaks(p int) bool { return p >= MinProtocol && p <= ProtocolVersion }
@@ -1375,6 +1378,11 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request, rn queue.Runner) 
 	}
 	if err == nil {
 		st.Signin = pinned.Refused
+		if pinned.Own && b.Protocol < MinProtocol && s.inOwnHome(j) {
+			// Asked at every start, never pinned: the choice may be one an
+			// older control made and this start sent again.
+			st.Signin = OlderLends(rn.Name)
+		}
 		if j.Kind == queue.KindTurn {
 			rules, err := s.turnRules(rn.ID, a)
 			var se *settings.Error

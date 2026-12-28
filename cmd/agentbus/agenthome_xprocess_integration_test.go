@@ -63,6 +63,26 @@ func agentTurn(t *testing.T, x *xproc, folder, agent, prompt, out string) (turnS
 	return st, rep
 }
 
+// signInHome has agent's own home signed in on the runner named name: the
+// turn of body makes the home and is refused, as an agent's first turn on a
+// machine is (#852), and the machine then reports the home. The stand-in's
+// status command says it is signed in, as it would once the person had run
+// the line. It answers the refused turn.
+func signInHome(t *testing.T, x *xproc, name, agent string, body map[string]any) turnStart {
+	t.Helper()
+	code, st := x.startTurnX(body)
+	if code/100 != 2 {
+		t.Fatalf("the first turn of %s: %d %+v", agent, code, st)
+	}
+	x.waitTurnEnd(st.Turn, "failed")
+	if _, why := x.turnOf(st.Turn); !strings.Contains(why, "isn't signed in there") {
+		t.Fatalf("the first turn of %s failed with %q, want its home not signed in", agent, why)
+	}
+	g := &homeLoginRig{x: x, runner: name}
+	g.waitHomeLogin(t, agent, "claude", "yes")
+	return st
+}
+
 // envKV is k's value in env, and whether it is set.
 func envKV(env []string, k string) (string, bool) {
 	for _, kv := range env {
@@ -98,8 +118,8 @@ func runAgentHome(t *testing.T, x *xproc, session string) string {
 // 6. Two sessions of one agent whose home is its own see one home, at
 // work/homes/agents/<agent id> of the runner's folder, recorded in
 // state/homes-made/agents/: the second session's turn finds what the first
-// left in the agent's config folder, and its login is reached by claude's
-// variable. An agent whose home is the person's runs as before. Closing
+// left in the agent's config folder, and claude looks for its login in that
+// home. An agent whose home is the person's runs as before. Closing
 // both sessions leaves the agent's home.
 func TestXProcAgentHomeIsSharedBySessions(t *testing.T) {
 	t.Parallel()
@@ -137,6 +157,7 @@ func TestXProcAgentHomeIsSharedBySessions(t *testing.T) {
 	agentHome := filepath.Join(real, "work", "homes", "agents", own)
 	conf := filepath.Join(agentHome, ".claude")
 
+	signInHome(t, x, "", own, map[string]any{"folder": folder, "agent": own, "prompt": "sign in", "mode": "copy"})
 	first, rep1 := agentTurn(t, x, folder, own, "first", out)
 	second, rep2 := agentTurn(t, x, folder, own, "second", out)
 	if first.Session == second.Session {
@@ -146,8 +167,8 @@ func TestXProcAgentHomeIsSharedBySessions(t *testing.T) {
 		if v, _ := envKV(rep.Env, "CLAUDE_CONFIG_DIR"); v != conf {
 			t.Errorf("session %d: CLAUDE_CONFIG_DIR %q, want the agent's home's %q", i+1, v, conf)
 		}
-		if v, ok := envKV(rep.Env, "CLAUDE_SECURESTORAGE_CONFIG_DIR"); !ok || v != "" {
-			t.Errorf("session %d: CLAUDE_SECURESTORAGE_CONFIG_DIR %q (set %v), want set and empty, so the login is the default one", i+1, v, ok)
+		if v, ok := envKV(rep.Env, "CLAUDE_SECURESTORAGE_CONFIG_DIR"); !ok || v != conf {
+			t.Errorf("session %d: CLAUDE_SECURESTORAGE_CONFIG_DIR %q (set %v), want the agent's home's %q", i+1, v, ok, conf)
 		}
 		// HOME stays: only the tool's switch moves.
 		if v, _ := envKV(rep.Env, "HOME"); v == agentHome || strings.HasPrefix(v, real) {
@@ -292,6 +313,9 @@ func TestXProcRealWallAgentHome(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			a := newAgent(t, x, "A "+mode, mode, "agent")
 			b := newAgent(t, x, "B "+mode, mode, "agent")
+			for _, ag := range []string{a, b} {
+				signInHome(t, x, "real", ag, map[string]any{"folder": folder, "agent": ag, "prompt": "sign in", "mode": mode})
+			}
 			if err := os.WriteFile(others, nil, 0o600); err != nil {
 				t.Fatal(err)
 			}

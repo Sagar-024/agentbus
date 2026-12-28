@@ -146,7 +146,7 @@ func (agy) Info() Info {
 		// Keychain, timed out saving there after 5 s, and wrote the same
 		// file in the home; the person's Keychain item was left as it was.
 		// So the home holds nothing of the person's login: no HomeLinks and
-		// no Keychains link go into an agent's home (LocalLoginInHome).
+		// no Keychains link go into an agent's home.
 		//
 		// No login subcommand: run with no arguments agy asks for a Google
 		// sign-in (LoginCommand). No sign-out command. Clear: the SSH
