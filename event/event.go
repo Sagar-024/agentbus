@@ -849,7 +849,11 @@ type Event struct {
 	// kind that carries no mode at all.
 	Workspace string `json:"workspace,omitempty" doc:"On workspace.created, workspace.applied, workspace.discarded, workspace.updated, workspace.closed, workspace.failed and turn.started: the workspace the turn ran in (ws_ and 16 hex digits). On session.created and turn.started of a session with no folder, which has no workspace: the id of the session whose scratch it works in."`
 	Machine   string `json:"machine,omitempty" doc:"On files.removed: the machine that removed the files (con_ and 16 hex digits). On workspace.created and folder.registered: the connector that owns the folder (con_ and 16 hex digits). On session.created of a session with a scratch of its own put on a machine as it was made (scratch own): that machine, which alone runs its turns. Absent when no connector owns the folder, as for hook or gateway traffic."`
-	Sandbox   *bool  `json:"sandbox,omitempty" doc:"On workspace.created: true for a workspace that works in a copy behind a wall (Copy) and false for the person's real folder (Direct). Always present on workspace.created; absent on every other kind."`
+	// ScratchOwn, on session.created: the session was asked for with scratch
+	// own. Its scratch is boxed when its first agent runs in the box
+	// (queue/scratch.go, scratchBoxed).
+	ScratchOwn bool  `json:"scratch_own,omitempty" doc:"On session.created: true for a session asked for with scratch own, a new empty scratch of its own. When its first agent runs in the box, everything that runs in that scratch from then on runs in the box, and git works there as in any folder. Absent otherwise."`
+	Sandbox    *bool `json:"sandbox,omitempty" doc:"On workspace.created: true for a workspace that works in a copy behind a wall (Copy) and false for the person's real folder (Direct). Always present on workspace.created; absent on every other kind."`
 	// Mode, only on workspace.created: direct or copy. Sandbox (true, false)
 	// tells the two apart, also where Mode is absent, so every
 	// workspace.created reads the same whatever release wrote it.

@@ -45,10 +45,11 @@ const (
 // checks of a session's place read: its id is the owner's, the session whose
 // scratch it is, and its mode is copy's, since its turns put work only in their
 // own line (queue.TurnMode). Its machine is the one its owner's session.created
-// names, "" when that left it to its first turn's runner. It is never stored,
-// and no route shows it.
-func scratchPlace(owner ids.SessionID, machine string) store.Workspace {
-	return store.Workspace{ID: string(owner), Sandbox: true, Mode: store.ModeCopy, Machine: machine}
+// names, "" when that left it to its first turn's runner, and own says that
+// session.created was asked for with scratch own. It is never stored, and no
+// route shows it.
+func scratchPlace(owner ids.SessionID, machine string, own bool) store.Workspace {
+	return store.Workspace{ID: string(owner), Sandbox: true, Mode: store.ModeCopy, Machine: machine, ScratchOwn: own}
 }
 
 // askerHasScratch says ws, the asking turn's place ("" for none), is a scratch,
@@ -128,11 +129,11 @@ func (a *API) place(ws ids.WorkspaceID) (w store.Workspace, scratch ids.SessionI
 	if err != nil || !ok {
 		return w, "", "", "", false, err
 	}
-	machine, err := a.cfg.Store.ScratchMachine(owner)
+	machine, own, err := a.cfg.Store.ScratchMade(owner)
 	if err != nil {
 		return w, "", "", "", false, err
 	}
-	return scratchPlace(owner, machine), owner, "", "", true, nil
+	return scratchPlace(owner, machine, own), owner, "", "", true, nil
 }
 
 // placeOn puts a turn job of spec in the place w: its workspace, or the scratch
@@ -142,7 +143,7 @@ func (a *API) place(ws ids.WorkspaceID) (w store.Workspace, scratch ids.SessionI
 func placeOn(spec *queue.Spec, w store.Workspace, owner ids.SessionID) {
 	spec.Workspace = ids.WorkspaceID(w.ID)
 	if owner != "" {
-		spec.Scratch, spec.Machine = owner, w.Machine
+		spec.Scratch, spec.Machine, spec.ScratchOwn = owner, w.Machine, w.ScratchOwn
 		return
 	}
 	spec.FolderRef, spec.Folders, spec.Machine = w.FolderRef, Places(w), w.Machine

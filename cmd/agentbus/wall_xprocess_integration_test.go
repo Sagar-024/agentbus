@@ -116,7 +116,10 @@ type wallLine struct {
 	// Files is the content of each argument file of the turn's own
 	// (harness.ArgFiler), by the argument that names it.
 	Files map[string]string `json:"files"`
-	Dir   string            `json:"dir"`
+	// In is the folder the starter changes into, named for a boxed scratch's
+	// wall (wall.InArg); "" for every other.
+	In  string `json:"in"`
+	Dir string `json:"dir"`
 }
 
 // wallLines are the walls in log, the probe's left out.

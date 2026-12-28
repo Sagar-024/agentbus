@@ -88,6 +88,12 @@ type WallReport struct {
 	// runner of an older build says nothing of it: it runs every such turn
 	// with no wall, so it is never handed one that has the box (wallTake).
 	InPlace bool `json:"in_place,omitempty"`
+	// BoxedScratch says the runner's build runs a boxed scratch's jobs as one
+	// (protocol 24): everything in the box, with the wall started in its own
+	// folder so git works in the scratch (scratch.go). A runner of an older
+	// build says nothing of it: it would run a person's command there with no
+	// box, so it is never handed a job of a boxed scratch (boxedTake).
+	BoxedScratch bool `json:"boxed_scratch,omitempty"`
 }
 
 // Retired is a key a runner of an older build still sends: a strict decode
@@ -246,7 +252,8 @@ const inCopy = `(COALESCE(json_extract(j.spec, '$.isolate'), 0) != 0
 // boxInPlace says a turn job runs in the box in the folder as it is: not in a
 // copy, and it does not ask for no box (NoBox). A job that says nothing of the
 // box is one.
-const boxInPlace = `(j.kind = 'turn' AND NOT ` + inCopy + ` AND COALESCE(json_extract(j.spec, '$.agent_box'), '') != '` + policy.BoxNone + `')`
+// A turn in a boxed scratch is one whatever it asks (NoBox).
+var boxInPlace = `(j.kind = 'turn' AND NOT ` + inCopy + ` AND (COALESCE(json_extract(j.spec, '$.agent_box'), '') != '` + policy.BoxNone + `' OR ` + scratchBoxed("j") + `))`
 
 // wallOf is the wall a job's turn runs in, from the job itself: the Copy wall
 // for every turn in a copy, and for a turn in the box in the folder as it is:
@@ -255,7 +262,7 @@ const boxInPlace = `(j.kind = 'turn' AND NOT ` + inCopy + ` AND COALESCE(json_ex
 // existed (by a build before 0.6.9, then taken again after a lapsed attempt,
 // or found again by an idempotent retry) needs the wall all the same (found
 // in review 2026-11-28).
-const wallOf = `(CASE WHEN ` + boxInPlace + ` OR j.kind = 'turn' AND ` + inCopy + ` THEN '` + WallCopy + `' ELSE '' END)`
+var wallOf = `(CASE WHEN ` + boxInPlace + ` OR j.kind = 'turn' AND ` + inCopy + ` THEN '` + WallCopy + `' ELSE '' END)`
 
 // wallTake: a job whose turn runs in a wall (wallOf) goes to a runner whose
 // last wall probe lists that level. When no runner that could take the job
@@ -269,7 +276,7 @@ const wallOf = `(CASE WHEN ` + boxInPlace + ` OR j.kind = 'turn' AND ` + inCopy 
 // build walls such a turn (WallReport.InPlace), so on a machine whose runner
 // is older it waits until the runner is updated. Its parameter is the
 // freshness cut, as harnessTake's.
-const wallTake = wallOf + ` = ''
+var wallTake = wallOf + ` = ''
 	OR (NOT ` + boxInPlace + ` OR COALESCE(json_extract(r.caps, '$.wall.in_place'), 0) != 0) AND (
 	EXISTS (SELECT 1 FROM json_each(r.caps, '$.wall.levels') l WHERE l.value = ` + wallOf + `)
 	OR (json_extract(r.caps, '$.wall') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM runners o, json_each(o.caps, '$.wall.levels') l
@@ -488,6 +495,9 @@ func addColumns(db *sql.DB) error {
 		// mark (runner.enrolled).
 		{"runners", "named", "INTEGER"},
 		{"runners", "named_due", "INTEGER"},
+		// 0.7.6: a scratch's mark, written once as it is made (scratch.go,
+		// scratchBoxed). A scratch made before it is unmarked, as it was.
+		{"copies", "boxed", "INTEGER NOT NULL DEFAULT 0"},
 	} {
 		var n int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.column).Scan(&n); err != nil {

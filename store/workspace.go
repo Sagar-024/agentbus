@@ -38,6 +38,9 @@ type Workspace struct {
 	// one folder as the whole workspace). Empty for a workspace with no folder.
 	Folders []WorkspaceFolder `json:"folders,omitempty" doc:"The workspace's folders, in order. One for a workspace with one folder, which folder and folder_ref also name; several for a workspace made with several, whose folder and folder_ref are then absent."`
 	Created time.Time         `json:"created" doc:"When the workspace was created."`
+	// ScratchOwn, on the place of a scratch only (api's scratchPlace, never
+	// stored or shown): its session was asked for with scratch own.
+	ScratchOwn bool `json:"-"`
 	// From: the workspace's copy is made from another workspace's copy, at one
 	// of its checkpoints (workspace.created's made_from). Nil for one made from
 	// its folders.
