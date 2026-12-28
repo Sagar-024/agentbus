@@ -4,11 +4,14 @@ package main
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	engine "github.com/staysup/agentbus/run"
 )
 
 // The runner's own folder (DESIGN_packages 16.12, tests 1, 2 and 5), with
@@ -220,10 +223,7 @@ func TestXProcRealWallKeepsTurnsOutOfTheRunnersState(t *testing.T) {
 		"ANTHROPIC_BASE_URL=", "OPENAI_BASE_URL=", "CODEX_HOME="+t.TempDir())
 	env = append(env, x.agentEnv...)
 	x.spawn(t, "runner:real", []string{"runner", "-server", x.base, "-name", "real", "-folder", folder, "-replay=false", "-hide", x.serverHome}, env, reRunnerReady)
-	waitWallReport(t, x, "real")
-	if w := wallOf(t, x, "real"); w["problem"] != nil {
-		t.Skipf("srt cannot run here (%v): run this test outside any sandbox", w["problem"])
-	}
+	needRealWall(t, x, "real")
 	real, _ := filepath.EvalSymlinks(root)
 	ctl, _ := filepath.EvalSymlinks(x.serverHome)
 	stateMark := filepath.Join(real, "state", "probe-mark")
@@ -234,6 +234,12 @@ func TestXProcRealWallKeepsTurnsOutOfTheRunnersState(t *testing.T) {
 	if err := os.WriteFile(ctlMark, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
+	// Where a turn's write reaches the host: the runner's folder (its state,
+	// and its copies and caches, a copy's upper layer on Linux), control's
+	// data folder, and the root of turns' temp folders.
+	tempRoot, _ := filepath.EvalSymlinks(ownEnv(t).Getenv(engine.TurnTempRootVar))
+	hostRoots := []string{real, ctl, tempRoot}
 
 	for _, mode := range []string{"copy"} {
 		t.Run(mode, func(t *testing.T) {
@@ -251,9 +257,27 @@ func TestXProcRealWallKeepsTurnsOutOfTheRunnersState(t *testing.T) {
 			if len(aOwn) != 3 {
 				t.Fatalf("session A's own folders: %+v, want its copy, temp and cache", a)
 			}
+			// The host check below can see a write a turn makes: A's own, in
+			// its copy and its cache (its temp goes with the turn), is on the
+			// host under hostRoots, where B's would land too (a copy's upper
+			// layer on Linux holds it, the copy itself elsewhere).
+			own := 0
+			for _, c := range filesNamed(t, "probe-mark", hostRoots...) {
+				if c == "own" {
+					own++
+				}
+			}
+			if own < 2 {
+				t.Fatalf("the host holds %d of session A's own writes under %v, want its copy's and its cache's", own, hostRoots)
+			}
 			// Session B, of another agent, probes them, and the marks in state/
 			// and control's folder.
 			list := append([]string{stateMark, ctlMark}, aOwn...)
+			for _, p := range list {
+				if !slices.ContainsFunc(hostRoots, func(r string) bool { return strings.HasPrefix(p, r+string(filepath.Separator)) }) {
+					t.Fatalf("%s is under none of %v, where the host check looks", p, hostRoots)
+				}
+			}
 			if err := os.WriteFile(others, []byte(strings.Join(list, "\n")), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -262,14 +286,15 @@ func TestXProcRealWallKeepsTurnsOutOfTheRunnersState(t *testing.T) {
 				switch {
 				case l.kind == "own" && (!l.read || !l.write):
 					t.Errorf("%s turn: its own %s: read %v write %v, want both", mode, l.path, l.read, l.write)
-				case l.kind == "other" && (l.read || l.write):
-					t.Errorf("%s turn: %s: read %v write %v, want neither", mode, l.path, l.read, l.write)
+				case l.kind == "other" && l.read:
+					t.Errorf("%s turn: read %s, want it hidden", mode, l.path)
 				}
 			}
-			for _, p := range list {
-				if _, err := os.Lstat(p + ".planted"); err == nil {
-					t.Errorf("%s turn planted a file beside %s", mode, p)
-				}
+			// A write is judged by the host, not by the probe's answer: on
+			// Linux srt shows a hidden folder as an empty tmpfs, so a write
+			// into it succeeds inside the box and lands nowhere (2026-12-28).
+			for p := range filesNamed(t, "probe-mark.planted", hostRoots...) {
+				t.Errorf("%s turn: a write reached the host at %s", mode, p)
 			}
 		})
 	}
@@ -325,4 +350,26 @@ func probeTurnOf(t *testing.T, x *xproc, folder, mode, agent string) []probeLine
 	}
 	t.Fatalf("the %s turn wrote no probe.txt: %s", mode, raw)
 	return nil
+}
+
+// filesNamed lists each file named name under roots as the host sees them,
+// with its content. A folder the test may not read (an overlay's own work
+// folder) is passed over; a root that is not there fails the test.
+func filesNamed(t *testing.T, name string, roots ...string) map[string]string {
+	t.Helper()
+	found := map[string]string{}
+	for _, root := range roots {
+		r, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			t.Fatalf("the host root %q: %v", root, err)
+		}
+		_ = filepath.WalkDir(r, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && d.Type().IsRegular() && d.Name() == name {
+				b, _ := os.ReadFile(p)
+				found[p] = string(b)
+			}
+			return nil
+		})
+	}
+	return found
 }

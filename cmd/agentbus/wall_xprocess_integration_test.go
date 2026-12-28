@@ -81,6 +81,25 @@ func waitWallReport(t *testing.T, x *xproc, name string) {
 	waitFor(t, "runner "+name+"'s wall report", func() bool { return wallOf(t, x, name) != nil })
 }
 
+// needRealWall waits for the wall report of the runner named name and skips
+// the test where it says srt cannot wall (srt missing, or a sandbox around
+// the test that refuses a nested one), unless AGENTBUS_WALL_REQUIRED is set:
+// then it fails. ci.yml's wall job sets it for the tests the Makefile's
+// REAL_BOX names (tools/ci-realbox.sh), and tools/gatecheck holds every test
+// that reads it to that list.
+func needRealWall(t *testing.T, x *xproc, name string) {
+	t.Helper()
+	waitWallReport(t, x, name)
+	w := wallOf(t, x, name)
+	if w["problem"] == nil {
+		return
+	}
+	if os.Getenv("AGENTBUS_WALL_REQUIRED") != "" {
+		t.Fatalf("srt cannot wall here (%v), and AGENTBUS_WALL_REQUIRED is set", w["problem"])
+	}
+	t.Skipf("srt cannot run here (%v): run this test outside any sandbox", w["problem"])
+}
+
 // wallOf is the wall report control lists for the runner named name, or nil.
 func wallOf(t *testing.T, x *xproc, name string) map[string]any {
 	t.Helper()

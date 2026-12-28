@@ -292,10 +292,7 @@ func TestXProcRealWallAgentHome(t *testing.T) {
 		"ANTHROPIC_BASE_URL=", "OPENAI_BASE_URL=", "CODEX_HOME="+t.TempDir(), "CLAUDE_CONFIG_DIR=")
 	env = append(env, x.agentEnv...)
 	x.spawn(t, "runner:real", []string{"runner", "-server", x.base, "-name", "real", "-folder", folder, "-replay=false", "-hide", x.serverHome}, env, reRunnerReady)
-	waitWallReport(t, x, "real")
-	if w := wallOf(t, x, "real"); w["problem"] != nil {
-		t.Skipf("srt cannot run here (%v): run this test outside any sandbox", w["problem"])
-	}
+	needRealWall(t, x, "real")
 	// The person's Claude state folder, which a turn of an agent in the
 	// person's config may write (harness claude, State) and an agent-home
 	// turn may not.

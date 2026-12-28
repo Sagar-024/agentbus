@@ -429,10 +429,7 @@ func TestXProcRealWallHoldsACommandAsItsCaller(t *testing.T) {
 		"ANTHROPIC_BASE_URL=", "OPENAI_BASE_URL=", "CODEX_HOME="+t.TempDir())
 	env = append(env, x.agentEnv...)
 	x.spawn(t, "runner:real", []string{"runner", "-server", x.base, "-name", "real", "-folder", folder, "-replay=false", "-hide", x.serverHome}, env, reRunnerReady)
-	waitWallReport(t, x, "real")
-	if w := wallOf(t, x, "real"); w["problem"] != nil {
-		t.Skipf("srt cannot run here (%v): run this test outside any sandbox", w["problem"])
-	}
+	needRealWall(t, x, "real")
 	x.waitFolders(1)
 	files := []string{filepath.Join(folder, "in-by-turn"), filepath.Join(folder, "in-by-command"), filepath.Join(outside, "by-turn"), filepath.Join(outside, "by-command")}
 	for _, box := range []string{"", "none"} {
