@@ -31,6 +31,7 @@ type mineEnv struct {
 	now time.Time
 	// The keys, by name, and the bearer of each person's.
 	root, alice, bob, script, agent string
+	others                          []string // more ids no reply may name
 }
 
 const (
@@ -142,7 +143,7 @@ func (e *mineEnv) mine(t *testing.T, bearer string) map[string]bool {
 		}
 		raw += one
 	}
-	for _, k := range []string{e.root, e.alice, e.bob, e.script, e.agent} {
+	for _, k := range append([]string{e.root, e.alice, e.bob, e.script, e.agent}, e.others...) {
 		if strings.Contains(raw, k) {
 			t.Fatalf("a reply names key %s: %s", k, raw)
 		}
@@ -174,6 +175,7 @@ func TestSessionMine(t *testing.T) {
 	if _, err := e.q.RevokeKey(queue.DefaultTeam, gone); err != nil {
 		t.Fatal(err)
 	}
+	e.others = []string{signin, gone}
 
 	e.session(t, "s_own", []string{e.alice}, nil)
 	e.session(t, "s_script", []string{e.script}, nil)

@@ -495,7 +495,7 @@ func addColumns(db *sql.DB) error {
 		// mark (runner.enrolled).
 		{"runners", "named", "INTEGER"},
 		{"runners", "named_due", "INTEGER"},
-		// 0.7.6: a scratch's mark, written once as it is made (scratch.go,
+		// 0.7.7: a scratch's mark, written once as it is made (scratch.go,
 		// scratchBoxed). A scratch made before it is unmarked, as it was.
 		{"copies", "boxed", "INTEGER NOT NULL DEFAULT 0"},
 	} {
