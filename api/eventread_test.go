@@ -130,6 +130,42 @@ func TestAnEventOfNoSessionIsReadByWhatItHolds(t *testing.T) {
 	}
 }
 
+// The keys a session belongs to are left out, each, for who may not read them, and
+// nothing else of its event is.
+func TestASessionsOwnersAreToldAsKeysAre(t *testing.T) {
+	t.Parallel()
+	x := newSessionRuleEnv(t)
+	one, two := keyWith(t, x.env, token, "one", ""), keyWith(t, x.env, token, "two", "")
+	data, err := json.Marshal(event.Event{ID: "sc_x", Kind: event.SessionCreated, Session: x.s1, Workspace: x.ws1, Title: "a <b>",
+		Origin: &event.Origin{Kind: event.OriginAsked, MadeIn: x.s2, Turn: x.t2}, Owners: []string{one.ID, two.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		forbid policy.Rule
+		want   []string
+		unread bool
+	}{
+		"any key":           {forbid: policy.Rule{Action: "removeOn"}, want: []string{one.ID, two.ID}},
+		"one of them":       {forbid: policy.Rule{Action: "getKey", On: "Key::two"}, want: []string{one.ID}},
+		"none":              {forbid: policy.Rule{Action: "getKey"}},
+		"not the session":   {forbid: policy.Rule{Action: "read", On: "Session::" + x.s1}, unread: true},
+		"not who opened it": {forbid: policy.Rule{Action: "read", On: "Session::" + x.s2}, want: []string{one.ID, two.ID}},
+	} {
+		root := policy.Root()
+		reader := &caller{Grant: run.KeyGrant("own_x", "key_00000000000000aa", "k", []policy.Link{{Key: "root", Spec: &root}, {Key: "k", Spec: &policy.Spec{Forbid: []policy.Rule{c.forbid}}}}), limits: noLimits{}}
+		out, ok := x.api.eventsFor(reader, "sessionEvents").serves(data)
+		var e event.Event
+		if ok == c.unread || ok && json.Unmarshal(out, &e) != nil {
+			t.Errorf("%s: read %v, %s", name, ok, out)
+			continue
+		}
+		if ok && (!slices.Equal(e.Owners, c.want) || e.Title != "a <b>" || e.Origin.MadeIn != x.s2) {
+			t.Errorf("%s: %s, want owners %v and the rest as it is", name, out, c.want)
+		}
+	}
+}
+
 // Over the wire: a key that may read sessions and no key gets no key's policy on
 // the stream, while the person's own key gets every event. A session's page holds
 // the drops its reader may know of.

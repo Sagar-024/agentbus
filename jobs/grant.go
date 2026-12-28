@@ -20,7 +20,7 @@ func PolicyOf(j queue.Job) policy.Policy {
 // read at its door.
 func TurnGrant(j queue.Job) run.Grant {
 	g := run.Grant{Owner: j.Owner, Session: j.Session, Turn: j.Turn, Root: j.Tree, Policy: PolicyOf(j),
-		Agent: j.Spec.AgentID, Harness: j.Spec.Harness}
+		Agent: j.Spec.AgentID, Acts: j.Spec.AgentKey, Harness: j.Spec.Harness}
 	if c := j.Links.Chain; c != nil {
 		g.Depth = c.Depth
 	}

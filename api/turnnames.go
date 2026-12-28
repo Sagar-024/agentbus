@@ -103,7 +103,7 @@ func (a *API) isAgentID(v ids.AgentID) bool {
 //
 // Nothing is made unless the turn is queued. Every check is a read and runs
 // first: the body, the agent, the folder, the session's plan (openSession
-// with a plan writes nothing), the turn token's tree rule, the shell checks.
+// with a plan writes nothing), the mode a turn token's work is held to, the shell checks.
 // Then one job write (queue.CreateOpeningTurn) checks the queue's refusals
 // (the key, a removed machine, a revoked key, a full queue) and
 // only then, in its transaction, writes the opener's on and the plan
@@ -199,10 +199,10 @@ func (a *API) firstTurn(w http.ResponseWriter, r *http.Request, body *TurnReques
 		return
 	}
 	wsp := plan.workspace
-	// A turn token's tree rule (askChecks), read on the plan: its own
-	// session opens this one, so only the mode is left to hold it to.
+	// What askChecks asks of a session that is there, read on the plan: this
+	// turn opens this one, so only the mode is left to hold it to.
 	if asked && !withinMode(asker.g, wsp) {
-		writeError(w, http.StatusForbidden, turnBranchRefused)
+		writeError(w, http.StatusForbidden, turnSendRefused)
 		return
 	}
 	timeLimit := int64(body.TimeoutMinutes) * 60

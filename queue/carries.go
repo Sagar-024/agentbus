@@ -244,6 +244,14 @@ func (q *Queue) RunsFor(team string, c Cause) (runs, via []string, err error) {
 	return below.of(carryRun), below.of(carryVia), err
 }
 
+// Owners are the keys what maker makes belongs to, each once, for a thing that
+// control's record keeps (a session, on its session.created): the key that makes it and
+// every key that key's own work belongs to. Like RunsFor, it may be asked inside WithLive.
+func (q *Queue) Owners(team string, maker Maker) ([]string, error) {
+	below, err := q.runsFor(q.rd, team, maker.cause())
+	return below.of(carryKey), err
+}
+
 // errNoCause: work is made and nobody read what it is below. A fault of the code.
 var errNoCause = errors.New("queue: work made without its runs")
 

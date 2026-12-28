@@ -57,7 +57,7 @@ const specIntro = "agentbus runs on your machine, between your coding agents and
 	"The mode says only where a turn's edits land: in the folder as it is (direct), or in a copy. A turn that works in a copy puts work only in its own workspace and the workspaces its session made, and has only its own workspace's folders. No call waits for a person: it is allowed or refused at once. " +
 	"Every operation names its level in `x-agentbus-level`: read, write, delete, send or permissions, and in `x-agentbus-session` how it finds the session it is decided on: path (its {id} is the session), turn (its {id} is a turn, in its session), query (the session query; without one, each item), body (the body or the record names it), items (each item of a list), workspace (its {id} is a workspace: every session in it), or none. " +
 	"An operation that carries calls of their own (the tool server, a machine action, an integration's paths) is at read and says `x-agentbus-level-per-call`: each call is decided by its own. " +
-	"Any turn sends work only to its own session and the sessions in its branch: those its session opened, and those below them. Each operation says what a turn token may do there. " +
+	"Any turn sends work only to its own session and the sessions that belong to its agent's key: those its agent's turns opened, in any session, and those opened by the work they asked for. Each operation says what a turn token may do there. " +
 	"A result it asks for comes back to a session as a later turn. The token stops working when the turn's child exits. " +
 	"An asked turn finds who asked it in its instructions and in its own turn's origin. " +
 	"Its copy does not hold the asker's unapplied changes: read them through this API.\n" +
@@ -82,7 +82,7 @@ const runnerTokenDoc = "Runner protocol: called by a runner, never by the cockpi
 var (
 	docSessionQuery = "A turn token may call this: without session, it is on every session, and holds what its key may read. " + turnReads
 	docTurn         = "A turn token may call this for a turn of a session its key may read, by the turn id alone. " + turnReads
-	docAsk          = "A turn token may call this to start a turn in its own session or one in its branch: a new one it opened (POST /api/v0/sessions), or one that already ran. " +
+	docAsk          = "A turn token may call this to start a turn in its own session or one that belongs to its agent's key: a new one it opened (POST /api/v0/sessions), or one that already ran. " +
 		"The result comes back only when asked for: an on over the session (POST /api/v0/ons), registered before the turn. " + askTimeLimit
 	docStop         = "A turn token may stop a turn of any session, unless its key says no. " + turnReads
 	docAnyRead      = "A turn token may call this too."

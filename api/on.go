@@ -20,6 +20,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -262,9 +263,9 @@ func (a *API) reportToOpener(session, report string, c *caller, opener *event.Or
 // reportToAsker is the same on for a turn token's turn into a session its
 // own session did not open: whoever asks hears, whoever made the session
 // (his rule, with gap b26f4f7 of 2026-12-12: turns asked into sessions made
-// by another hand ended unheard). The tree rule (inBranch) lets a turn ask
-// into a session below the ones its session opened, so the asker can be
-// neither the opener nor anyone the opener reports to. It hears with report
+// by another hand ended unheard). A turn may ask into any session that belongs to its
+// agent's key (maySendTo), one that hears this one's results among them: that ask is
+// a circle, and makes no on (reportBack). It hears with report
 // done, the default of POST /api/v0/sessions. The opener's on was made at the
 // open, with the report it chose (none too), so its own later turns there add
 // nothing; nor does a turn into its own session. Its key names the session
@@ -280,8 +281,8 @@ func (a *API) reportToAsker(session string, c *caller) error {
 	if asker == nil || asker.Session == session {
 		return nil
 	}
-	opener, _, err := a.cfg.Store.SessionAsker(session)
-	if err != nil || opener == asker.Session {
+	by, _, err := a.cfg.Store.SessionOpening(session)
+	if err != nil || by.Kind != event.OriginOn && cmp.Or(by.Session, by.MadeIn) == asker.Session {
 		return err
 	}
 	err = a.reportBack(session, queue.OnReportDone, "asked/"+session+"/"+asker.Session, c, asker)

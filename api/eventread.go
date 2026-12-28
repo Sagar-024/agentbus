@@ -41,14 +41,14 @@ type eventReader struct {
 	// turns are the sessions of turns, and runs the automations of runs, found once
 	// and never changed.
 	turns, runs map[string]string
-	// sent are the fields shows changed, by their JSON names: a text as it is told,
-	// "" for one left out.
-	sent map[string]string
+	// sent are the fields shows changed, by their JSON names: a text or a list as it
+	// is told, nil for one left out.
+	sent map[string]any
 }
 
 // eventsFor is c's reads of the events a route serves; action is the route's.
 func (a *API) eventsFor(c *caller, action string) *eventReader {
-	return &eventReader{a: a, c: c, action: action, all: policy.Everything(c.Chain) && c.Direct(), sessions: map[string]bool{}, keys: map[string]string{}, turns: map[string]string{}, runs: map[string]string{}, sent: map[string]string{}}
+	return &eventReader{a: a, c: c, action: action, all: policy.Everything(c.Chain) && c.Direct(), sessions: map[string]bool{}, keys: map[string]string{}, turns: map[string]string{}, runs: map[string]string{}, sent: map[string]any{}}
 }
 
 // serves is the event data holds as the caller is sent it, ok false when it may
@@ -60,12 +60,13 @@ func (r *eventReader) serves(data []byte) (out []byte, ok bool) {
 		return data, true
 	}
 	var of struct {
-		Session string `json:"session"`
+		Session string     `json:"session"`
+		Kind    event.Kind `json:"kind"`
 	}
 	if json.Unmarshal(data, &of) != nil {
 		return nil, false
 	}
-	if of.Session != "" {
+	if of.Session != "" && of.Kind != event.SessionCreated {
 		return data, r.session(of.Session)
 	}
 	var e event.Event
@@ -73,7 +74,11 @@ func (r *eventReader) serves(data []byte) (out []byte, ok bool) {
 		return nil, false
 	}
 	clear(r.sent)
-	if guard := eventGuards[e.Kind]; guard == nil || !guard(r, &e) {
+	if e.Session != "" { // one that names the keys it belongs to
+		if !r.session(e.Session) || !r.shows(&e, r.action) {
+			return nil, false
+		}
+	} else if guard := eventGuards[e.Kind]; guard == nil || !guard(r, &e) {
 		return nil, false
 	}
 	if e.Error != "" && (e.On != nil || e.Automation != nil) {
@@ -81,9 +86,9 @@ func (r *eventReader) serves(data []byte) (out []byte, ok bool) {
 			r.sent["error"] = text
 		}
 	}
-	for path, text := range r.sent {
+	for path, told := range r.sent {
 		var err error
-		if data, err = resent(data, path, text); err != nil {
+		if data, err = resent(data, path, told); err != nil {
 			return nil, false
 		}
 	}
@@ -91,8 +96,8 @@ func (r *eventReader) serves(data []byte) (out []byte, ok bool) {
 }
 
 // resent is the JSON object data with text in place of the field at path, its names
-// joined with dots, or without that field for "".
-func resent(data []byte, path, text string) ([]byte, error) {
+// joined with dots, or without that field for nil.
+func resent(data []byte, path string, told any) ([]byte, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return nil, err
@@ -100,9 +105,9 @@ func resent(data []byte, path, text string) ([]byte, error) {
 	name, below, deep := strings.Cut(path, ".")
 	var err error
 	if deep {
-		fields[name], err = resent(fields[name], below, text)
-	} else if delete(fields, name); text != "" {
-		fields[name], err = json.Marshal(text)
+		fields[name], err = resent(fields[name], below, told)
+	} else if delete(fields, name); told != nil {
+		fields[name], err = json.Marshal(told)
 	}
 	if err != nil {
 		return nil, err

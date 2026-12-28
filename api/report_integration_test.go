@@ -124,8 +124,8 @@ func TestAskerHearsASessionItDidNotOpen(t *testing.T) {
 		return got
 	}
 
-	// The parent opens b and asks there; b's turn opens c. c is in the
-	// parent's branch, and the parent asks into it twice.
+	// The parent opens b and asks there; b's turn opens c. c
+	// belongs to the parent's key, and the parent asks into it twice.
 	b := open(ptok, `{"workspace":"`+other+`"}`)
 	ask(ptok, b, "child")
 	ctok := tokenOf(t, dir, "child")

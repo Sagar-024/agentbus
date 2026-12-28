@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -65,8 +64,9 @@ func seedReach(t *testing.T, st *store.Store) {
 			t.Fatal(err)
 		}
 	}
-	sess := func(session, workspace, asker string) {
-		e := event.Event{ID: "sc_" + session, Kind: event.SessionCreated, Session: session, Workspace: workspace, Time: time.Now().UTC()}
+	// asker is the session it is below, and owners are the keys it belongs to.
+	sess := func(session, workspace, asker string, owners ...string) {
+		e := event.Event{ID: "sc_" + session, Kind: event.SessionCreated, Session: session, Workspace: workspace, Time: time.Now().UTC(), Owners: owners}
 		if asker != "" {
 			e.Origin = &event.Origin{Kind: event.OriginAsked, Session: asker, Turn: "t_" + asker}
 		}
@@ -75,40 +75,34 @@ func seedReach(t *testing.T, st *store.Store) {
 		}
 	}
 	ws("ws_a", reachM1, true, "")
-	sess("s_asker", "ws_a", "")
-	sess("s_mine", "ws_a", "s_asker")
-	sess("s_sib", "ws_a", "s_elsewhere")
+	sess("s_asker", "ws_a", "", "key_root")
+	sess("s_mine", "ws_a", "s_asker", "key_root", "key_a")
+	sess("s_sib", "ws_a", "s_elsewhere", "key_root", "key_b")
 	ws("ws_made", reachM1, true, "s_asker")
-	sess("s_made", "ws_made", "s_asker")
+	sess("s_made", "ws_made", "s_asker", "key_root", "key_a")
 	ws("ws_other", reachM1, true, "")
-	sess("s_other", "ws_other", "")
+	sess("s_other", "ws_other", "", "key_root")
 	ws("ws_d", reachM1, false, "")
-	sess("s_d", "ws_d", "")
+	sess("s_d", "ws_d", "", "key_root")
 	ws("ws_dmade", reachM1, true, "s_d") // a copy the Direct session made
 	ws("ws_e", reachM1, true, "")
-	sess("s_e", "ws_e", "")
+	sess("s_e", "ws_e", "", "key_root")
 	ws("ws_f", reachM2, true, "")
-	sess("s_f", "ws_f", "")
-	// Below the asker, and beside it: for the tree rule (inBranch).
-	sess("s_grand", "ws_a", "s_mine")    // opened by a session the asker opened
-	sess("s_sibkid", "ws_a", "s_sib")    // a sibling's child
-	sess("s_widekid", "ws_d", "s_asker") // opened by the asker, in a Direct workspace
-	// A branch 80 sessions deep under the asker: the walk has no depth
-	// bound, since the depth cap retired in 0.6.11.
-	prev := "s_asker"
-	for i := 0; i < 80; i++ {
-		next := fmt.Sprintf("s_deep%d", i)
-		sess(next, "ws_a", prev)
-		prev = next
-	}
+	sess("s_f", "ws_f", "", "key_root")
+	// For the one rule of where a turn sends work (maySendTo).
+	sess("s_grand", "ws_a", "s_mine", "key_a", "key_b", "key_root") // opened by work the asker asked for
+	sess("s_sibkid", "ws_a", "s_sib", "key_b", "key_c", "key_root") // a sibling's child
+	sess("s_widekid", "ws_d", "s_asker", "key_a", "key_root")       // opened by the asker, in a Direct workspace
+	sess("s_same", "ws_other", "s_other", "key_a", "key_root")      // opened by the asker's agent in another session
+	sess("s_person", "ws_a", "s_mine", "key_b", "key_root")         // opened below it, for the person
+	sess("s_old", "ws_a", "s_asker")                                // from before 0.7.6
 }
 
-// The tree rule (his call, 2026-12-10): a turn token sends work only to its
-// own session, a session its session opened, or one below those, and only
-// to one whose policy is within its own (policy.Policy.Within). A sibling's
-// session or child, the person's other sessions and another root's are
-// outside it, for a Direct turn too. With no session it is refused.
-func TestAskChecksSessionInBranch(t *testing.T) {
+// A turn token sends work only to its own session and those that belong to its
+// agent's key, whichever session they are below, and only to one whose policy is
+// within its own (policy.Policy.Within). The person's key above two agents gives
+// neither the other's, nor the person's own. With no session it is refused.
+func TestATurnSendsToWhatBelongsToItsKey(t *testing.T) {
 	t.Parallel()
 	st, q := reachStore(t)
 	a := &API{cfg: Config{Queue: q, Store: st}}
@@ -119,8 +113,9 @@ func TestAskChecksSessionInBranch(t *testing.T) {
 		}
 		return w.Code
 	}
-	copyAgent := run.ForTurn(run.Grant{Session: "s_asker", Root: "s_asker", Turn: "t1", Policy: policy.Of(policy.Copy)})
-	direct := run.ForTurn(run.Grant{Session: "s_d", Root: "s_d", Turn: "t2", Policy: policy.Of(policy.Direct)})
+	copyAgent := run.ForTurn(run.Grant{Session: "s_asker", Root: "s_asker", Turn: "t1", Acts: "key_a", Policy: policy.Of(policy.Copy)})
+	direct := run.ForTurn(run.Grant{Session: "s_d", Root: "s_d", Turn: "t2", Acts: "key_d", Policy: policy.Of(policy.Direct)})
+	noKey := run.ForTurn(run.Grant{Session: "s_asker", Root: "s_asker", Turn: "t3", Policy: policy.Of(policy.Copy)})
 	for _, c := range []struct {
 		name    string
 		g       run.Grant
@@ -129,18 +124,22 @@ func TestAskChecksSessionInBranch(t *testing.T) {
 	}{
 		{"copy: a session it opened", copyAgent, "s_mine", 0},
 		{"copy: its own session", copyAgent, "s_asker", 0},
-		{"copy: below a session it opened", copyAgent, "s_grand", 0},
+		{"copy: opened by work it asked for", copyAgent, "s_grand", 0},
 		{"copy: a session in a workspace it made", copyAgent, "s_made", 0},
-		{"copy: 80 sessions below it", copyAgent, "s_deep79", 0},
+		{"copy: opened by its agent in another session", copyAgent, "s_same", 0},
+		{"copy: below it, and opened for the person", copyAgent, "s_person", http.StatusForbidden},
+		{"copy: below it, with no owners", copyAgent, "s_old", http.StatusForbidden},
 		{"copy: a sibling's session in its workspace", copyAgent, "s_sib", http.StatusForbidden},
 		{"copy: a sibling's child", copyAgent, "s_sibkid", http.StatusForbidden},
 		{"copy: one it opened, wider than its policy", copyAgent, "s_widekid", http.StatusForbidden},
 		{"copy: the person's other copy", copyAgent, "s_other", http.StatusForbidden},
-		{"copy: another root", copyAgent, "s_f", http.StatusForbidden},
+		{"copy: the person's on another machine", copyAgent, "s_f", http.StatusForbidden},
 		{"copy: no session", copyAgent, "", http.StatusForbidden},
 		{"direct: its own session", direct, "s_d", 0},
-		{"direct: another root's session", direct, "s_e", http.StatusForbidden},
-		{"direct: a session it may read, not in its branch", direct, "s_asker", http.StatusForbidden},
+		{"direct: the person's other", direct, "s_e", http.StatusForbidden},
+		{"direct: a session it may read", direct, "s_asker", http.StatusForbidden},
+		{"no key: its own session", noKey, "s_asker", 0},
+		{"no key: one with no owners", noKey, "s_old", http.StatusForbidden},
 	} {
 		if got := check(c.g, c.session); got != c.want {
 			t.Errorf("%s: %d, want %d", c.name, got, c.want)

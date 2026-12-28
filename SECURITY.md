@@ -83,7 +83,7 @@ agent as you make it, and a Copy agent as you make it, whose key has the lines
 
 | | An API key | A Direct agent's turn | A Copy agent's turn |
 |---|---|---|---|
-| Start turns and ask agents | yes | yes, in its own session and those below it | the same |
+| Start turns and ask agents | yes | yes, in its own session and those that belong to its key | the same |
 | Read sessions, turns, changes and costs | all | all | all |
 | Stop turns, rename sessions, watch a session, remove a trigger | yes | yes | yes, in any session |
 | Open sessions, make copies, have replies delivered, update, discard or close a copy | yes | yes | only in its own copy and the copies its session made |
@@ -168,8 +168,8 @@ key and every agent.
 every key of whoever asked for it: the API key, or all the keys of the turn that
 asked. When A asks B and B asks C, C's turn belongs to the keys of A, B and C.
 So do the commands, folder jobs, triggers and runs it makes. A run also belongs
-to the key its automation belongs to, and all below the run to the same. Once one
-of a turn's keys has ended, or a key above it:
+to the key its automation belongs to, and all below the run to the same. Once
+one of a turn's keys has ended, or a key above it:
 
 - **A turn that runs is not stopped, but sends nothing more through AgentBus:**
   no call of an integration, no git, no model call on an API key. It may finish
@@ -177,6 +177,12 @@ of a turn's keys has ended, or a key above it:
 - **It starts and makes nothing new:** no turn, no apply or other job on your
   folder, no key, no agent, no trigger.
 - **A turn that waits does not start.**
+
+**A session belongs to keys too:** those of the turn, or the key, that opened it,
+written once as it is made (`owners` on `session.created`). An agent sends work
+only to its own session and to those that belong to its own key. Your key above
+two agents gives neither the other's sessions, nor yours. This limits sending
+only: what an agent may read, rename or stop is in its key's lines.
 
 **After a leak,** revoke the key. What stays is what its turns made before that:
 
@@ -494,7 +500,7 @@ make one of them worse is.
 
 ### Files that go and files that stay
 
-- **Archiving a session archives every session it opened too, at any depth, and
+- **Archiving a session archives the sessions it opened by asking, at any depth, and
   removes their homes, copies and scratch folders, with any work you did not
   apply.** Nothing checks for such work first. The record stays, and your folder
   is not touched. A copy or scratch that another open session uses stays until

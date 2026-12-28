@@ -6,7 +6,7 @@ package main
 // has a key and every key a policy; both of a turn's limits, the wall its
 // runner builds and what its token may do on control, come from its policy
 // through one function; revoking a key stops its tree; and ask_agent
-// continues a session in its branch with one message, the person's path.
+// continues a session of its key's with one message, the person's path.
 
 import (
 	"bytes"
@@ -397,11 +397,11 @@ func TestXProcRevokedKeysTurnsFinish(t *testing.T) {
 	}
 }
 
-// ask_agent continues a session in the asker's branch with one message (his
+// ask_agent continues a session that belongs to the asker's key with one message (his
 // call, 2026-12-10), the path of the person's messages and steers. To an
 // idle child it is the next turn, in the same copy with the first turn's
 // files. To a busy child it steers into the running turn, and no second
-// turn runs. A session outside the branch, here the person's own other
+// turn runs. One that does not, here the person's own other
 // session, is refused.
 func TestXProcAskAgentContinuesASession(t *testing.T) {
 	t.Parallel()
@@ -486,13 +486,13 @@ func TestXProcAskAgentContinuesASession(t *testing.T) {
 	busy := ask(map[string]any{"agent": builder, "prompt": "one", "report": "none"})
 	waitFor(t, "the busy turn's tool loop", inLoop)
 	// The busy child may not send work to its sibling's session: the first
-	// child's, which the root opened, is outside its branch.
+	// child's, which the root opened, does not belong to its agent's key.
 	waitFor(t, "the busy turn's token", func() bool {
 		raw, err := os.ReadFile(report)
 		return err == nil && json.Unmarshal(raw, &rep) == nil && len(rep.Args) > 0 && rep.Args[len(rep.Args)-1] == "one"
 	})
 	if refused, text := mcpTool(t, x, rep.ToolsToken, "ask_agent", map[string]any{"agent": builder, "prompt": "x", "session": first.Session}); !refused ||
-		!strings.Contains(text, "sessions in its branch") {
+		!strings.Contains(text, "sessions that belong to its agent's key") {
 		t.Fatalf("an ask into a sibling's session: refused %v, %s", refused, text)
 	}
 	steer := ask(map[string]any{"agent": builder, "prompt": steerX, "session": busy.Session})
@@ -521,7 +521,7 @@ func TestXProcAskAgentContinuesASession(t *testing.T) {
 		t.Fatalf("the busy session's turns: %d %s, want the one", code, raw)
 	}
 
-	// Outside the branch: the person's own other session.
+	// Not its key's: the person's own other session.
 	code, sb := x.post("/api/v0/sessions", map[string]any{"workspace": rootWorkspace})
 	var other struct {
 		Session string `json:"session"`
@@ -530,8 +530,8 @@ func TestXProcAskAgentContinuesASession(t *testing.T) {
 		t.Fatalf("the person's other session: %d %s", code, sb)
 	}
 	if refused, text := mcpTool(t, x, rootTok, "ask_agent", map[string]any{"agent": lead, "prompt": "x", "session": other.Session}); !refused ||
-		!strings.Contains(text, "sessions in its branch") {
-		t.Fatalf("an ask into a session outside the branch: refused %v, %s", refused, text)
+		!strings.Contains(text, "sessions that belong to its agent's key") {
+		t.Fatalf("an ask into the person's session: refused %v, %s", refused, text)
 	}
 	if err := os.WriteFile(gate, nil, 0o600); err != nil {
 		t.Fatal(err)

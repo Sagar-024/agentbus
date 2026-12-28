@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -160,7 +161,7 @@ func TestXProcScratchGoesWithItsLastSession(t *testing.T) {
 	t.Parallel()
 	x := startServerEnv(t, nil, "claude")
 	lead, helper := boxAgent(t, x, "Lead", ""), boxAgent(t, x, "Helper", "")
-	args, _ := json.Marshal(map[string]any{"name": "ask_agent", "arguments": map[string]any{"agent": helper, "prompt": "help", "report": "none"}})
+	args, _ := json.Marshal(map[string]any{"name": "ask_agent", "arguments": map[string]any{"agent": helper, "prompt": "help"}})
 	out := filepath.Join(t.TempDir(), "mcp-out")
 	x.setAgentEnv("ABTEST_FAKE_MARK=made.txt", "ABTEST_FAKE_MCP_PROMPT=ask it", "ABTEST_FAKE_MCP="+string(args), "ABTEST_FAKE_MCP_OUT="+out)
 	x.addRunner("one")
@@ -183,6 +184,10 @@ func TestXProcScratchGoesWithItsLastSession(t *testing.T) {
 		}
 	}
 	ran(child.Turn)
+	waitFor(t, "the result as the parent's next turn", func() bool {
+		turns := x.turnsIn(parent.Session)
+		return len(turns) == 2 && !slices.ContainsFunc(turns, func(h hearTurn) bool { return h.State != queue.TurnCompleted })
+	})
 	on := "one"
 	dir, there := scratchOn(x, on, parent.Session)
 	if !there {

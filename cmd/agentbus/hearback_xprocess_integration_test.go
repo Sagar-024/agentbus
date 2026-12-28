@@ -233,8 +233,8 @@ func TestXProcFollowUpReachesTheAskerOnce(t *testing.T) {
 // a session another session opened hears that turn's end, across processes
 // (control and a separate runner). The asker's turn A opens session B and asks
 // there; B's turn opens session C with call_api, so B is C's opener, not A.
-// A's next turn then asks into C with POST /api/v0/turns (C sits in A's
-// branch). Before, only C's opener, B, heard it, and A never did.
+// A's next turn then asks into C with POST /api/v0/turns (C belongs to
+// A's key too). Before, only C's opener, B, heard it, and A never did.
 func TestXProcAskerHearsATurnInASessionItDidNotOpen(t *testing.T) {
 	t.Parallel()
 	folder := t.TempDir()

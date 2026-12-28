@@ -174,7 +174,7 @@ type SessionRequest struct {
 	IdempotencyKey string      `json:"idempotency_key,omitempty" doc:"Optional, 1 to 128 characters of A-Z, a-z, 0-9 and . _ : -. A retry with the same key returns the session the key first created and makes nothing new."`
 	Agent          ids.AgentID `json:"agent,omitempty" doc:"Optional: the session's agent, set as the session is made (event session.agent), so its row shows it from the start. A saved agent, by its id or its name (GET /api/v0/agents), or shell for a session of commands. Without it, the session's first agent's turn sets it. Every agent turn in the session then runs on it, and a turn naming another is refused with 409; a command runs in any session and changes nothing. A session whose agent is shell takes commands only. A removed or unknown agent is refused with 400. For a turn token that leaves workspace out, it also picks the workspace: When that agent's mode is narrower than your workspace's, AgentBus makes a new workspace of the agent's mode, recorded as made by your turn and marked asked, and opens the session there, so the agent never runs with more room than its mode. That is a copy agent asked from a workspace that works in the folder as it is: it gets a copy of the same folders as they are, which hold your work. Its copy is put away when a turn of it ends with nothing left to apply. An agent whose mode AgentBus does not know is refused with 409 before anything is made. Otherwise the session opens in your workspace, as without it. ask_agent and review_turn send it."`
 	Reviews        string      `json:"reviews,omitempty" doc:"Optional, for a review session: a turn id, or changes for your own workspace's unapplied set. It records what the session reviews, and gives its turns no read their key does not. A turn your key may not read is refused with 403; changes is for a turn token only. review_turn sends it."`
-	Report         string      `json:"report,omitempty" doc:"For a session a turn token opens: when the opening turn's session hears back. done (the default): once, when this session's work is done, with its latest turn's reply; a turn that ends while this session still has something of its own in flight (a turn queued or running, a result delivered into it and not yet read, an ask, review or command it started that has not come back) reports nothing, and a turn that fails or is stopped with nothing in flight reports too. every: each turn's reply as it ends. none: never; read the record (GET /api/v0/turns?session=) or register an on (POST /api/v0/ons). An API key's sessions report to no session whatever it says."`
+	Report         string      `json:"report,omitempty" doc:"For a session a turn token opens: when the opening turn's session hears back. done (the default): once, when this session's work is done, with its latest turn's reply; a turn that ends while this session still has something of its own in flight (a turn queued or running, a result delivered into it and not yet read, an ask, review or command it started that has not come back) reports nothing, and a turn that fails or is stopped with nothing in flight reports too. every: each turn's reply as it ends. none: never; read the record (GET /api/v0/turns?session=) or register an on (POST /api/v0/ons). The new session is then below none, so an archive of the opening turn's session leaves it alone. An API key's sessions report to no session whatever it says."`
 }
 
 // ReportNone is SessionRequest.Report's choice to hear nothing: no on is made.
@@ -982,8 +982,8 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 	// A turn token creates a session in its own workspace (the ask opens one
 	// beside the asker, in the same copy) or in one its session made; the main
 	// token names any. The
-	// asker is recorded on the session so only the token that opened a session
-	// may start its turn (askChecks), now that asks share one workspace.
+	// keys it belongs to are recorded on the session, which say whose turns may
+	// send to it (maySendTo), now that asks share one workspace.
 	c := callerOf(r)
 	if c.step != nil {
 		body.Report = ReportNone // what a step starts reports to its run
@@ -1054,6 +1054,13 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 		// A timer made in a turn says so on the session it opens, or that
 		// session would leave the copy the turn was held to (store.UnderCopy).
 		from = l.origin()
+	} else if asker != nil && body.Report == ReportNone {
+		// Nothing comes back, so it is no ask: the session is below none, and an
+		// archive of the turn's leaves it alone. So it is with a step's, whose
+		// result is its run's.
+		root := *asker
+		root.Session, root.MadeIn = "", asker.Session
+		from = &root
 	}
 	title := ""
 	if body.Title != "" {
@@ -1134,6 +1141,14 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 		if !readOwn() {
 			return event.Event{}, false
 		}
+		owners, err := a.ownersOf(c)
+		if a.writeKeyEnded(w, r, err) {
+			return event.Event{}, false
+		}
+		if err != nil {
+			a.internal(w)
+			return event.Event{}, false
+		}
 		if fromFolder {
 			p, ok := a.folderPlace(w, r, c, body)
 			if !ok {
@@ -1152,7 +1167,7 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 				plan.workspace, plan.scratch = scratchPlace(owner), owner
 			}
 			return event.Event{ID: "sc_" + id, Kind: event.SessionCreated, Time: a.cfg.Now().UTC(), Session: id, Workspace: id,
-				Title: title, Origin: from, ReviewsTurn: reviewsTurn, ReviewsWorkspace: reviewsWS}, true
+				Title: title, Origin: from, Owners: owners, ReviewsTurn: reviewsTurn, ReviewsWorkspace: reviewsWS}, true
 		}
 		// A workspace still being made (its folder is being checked)
 		// takes the session: its turns wait for the workspace
@@ -1208,7 +1223,7 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 			}
 		}
 		return event.Event{ID: "sc_" + id, Kind: event.SessionCreated, Time: a.cfg.Now().UTC(),
-			Session: id, Workspace: ws.ID, Title: title, Origin: from, ReviewsTurn: reviewsTurn, ReviewsWorkspace: reviewsWS}, true
+			Session: id, Workspace: ws.ID, Title: title, Origin: from, Owners: owners, ReviewsTurn: reviewsTurn, ReviewsWorkspace: reviewsWS}, true
 	}
 	if plan != nil {
 		a.planSession(w, c, body, &own, asker, hash, id, plan, resolve, done)

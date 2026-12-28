@@ -28,7 +28,7 @@ func askOneEnv(t *testing.T) (*env, map[string]run.Grant) {
 	e, grants := scratchEnv(t)
 	e.q.ReadMadeWith(e.store.Made) // as control wires it (jobs.New)
 	give := func(tok, session string) {
-		grants[tok] = run.Grant{Session: session, Turn: "t_" + tok, Root: session}
+		grants[tok] = asTurn(t, e, run.Grant{Session: session, Root: session}, "Writer")
 	}
 	one, m := e.folderRef(t, namedDir(t, "one"))
 	two, _ := e.folderRef(t, namedDir(t, "two"))

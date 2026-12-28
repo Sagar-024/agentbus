@@ -34,7 +34,8 @@ description: |
   work. If its agent is idle the message is its next turn; if it is working, the
   message is offered to its running turn as a note (steer offered, state
   pending) and runs as no turn of its own, and you hear back as before. You may
-  continue a session your session opened, or one below it; any other is refused.
+  continue a session you or the work you asked for opened, from any of your
+  sessions; any other is refused.
   Without session, each ask is a new session.
 inputs:
   type: object
@@ -47,7 +48,7 @@ inputs:
       description: What to ask it to do.
     session:
       type: string
-      description: "Optional. A session to continue, from an earlier ask's reply: one your session opened, or one below it. Its agent must be the one named in agent. Omit for a new session."
+      description: "Optional. A session to continue, from an earlier ask's reply: one you, or the work you asked for, opened. Its agent must be the one named in agent. Omit for a new session."
     report:
       type: string
       enum: [done, every, none]
