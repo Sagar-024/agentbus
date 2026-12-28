@@ -202,6 +202,9 @@ func TestTimersRefused(t *testing.T) {
 		want string
 	}{
 		{`{"every":"30m","cron":"0 9 * * 1","timezone":"UTC","key":"test",` + turn + `}`, 400, timerOneOf},
+		{`{"every":"30m","at":"2027-01-04T10:19:00Z","key":"test",` + turn + `}`, 400, timerOneOf},
+		{`{"cron":"0 9 * * 1","timezone":"UTC","at":"2027-01-04T10:19:00Z","key":"test",` + turn + `}`, 400, timerOneOf},
+		{`{"at":"2027-01-04T10:19:00Z","event":"turn.completed","key":"test",` + turn + `}`, 400, timerOneOf},
 		{`{"every":"30m","event":"turn.completed","key":"test",` + turn + `}`, 400, timerOneOf},
 		{`{"key":"test",` + turn + `}`, 400, timerOneOf},
 		{`{` + turn + `}`, 400, timerOneOf},
@@ -213,6 +216,12 @@ func TestTimersRefused(t *testing.T) {
 		{`{"cron":"0 9 * *","timezone":"UTC","key":"test",` + turn + `}`, 400, "five fields"},
 		{`{"cron":"0 0 30 2 *","timezone":"UTC","key":"test",` + turn + `}`, 400, "never comes"},
 		{`{"every":"30m","timezone":"UTC","key":"test",` + turn + `}`, 400, "timezone goes with cron"},
+		{`{"at":"2027-01-04T10:19:00Z","timezone":"UTC","key":"test",` + turn + `}`, 400, "timezone goes with cron"},
+		{`{"at":"","key":"test",` + turn + `}`, 400, "at must be a time"},
+		{`{"at":"2027-01-04T10:19:00","key":"test",` + turn + `}`, 400, "at must be a time"},
+		{`{"at":"2026-12-26T09:59:00Z","key":"test",` + turn + `}`, 400, "already passed"},
+		{`{"at":"2026-12-26T10:00:00Z","key":"test",` + turn + `}`, 400, "already passed"},
+		{`{"at":"2027-01-04T10:19:00Z","filter":{"session":"s_a"},"key":"test",` + turn + `}`, 400, "filter does not go"},
 		{`{"every":"30m","jitter":"5m","key":"test",` + turn + `}`, 400, `"jitter"`},
 		{`{"every":"30m","report":"done","key":"test",` + turn + `}`, 400, "report does not go"},
 		{`{"every":"30m",` + turn + `}`, 400, "key is required"},
@@ -437,4 +446,112 @@ func TestATimerTakesALongPrompt(t *testing.T) {
 	t.Parallel()
 	x := newTimerEnv(t)
 	x.made(t, token, `{"every":"1h","key":"test","turn":{"agent":"Writer","prompt":"`+strings.Repeat("a", 200<<10)+`"}}`)
+}
+
+// A one-time timer: takes an offset, is listed with at and UTC due, fires once
+// (even if control was away past due), records on.registered and on.removed
+// (fired), and can be removed before it is due.
+func TestOneTimeTimerStartsOnce(t *testing.T) {
+	t.Parallel()
+	x := newTimerEnv(t)
+	v := x.made(t, token, `{"at":"2026-12-26T12:19:00+02:00","key":"test","turn":{"agent":"Writer","prompt":"wake"}}`)
+	due := time.Date(2026, 12, 26, 10, 19, 0, 0, time.UTC)
+	if v.At != "2026-12-26T12:19:00+02:00" || v.Due == nil || !v.Due.Equal(due) || v.Every != "" || v.Cron != "" || v.Timezone != "" {
+		t.Fatalf("made as %+v", v)
+	}
+	if got := x.list(t); len(got) != 1 || got[0].ID != v.ID || got[0].At != v.At {
+		t.Fatalf("listed as %+v", got)
+	}
+	// Away past the due time: still fires once when back.
+	if n := x.after(t, 2*time.Hour); n != 1 {
+		t.Fatalf("started %d, skipped %+v", n, x.skips(t))
+	}
+	if len(x.list(t)) != 0 || len(x.skips(t)) != 0 {
+		t.Fatalf("after firing: listed %+v, skipped %+v", x.list(t), x.skips(t))
+	}
+	if x.after(t, time.Hour) != 0 || len(x.turns(t, v.ID)) != 1 {
+		t.Fatalf("turns: %+v", x.turns(t, v.ID))
+	}
+	reg := kindEvents(t, x.env, event.OnRegistered)
+	if len(reg) != 1 || reg[0].On.At != v.At || reg[0].On.Due == nil || !reg[0].On.Due.Equal(due) {
+		t.Errorf("on.registered: %+v", reg)
+	}
+	rem := kindEvents(t, x.env, event.OnRemoved)
+	if len(rem) != 1 || rem[0].On.ID != v.ID || rem[0].On.At != v.At || rem[0].On.Reason != queue.OnFired || rem[0].On.Due != nil {
+		t.Errorf("on.removed: %+v", rem)
+	}
+	// Removing one that already fired is accepted (204).
+	if code, raw := with(t, x.env, token, "DELETE", "/api/v0/ons/"+v.ID, ""); code != http.StatusNoContent {
+		t.Fatalf("remove fired: %d %s", code, raw)
+	}
+
+	// Removing one before it is due starts nothing.
+	later := x.at.Add(time.Hour).UTC().Format(time.RFC3339)
+	v2 := x.made(t, token, fmt.Sprintf(`{"at":%q,"key":"test","turn":{"agent":"Writer","prompt":"cancel"}}`, later))
+	if code, raw := with(t, x.env, token, "DELETE", "/api/v0/ons/"+v2.ID, ""); code != http.StatusNoContent {
+		t.Fatalf("remove before due: %d %s", code, raw)
+	}
+	if x.after(t, 2*time.Hour) != 0 || len(x.turns(t, v2.ID)) != 0 {
+		t.Fatal("removed one-time timer fired")
+	}
+}
+
+// A turn can set a one-time timer that wakes its own session at a given time,
+// and it starts once.
+func TestATurnSetsOneTimeTimerForOwnSession(t *testing.T) {
+	t.Parallel()
+	x := newTimerEnv(t)
+	own, m := x.folderRef(t, namedDir(t, "own"))
+	sess := x.makeSession(t, x.makeWorkspace(t, own, m, true))
+	code, st, raw := postTurnBody(t, x.env, fmt.Sprintf(`{"session":%q,"agent":"Writer","prompt":"start"}`, sess))
+	if code != http.StatusAccepted {
+		t.Fatalf("%d %s", code, raw)
+	}
+	key := turnJob(t, x.env, st.Turn).Spec.AgentKey
+	due := x.at.Add(15 * time.Minute).UTC()
+	v := x.made(t, "tok_"+st.Turn, fmt.Sprintf(`{"at":%q,"key":%q,"turn":{"session":%q,"prompt":"go on"}}`, due.Format(time.RFC3339), key, sess))
+	if v.Session != sess || v.By == nil || v.By.Turn != st.Turn {
+		t.Fatalf("made as %+v", v)
+	}
+	if _, err := x.q.Cancel(queue.DefaultTeam, turnJob(t, x.env, st.Turn).ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := x.after(t, 15*time.Minute); n != 1 {
+		t.Fatalf("started %d, skipped %+v", n, x.skips(t))
+	}
+	turns := x.turns(t, v.ID)
+	if len(turns) != 1 || turns[0].Session != sess || turns[0].Spec.Prompt != "go on" {
+		t.Fatalf("turns: %+v", turns)
+	}
+	if len(x.list(t)) != 0 || x.after(t, time.Hour) != 0 || len(x.turns(t, v.ID)) != 1 {
+		t.Error("one-time timer did not end after waking its session")
+	}
+}
+
+// A one-time timer refused when due records on.skipped (refused) and ends.
+func TestOneTimeTimerRefusedWhenDue(t *testing.T) {
+	t.Parallel()
+	x := newTimerEnv(t)
+	due := x.at.Add(30 * time.Minute).UTC()
+	v := x.made(t, token, fmt.Sprintf(`{"at":%q,"key":"test","turn":{"agent":"Writer","prompt":"hi"}}`, due.Format(time.RFC3339)))
+	id, ok := x.api.cfg.Agents.Named("Writer")
+	if !ok {
+		t.Fatal("no Writer")
+	}
+	if code, raw := with(t, x.env, token, "DELETE", "/api/v0/agents/"+string(id.ID), ""); code >= 300 {
+		t.Fatalf("remove the agent: %d %s", code, raw)
+	}
+	if n := x.after(t, 30*time.Minute); n != 0 {
+		t.Fatalf("started %d turns for removed agent", n)
+	}
+	if s := x.skips(t); len(s) != 1 || s[0].On.ID != v.ID || s[0].On.Reason != queue.SkipRefused || !strings.Contains(s[0].Error, "Writer") {
+		t.Fatalf("skips: %+v", s)
+	}
+	if len(x.list(t)) != 0 {
+		t.Errorf("still listed after refusal: %+v", x.list(t))
+	}
+	rem := kindEvents(t, x.env, event.OnRemoved)
+	if len(rem) != 1 || rem[0].On.ID != v.ID || rem[0].On.Reason != queue.OnFired {
+		t.Errorf("on.removed: %+v", rem)
+	}
 }

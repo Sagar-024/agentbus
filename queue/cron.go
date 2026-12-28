@@ -1,10 +1,11 @@
 package queue
 
-// When a timer is next due: every, an interval, or cron with a timezone, five
-// fields read in that zone. Written here, not taken from a library, for summer
-// time (DESIGN_programs.md, section 5): a time the clock skips is due once, at
-// the next minute that exists, and a time it repeats is due once, the first
-// time. robfig/cron, the usual Go reader, does not run a job in a skipped hour.
+// When a timer is next due: every (an interval), cron with a timezone (five
+// fields read in that zone), or at (one time with its offset). Written here,
+// not taken from a library, for summer time (DESIGN_programs.md, section 5): a
+// time the clock skips is due once, at the next minute that exists, and a time
+// it repeats is due once, the first time. robfig/cron, the usual Go reader,
+// does not run a job in a skipped hour.
 
 import (
 	"errors"
@@ -30,6 +31,9 @@ var (
 	errTimezone = errors.New("timezone is required with cron: an IANA name such as Europe/Belgrade, or UTC")
 	errNoZone   = errors.New("timezone goes with cron only")
 	errNever    = errors.New("cron names a time that never comes")
+	errAt       = errors.New("at must be a time with its offset, such as 2027-01-04T10:19:00Z, through 2200")
+	errAtPast   = errors.New("at has already passed")
+	errOneSched = errors.New("send exactly one of every, cron and at")
 )
 
 // ScheduleError is why a timer's schedule is refused, in words fit for the
@@ -45,8 +49,20 @@ type schedule interface {
 }
 
 // scheduleOf reads a timer's schedule.
-func scheduleOf(every, cron, zone string) (schedule, error) {
-	if cron == "" {
+func scheduleOf(every, cron, zone, at string) (schedule, error) {
+	n := 0
+	for _, s := range []string{every, cron, at} {
+		if s != "" {
+			n++
+		}
+	}
+	if n > 1 {
+		return nil, &ScheduleError{errOneSched}
+	}
+	switch {
+	case at != "":
+		return parseAt(at, zone)
+	case cron == "":
 		if zone != "" {
 			return nil, &ScheduleError{errNoZone}
 		}
@@ -55,22 +71,71 @@ func scheduleOf(every, cron, zone string) (schedule, error) {
 			return nil, &ScheduleError{errEvery}
 		}
 		return interval(d), nil
+	default:
+		// LoadLocation reads "" as UTC and "Local" as the machine's own: neither
+		// names a zone.
+		if zone == "" || zone == "Local" {
+			return nil, &ScheduleError{errTimezone}
+		}
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			return nil, &ScheduleError{errTimezone}
+		}
+		c, ok := readCron(cron)
+		if !ok {
+			return nil, &ScheduleError{errCron}
+		}
+		c.loc = loc
+		return c, nil
 	}
-	// LoadLocation reads "" as UTC and "Local" as the machine's own: neither
-	// names a zone.
-	if zone == "" || zone == "Local" {
-		return nil, &ScheduleError{errTimezone}
+}
+
+// CheckAt checks an at schedule's shape and that no timezone was sent with it.
+func CheckAt(at, zone string) error {
+	_, err := parseAt(at, zone)
+	return err
+}
+
+// parseAt reads a one-time schedule: an RFC 3339 time with its offset, within
+// the years 64-bit nanoseconds hold whole.
+func parseAt(s, zone string) (once, error) {
+	if zone != "" {
+		return once{}, &ScheduleError{errNoZone}
 	}
-	loc, err := time.LoadLocation(zone)
-	if err != nil {
-		return nil, &ScheduleError{errTimezone}
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil || t.UTC().Year() > 2200 || !rfc3339Time.MatchString(s) {
+		return once{}, &ScheduleError{errAt}
 	}
-	c, ok := readCron(cron)
+	return once(t.UTC()), nil
+}
+
+// rfc3339Time is the shape of an RFC 3339 time. Go's time.Parse with
+// time.RFC3339 also takes a comma before the fraction, an hour of one digit
+// and offsets out of range, such as +02:60 and +24:00.
+var rfc3339Time = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$`)
+
+// nextTime returns the next due time of s after after, or a *ScheduleError if
+// none exists.
+func nextTime(s schedule, from, after time.Time) (time.Time, error) {
+	next, ok := s.next(from, after)
 	if !ok {
-		return nil, &ScheduleError{errCron}
+		if _, isOnce := s.(once); isOnce {
+			return time.Time{}, &ScheduleError{errAtPast}
+		}
+		return time.Time{}, &ScheduleError{errNever}
 	}
-	c.loc = loc
-	return c, nil
+	return next, nil
+}
+
+// once is due once, at the time it names.
+type once time.Time
+
+func (o once) next(_, after time.Time) (time.Time, bool) {
+	t := time.Time(o)
+	if !t.After(after) {
+		return time.Time{}, false
+	}
+	return t, true
 }
 
 var everyShape = regexp.MustCompile(`^([1-9][0-9]{0,5})([mhd])$`)
