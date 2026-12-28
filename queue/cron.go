@@ -103,10 +103,29 @@ func parseAt(s, zone string) (once, error) {
 		return once{}, &ScheduleError{errNoZone}
 	}
 	t, err := time.Parse(time.RFC3339, s)
-	if err != nil || t.UTC().Year() > 2200 {
+	if err != nil || t.UTC().Year() > 2200 || !validRFC3339Offset(s) {
 		return once{}, &ScheduleError{errAt}
 	}
 	return once(t.UTC()), nil
+}
+
+// validRFC3339Offset checks that s ends with Z or ±HH:MM within 00..23 and
+// 00..59. Go's time.Parse(time.RFC3339, ...) accepts out-of-range offsets such
+// as +02:60 and +24:00.
+func validRFC3339Offset(s string) bool {
+	if strings.HasSuffix(s, "Z") {
+		return true
+	}
+	if len(s) < 6 {
+		return false
+	}
+	off := s[len(s)-6:]
+	if (off[0] != '+' && off[0] != '-') || off[3] != ':' {
+		return false
+	}
+	hh, errH := strconv.Atoi(off[1:3])
+	mm, errM := strconv.Atoi(off[4:6])
+	return errH == nil && errM == nil && hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59
 }
 
 // nextTime returns the next due time of s after after, or a *ScheduleError if
