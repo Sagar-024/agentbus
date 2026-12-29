@@ -40,7 +40,7 @@ import (
 // default. They are built in code, but checkApp validates them at New so an
 // edit to a route they step through cannot leave a default app unservable.
 func defaultApps() []toolreg.Tool {
-	return []toolreg.Tool{startAgentApp(), updateFilesApp()}
+	return []toolreg.Tool{startAgentApp()}
 }
 
 // startAgentApp is start_agent: start an agent in a new workspace of the

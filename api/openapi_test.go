@@ -21,7 +21,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
@@ -107,8 +106,6 @@ func TestOpenAPIRequiredQueryParameters(t *testing.T) {
 		{client, "/api/v0/sessions/{id}/search", "q", true, text, "1 to 256 bytes of UTF-8"},
 		{client, "/api/v0/sessions/{id}/search", "before", false, text, "next_before"},
 		{client, "/api/v0/sessions/{id}/search", "limit", false, openapi3.NewIntegerSchema().WithMin(1).WithMax(200), "20 when absent"},
-		{client, "/api/v0/workspaces/{id}/outcome", "event", true, text, "evt_"},
-		{client, "/api/v0/workspaces/{id}/changes", "event", false, text, "changes.previewed"},
 	} {
 		t.Run(tc.path+"/"+tc.name, func(t *testing.T) {
 			item := tc.doc.Paths.Value(tc.path)
@@ -139,18 +136,13 @@ func TestRequiredQueryParametersAtRuntime(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	seedWorkspace(t, e.store, "s1", "/project", false)
-	if _, _, err := e.store.Append(event.Event{ID: "evt_closed", Kind: event.WorkspaceClosed, Workspace: "s1", Time: time.Now().UTC()}); err != nil {
-		t.Fatal(err)
-	}
 	const (
-		models  = "/api/v0/harnesses/claude/models"
-		search  = "/api/v0/sessions/s1/search"
-		outcome = "/api/v0/workspaces/s1/outcome"
+		models = "/api/v0/harnesses/claude/models"
+		search = "/api/v0/sessions/s1/search"
 	)
 	for _, tc := range []struct{ path, message string }{
 		{models, "access is required: subscription, openrouter, api or a provider (xai)"},
 		{search, "q is required once: 1 to 256 bytes of UTF-8, with no NUL byte"},
-		{outcome, "event must be sent once: the event a workspace action's 202 named (evt_...)"},
 	} {
 		resp, raw := do(t, e.req(t, "GET", tc.path, nil))
 		var got Error
@@ -158,7 +150,7 @@ func TestRequiredQueryParametersAtRuntime(t *testing.T) {
 			t.Errorf("GET %s = %d %s, want 400 with %q", tc.path, resp.StatusCode, raw, tc.message)
 		}
 	}
-	for _, path := range []string{models + "?access=subscription", search + "?q=hello", outcome + "?event=evt_closed"} {
+	for _, path := range []string{models + "?access=subscription", search + "?q=hello"} {
 		if resp, raw := do(t, e.req(t, "GET", path, nil)); resp.StatusCode != 200 {
 			t.Errorf("GET %s = %d %s, want 200", path, resp.StatusCode, raw)
 		}
@@ -536,21 +528,23 @@ func TestOneEndpointStartsEveryTurn(t *testing.T) {
 	// /api/v0/integrations/{id}/tools, an integration's tools read again, and
 	// GET /api/v0/keys/{id}/signins and DELETE
 	// /api/v0/keys/{id}/signins/{signin}, a key's cockpit sign-ins listed and
-	// ended (0.7.7): none starts a turn.
-	if len(ops) != 112 {
-		t.Errorf("%d endpoints, want 112: %v", len(ops), ops)
+	// ended (0.7.7): none starts a turn. 103 since the nine routes of a copy's
+	// changes went (0.7.7).
+	if len(ops) != 103 {
+		t.Errorf("%d endpoints, want 103: %v", len(ops), ops)
 	}
 	for _, want := range []string{"POST /api/v0/turns", "GET /api/v0/turns", "GET /api/v0/turns/{id}", "POST /api/v0/turns/{id}/stop",
-		"GET /api/v0/turns/{id}/diff", "GET /api/v0/workspaces/{id}/changes", "POST /api/v0/workspaces/{id}/apply",
 		"GET /api/v0/turns/{id}/calls/{call}", "GET /api/v0/turns/{id}/calls/{call}/pieces/{n}", "GET /api/v0/sessions/{id}/events"} {
 		if !slices.Contains(ops, want) {
 			t.Errorf("%s is not in the description", want)
 		}
 	}
-	// The per-turn apply and per-session changes routes moved to the workspace;
-	// the compaction routes went (0.6.11); the folder routes went into the
+	// The routes of a copy's changes went with Copy (0.7.7); the compaction routes went (0.6.11); the folder routes went into the
 	// machine actions route (0.7.0).
 	for _, gone := range []string{"POST /api/v0/turns/{id}/apply", "GET /api/v0/sessions/{id}/changes",
+		"GET /api/v0/turns/{id}/diff", "GET /api/v0/turns/{id}/changes", "POST /api/v0/updates", "GET /api/v0/workspaces/{id}/outcome",
+		"GET /api/v0/workspaces/{id}/changes", "POST /api/v0/workspaces/{id}/apply", "POST /api/v0/workspaces/{id}/discard",
+		"POST /api/v0/workspaces/{id}/update", "POST /api/v0/workspaces/{id}/close",
 		"GET /api/v0/settings/compaction", "PUT /api/v0/settings/compaction",
 		"POST /api/v0/folders", "POST /api/v0/folder-lists", "POST /api/v0/folder-makes", "GET /api/v0/folder-checks/{id}"} {
 		if slices.Contains(ops, gone) {

@@ -252,7 +252,7 @@ func TestTurnToken(t *testing.T) {
 		{"GET", "/api/v0/turns/t_other", "", 403},
 		{"GET", "/api/v0/turns/t_other?session=" + other, "", 403},
 		{"GET", "/api/v0/turns/t_none", "", 404},
-		{"GET", "/api/v0/turns/t_other/diff", "", 403},
+		{"GET", "/api/v0/turns/t_other/record", "", 403},
 		{"GET", "/api/v0/sessions/" + own + "/events?turn=" + s.Turn, "", 200},
 		{"GET", "/api/v0/sessions/" + other + "/events?turn=t_other", "", 403},
 		{"GET", "/api/v0/sessions/" + own, "", 200},
@@ -295,9 +295,6 @@ func TestTurnToken(t *testing.T) {
 		{"POST", "/api/v0/workspaces", `{"folder":"/tmp","mode":"direct"}`, 403},
 		{"POST", "/api/v0/sessions", `{"workspace":"ws_0123456789abcdef"}`, 403},
 		{"POST", "/api/v0/sessions", `{}`, 201},
-		// Its key applies nothing, and a workspace that is not there is not found.
-		{"GET", "/api/v0/workspaces/ws_0123456789abcdef/changes", "", 404},
-		{"POST", "/api/v0/workspaces/ws_0123456789abcdef/apply", "{}", 403},
 		// Gone from the API.
 		{"GET", "/api/v0/jobs", "", 404},
 		// Reads that hold no session's data.

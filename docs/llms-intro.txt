@@ -63,8 +63,7 @@ agent does. A session shows its latest turn's.
 
 ```
 read_api /api/v0/turns/T?wait=25          # answers when the turn ends, or after 25 seconds
-read_api /api/v0/turns/T/diff             # what it changed, in counts
-read_api /api/v0/turns/T/changes          # each changed file, with its diff
+read_api /api/v0/turns/T/tools            # its edits and commands, with what they answered
 read_api /api/v0/turns?session=S          # a session's turns, newest first
 read_api /api/v0/sessions/S/search?q=cache
 read_api /api/v0/costs?by=agent           # also by acting_key, starting_key, session, turn
@@ -200,28 +199,4 @@ Inside a turn: you cannot archive a session, whatever your key allows. Ask the p
 - Never start a second turn because the first is slow.
 - Never ask for, read or repeat a secret's value. The person sets secrets in AgentBus.
 - Never guess an id or a path. Use what a reply gave you.
-- Never say work is done from a turn's state alone. Read its reply and its changes.
-
-## If your session works in a copy
-
-Copy is retired (0.7.7): a turn that would need a new copy ends failed. One made before works on.
-Your context says when you work in one. The session's `workspace` (`ws_` and 16 hex digits,
-`W` below) holds the copy, and its work reaches the folder only when it is applied:
-
-```
-read_api /api/v0/sessions/S                          # its workspace
-call_api POST /api/v0/workspaces/W/apply             # or discard, update, close
-read_api /api/v0/workspaces/W/outcome?event=E        # E is the event the call answered; 404 until it ran
-```
-
-`applied` is done. `refused` lists `conflicts`, files the person changed: nothing was written, so tell them.
-A body of `{"turn":"T"}` applies up to that turn. Applying is the action `applyWorkspace`, which a copy agent's key
-forbids unless its maker allowed it: then the person applies, or an agent whose key may.
-
-Archiving the session removes the copy, with all work in it that was not applied. Nothing checks for that:
-read `/api/v0/workspaces/W/changes`, and when `unapplied` is true, tell the person first. A copy that another
-open session uses stays.
-
-Inside a turn in a copy: you open sessions in, update, discard and close only your own workspace and those
-your session made. In a copy you always run in the box, whatever your agent's `box` says. `ask_agent` runs the other agent in your copy, so it sees work not yet applied, and your
-next message waits behind it. `start_agent` makes no copy: a Direct agent works in the folder, a Copy one is refused.
+- Never say work is done from a turn's state alone. Read its reply and what it did.

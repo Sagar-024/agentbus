@@ -86,15 +86,10 @@ var (
 		"The result comes back only when asked for: an on over the session (POST /api/v0/ons), registered before the turn. " + askTimeLimit
 	docStop         = "A turn token may stop a turn of any session, unless its key says no. " + turnReads
 	docAnyRead      = "A turn token may call this too."
-	docChanges      = "A turn token may preview the changes of a workspace its key may read. " + turnReads
-	docApply        = "A turn token may apply any workspace, unless its key says no. The key of an agent made to work in a copy forbids applyWorkspace unless its maker gave it other lines, so its work reaches the folder when the person, or an agent whose key allows it, applies it. "
 	docNewSession   = "A turn token may open a session (in its own workspace when workspace is absent). " + turnEdits
 	docRename       = "A turn token may rename any session, and bring an archived one back with archived false, unless its key says no. It never archives one: archived true, or closed true, answers 403 and changes nothing, a title sent with it included. " + turnReads
 	docWorkspace    = "A turn token may read a workspace whose sessions its key may read. " + turnReads
-	docCopy         = "A turn token may call this for a workspace its edits may land in, such as a copy its session made, unless its key says no. " + turnEdits
-	docNewWorkspace = "A turn token may make a workspace whose mode is no wider than its own (direct, then copy). " +
-		"A turn that works in the folder as it is, any workspace on any machine, as an API key may. " +
-		"A turn that works in a copy, on its own workspace's machine, only a copy of folders its own workspace holds, named by folder_ref (GET /api/v0/workspaces/{id} of its own workspace lists them). " +
+	docNewWorkspace = "A turn token that works in a folder may make any workspace on any machine, as an API key may. One in a scratch makes none. " +
 		"Its session may then open sessions in the new workspace (POST /api/v0/sessions) and start their turns."
 	docListSessions   = "A turn token may call this: it lists the sessions its key may read. " + turnReads
 	docListCosts      = "A turn token may call this: it sums the sessions its key may read. " + turnReads
@@ -125,8 +120,6 @@ var turnTokenDoc = map[string]string{
 	"stopRun":            "A turn token stops a run as its key's lines allow stopRun on its automation, its own step's run too.",
 	"listTurns":          docSessionQuery,
 	"getTurn":            docTurn,
-	"turnDiff":           docTurn,
-	"turnChanges":        docTurn,
 	"turnCalls":          docTurn,
 	"turnTools":          docTurn,
 	"turnProcesses":      docTurn,
@@ -149,10 +142,6 @@ var turnTokenDoc = map[string]string{
 	"checkPackage":       docAnyRead,
 	"listHarnesses":      docAnyRead,
 	"listModels":         docAnyRead,
-	"workspaceChanges":   docChanges,
-	"discardWorkspace":   docCopy,
-	"closeWorkspace":     docCopy,
-	"updateWorkspace":    docCopy,
 	"listSessions":       docListSessions,
 	"listCosts":          docListCosts,
 	"listWorkspaces":     docListWorkspaces,
@@ -166,7 +155,6 @@ var turnTokenDoc = map[string]string{
 	"getRunner":          docReadBrakes,
 	"getVersion":         docAnyRead,
 	"getSettings":        docReadBrakes,
-	"applyWorkspace":     docApply,
 	"createSession":      docNewSession,
 	"updateSession":      docRename,
 	"getWorkspace":       docWorkspace,

@@ -251,7 +251,7 @@ run_turn() {
 # claude -p --output-format json prints.
 #   launch-check write FILE   writes FILE when the flags let Claude Code edit
 #                             (bypassPermissions, or an Edit rule), else not
-#   Review ... turn T ...     reads GET /api/v0/turns/T/diff through the
+#   Review ... turn T ...     reads GET /api/v0/turns/T/record through the
 #                             call_api tool of the tool server its
 #                             --mcp-config file names, with the token in that
 #                             file, and fails when it cannot
@@ -309,15 +309,15 @@ case "$prompt" in
     # must be a JSON-RPC result with content, and not a tool error: a body
     # of any other shape (an error page, a JSON-RPC error) fails it too.
     r=$(printf '%s\n' "$h" | curl -fsS --noproxy '*' --max-time 30 -H @- -H 'Content-Type: application/json' --data-binary \
-      "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"call_api\",\"arguments\":{\"method\":\"GET\",\"path\":\"/api/v0/turns/$t/diff\"}}}" "$url") ||
-      { echo "call_api GET /api/v0/turns/$t/diff failed: the tool server answered with an HTTP error" >&2; exit 1; }
+      "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"call_api\",\"arguments\":{\"method\":\"GET\",\"path\":\"/api/v0/turns/$t/record\"}}}" "$url") ||
+      { echo "call_api GET /api/v0/turns/$t/record failed: the tool server answered with an HTTP error" >&2; exit 1; }
     # Read with every blank taken out, so spacing cannot hide a tool error,
     # and whole: a reply cut after its start is not a result.
     c=$(printf '%s' "$r" | tr -d ' \t\r\n')
     case "$c" in
-      *'"isError":true'* | *'"error":{'*) echo "call_api GET /api/v0/turns/$t/diff failed" >&2; exit 1 ;;
+      *'"isError":true'* | *'"error":{'*) echo "call_api GET /api/v0/turns/$t/record failed" >&2; exit 1 ;;
       '{"jsonrpc":"2.0","id":1,"result":{"content":['*'}]'*'}}') ;;
-      *) echo "call_api GET /api/v0/turns/$t/diff failed: the reply is not a JSON-RPC result" >&2; exit 1 ;;
+      *) echo "call_api GET /api/v0/turns/$t/record failed: the reply is not a JSON-RPC result" >&2; exit 1 ;;
     esac
     result "reviewed $t: safe to keep" ;;
   *) result "nothing to do" ;;
@@ -452,7 +452,7 @@ step_review() {
   api POST /api/v0/sessions "{\"workspace\":\"$direct_ws\"}"
   session=$(field session)
   [ "$code" = 201 ] && [ -n "$session" ] || { why="POST /api/v0/sessions answered $code: $resp"; return 1; }
-  run_turn "$reviewer" "Review a change another agent made in turn $direct_turn: it wrote direct.txt in this folder. Read the turn at GET /api/v0/turns/$direct_turn and its diff at GET /api/v0/turns/$direct_turn/diff with your call_api tool, and read direct.txt. Reply with your findings, most serious first, and say plainly whether the change is safe to keep." || return 1
+  run_turn "$reviewer" "Review a change another agent made in turn $direct_turn: it wrote direct.txt in this folder. Read the turn at GET /api/v0/turns/$direct_turn and its record at GET /api/v0/turns/$direct_turn/record with your call_api tool, and read direct.txt. Reply with your findings, most serious first, and say plainly whether the change is safe to keep." || return 1
   if [ "$real" = yes ]; then
     case "$resp" in *'"reply":"'?*) ;; *) why="review turn $turn has no reply"; return 1 ;; esac
   fi
@@ -462,8 +462,7 @@ step_retired() {
   # Copy is retired (0.7.7): a workspace of mode copy is refused, and nothing
   # is made. The project holds README.md and what the author wrote, no more.
   api POST /api/v0/workspaces "{\"folder\":\"$proj\",\"mode\":\"copy\"}"
-  [ "$code" = 410 ] || { why="a Copy workspace answered $code, want 410: $resp"; return 1; }
-  case "$resp" in *"Copy is retired"*) ;; *) why="the refusal does not say Copy is retired: $resp"; return 1 ;; esac
+  [ "$code" = 400 ] || { why="a Copy workspace answered $code, want 400: $resp"; return 1; }
   left=$(ls -A "$proj" | sort | tr '\n' ' ')
   [ "$left" = "README.md direct.txt " ] || { why="the project holds $left after the refusal"; return 1; }
 }

@@ -165,7 +165,7 @@ func TestTurnEnv(t *testing.T) {
 func TestAskedLine(t *testing.T) {
 	o := &event.Origin{Kind: event.OriginAsked, Session: "s1", Turn: "t_1"}
 	line := askedLine(askedBy(o), true, false, false, false)
-	for _, want := range []string{"session s1, turn t_1", `read_api "/api/v0/turns/t_1/changes?session=s1"`, `read_api "/api/v0/turns?session=s1"`} {
+	for _, want := range []string{"session s1, turn t_1", `read_api "/api/v0/turns/t_1/tools?session=s1"`, `read_api "/api/v0/turns?session=s1"`} {
 		if !strings.Contains(line, want) {
 			t.Errorf("line lacks %q: %s", want, line)
 		}

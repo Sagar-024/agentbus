@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -14,8 +13,7 @@ import (
 
 // POST /api/v0/workspaces with from made a workspace from another's copy.
 // The field is gone: it makes none, whatever else the body says, and records
-// nothing. One made before reads back with from, and its changes are
-// never applied: apply, update and the preview refuse it.
+// nothing. One made before reads back with from.
 func TestCreateWorkspaceFrom(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
@@ -52,16 +50,5 @@ func TestCreateWorkspaceFrom(t *testing.T) {
 	resp, raw := do(t, e.req(t, "GET", "/api/v0/workspaces/"+fork, nil))
 	if resp.StatusCode != http.StatusOK || !strings.Contains(raw, `"from":{"workspace":"`+src+`","checkpoint":"base"}`) {
 		t.Fatalf("get fork: %d %s", resp.StatusCode, raw)
-	}
-	for _, path := range []string{"/apply", "/update"} {
-		resp, raw := do(t, e.req(t, "POST", "/api/v0/workspaces/"+fork+path, nil))
-		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(raw, forkNotApplied) {
-			t.Errorf("%s of a fork: %d %s, want 400", path, resp.StatusCode, raw)
-		}
-	}
-	resp, raw = do(t, e.req(t, "GET", "/api/v0/workspaces/"+fork+"/changes", nil))
-	var page WorkspaceChangesPage
-	if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(raw), &page) != nil || page.Why != forkNotApplied || len(page.Files) != 0 {
-		t.Fatalf("preview of a fork: %d %s", resp.StatusCode, raw)
 	}
 }

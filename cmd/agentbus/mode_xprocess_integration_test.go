@@ -16,9 +16,9 @@ import (
 )
 
 // What a remote turn may do is its agent's key's lines, and its place only where
-// its edits land, with control and the runner two processes: a key that forbids an
-// apply is refused one, each turn reads the other's session, and a turn in a
-// scratch changes no workspace.
+// its edits land, with control and the runner two processes: a key that forbids
+// permissions makes no key, each turn reads the other's session, and a turn in a
+// scratch makes no workspace.
 func TestXProcModeReachesTheRemoteTurn(t *testing.T) {
 	t.Parallel()
 	x := startServer(t, "claude")
@@ -28,9 +28,9 @@ func TestXProcModeReachesTheRemoteTurn(t *testing.T) {
 	fs := x.folders()
 
 	// as calls control's API with a turn's token, as its agent's tools do.
-	as := func(tok, method, path string) (int, string) {
+	as := func(tok, method, path string, body ...string) (int, string) {
 		t.Helper()
-		req, _ := http.NewRequest(method, x.base+path, strings.NewReader("{}"))
+		req, _ := http.NewRequest(method, x.base+path, strings.NewReader(strings.Join(append(body, "{}")[:1], "")))
 		req.Header.Set("Authorization", "Bearer "+tok)
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := http.DefaultClient.Do(req)
@@ -94,20 +94,20 @@ func TestXProcModeReachesTheRemoteTurn(t *testing.T) {
 	}
 
 	builder, lead := saveAgentOf(t, x, "Builder", "boxed"), saveAgentOf(t, x, "Lead", "direct")
-	directSession, directWS, directTok := turn(lead, true)
+	directSession, _, directTok := turn(lead, true)
 	end(directSession)
 
-	// A turn in a scratch reads another session, and changes no workspace.
+	// A turn in a scratch reads another session, and makes no workspace.
 	scratchSession, _, scratchTok := turn(builder, false)
-	line := keyOfAgent(t, x, builder) + " forbid applyWorkspace"
-	if code, out := as(scratchTok, "POST", "/api/v0/workspaces/"+directWS+"/apply"); code != 403 || !strings.Contains(out, line) {
-		t.Fatalf("an apply by a key that forbids it: %d %s, want 403 by %q", code, out, line)
+	line := keyOfAgent(t, x, builder) + " forbid permissions"
+	if code, out := as(scratchTok, "POST", "/api/v0/keys", `{"name":"mine"}`); code != 403 || !strings.Contains(out, line) {
+		t.Fatalf("a key made by a key that forbids it: %d %s, want 403 by %q", code, out, line)
 	}
 	if code, out := as(scratchTok, "GET", "/api/v0/sessions/"+directSession); code != 200 {
 		t.Fatalf("the turn in a scratch reads the other session: %d %s", code, out)
 	}
-	if code, out := as(scratchTok, "POST", "/api/v0/workspaces/"+directWS+"/close"); code != 403 || !strings.Contains(out, "changes only its own copy") {
-		t.Fatalf("the turn in a scratch closes the folder's workspace: %d %s, want 403", code, out)
+	if code, out := as(scratchTok, "POST", "/api/v0/workspaces", `{"folder_ref":"`+fs[0].Ref+`","mode":"direct"}`); code != 403 || !strings.Contains(out, "has no workspace") {
+		t.Fatalf("the turn in a scratch makes a workspace: %d %s, want 403", code, out)
 	}
 	end(scratchSession)
 	if code, _ := as(directTok, "GET", "/api/v0/sessions/"+scratchSession); code != 401 {

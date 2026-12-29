@@ -102,9 +102,6 @@ func TestAgentMakesWorkspaceWithinAuthority(t *testing.T) {
 	gone(ctok, `{"folder":"`+f1+`"}`)
 	refused(ctok, "POST", "/api/v0/workspaces", `{"folder_ref":"`+ref1+`","mode":"direct"}`, agentNoWorkspace)
 	refused(ctok, "POST", "/api/v0/sessions", `{"workspace":"`+w.ID+`"}`, turnWorkspaceRefused)
-	for _, op := range []string{"update", "discard", "close"} {
-		refused(ctok, "POST", "/api/v0/workspaces/"+w.ID+"/"+op, "", turnEditsRefused)
-	}
 	if code, out := as(t, e, ctok, "GET", "/api/v0/workspaces/"+w.ID, ""); code != 200 {
 		t.Fatalf("an agent in a scratch reads another's workspace: %d %s", code, out)
 	}

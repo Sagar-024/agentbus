@@ -298,8 +298,7 @@ var agentRefusals = map[string]string{
 	`API.shellTurn: commandLimitUnknown`: limWhere,
 	`API.shellTurn: commandNoStart`:      limWhere,
 	// Commands an agent hands to AgentBus (H1).
-	`refuseLimit: commandBeyondTurn + limit`: limWhere,   // the turn's shell wall the command would leave
-	`API.askUpdate: updateOnlyTurns`:         limNoAgent, // the main token and the turns token: no turn of their own to update
+	`refuseLimit: commandBeyondTurn + limit`: limWhere, // the turn's shell wall the command would leave
 }
 
 // O2.3: every refusal an agent's turn can get is one of the three limits. A
@@ -366,12 +365,6 @@ func TestAgentMayWhatOwnerMay(t *testing.T) {
 	// A Direct agent reaches what the person reaches: every machine.
 	lists(may("abr_direct", "GET", "/api/v0/sessions", ""), []string{"s_d", "s_e", "s_asker", "s_other", "s_f"}, nil)
 	lists(may("abr_direct", "GET", "/api/v0/workspaces", ""), []string{"ws_d", "ws_e", "ws_a", "ws_f"}, nil)
-	// Discard, update and close of a copy its session made, and of any copy
-	// on a Direct agent's machine.
-	for _, op := range []string{"discard", "update", "close"} {
-		may("abr_copy", "POST", "/api/v0/workspaces/ws_made/"+op, "")
-		may("abr_direct", "POST", "/api/v0/workspaces/ws_e/"+op, "")
-	}
 	// Rename a session or bring one back, start or continue a turn in one, write a program
 	// event there (its origin names the agent), read the tools, runners,
 	// version, settings and approvals.
@@ -405,24 +398,13 @@ func TestAgentMayWhatOwnerMay(t *testing.T) {
 	may("abr_copy", "POST", "/api/v0/events", `{"kind":"x.prog.note","session":"s_other"}`)
 	may("abr_copy", "GET", "/api/v0/sessions/s_e/events", "")
 	refused("abr_copy", "PATCH", "/api/v0/sessions/s_other", `{"archived":true}`, turnArchiveRefused)
-	// Limit 1, where its edits land: a turn that works in a copy changes no
-	// copy but its own and those its session made. A Direct agent works
+	// Limit 1, where its edits land: a turn that works in a copy opens no
+	// session in a place but its own. A Direct agent works
 	// anywhere (his call, 2026-12-10).
-	for _, op := range []string{"discard", "update", "close"} {
-		refused("abr_copy", "POST", "/api/v0/workspaces/ws_other/"+op, "", turnEditsRefused)
-	}
-	refused("abr_copy", "POST", "/api/v0/workspaces/ws_d/update", "", turnEditsRefused)
 	refused("abr_copy", "POST", "/api/v0/sessions", `{"workspace":"ws_other"}`, turnWorkspaceRefused)
 	refused("abr_copy", "POST", "/api/v0/workspaces", `{"folder_ref":"fld_ws_a","mode":"direct"}`, agentNoWorkspace)
-	may("abr_direct", "POST", "/api/v0/workspaces/ws_f/close", "")
 	may("abr_direct", "GET", "/api/v0/sessions/s_f", "")
 	may("abr_direct", "POST", "/api/v0/workspaces", `{"folder":"/f/x","machine":"`+reachM2+`","mode":"direct"}`)
-
-	// An apply is its key's to say, for any workspace: the key of an agent that
-	// works in a copy forbids it, and a Direct agent's does not.
-	refused("abr_copy", "POST", "/api/v0/workspaces/ws_made/apply", "{}", "key_copy forbid applyWorkspace")
-	may("abr_direct", "POST", "/api/v0/workspaces/ws_dmade/apply", "{}")
-	may("abr_direct", "POST", "/api/v0/workspaces/ws_e/apply", "{}")
 
 	// Limit 2, never its own brakes: no saved agents, tools, runners, keys or
 	// sign-ins, from a Copy agent. A Direct

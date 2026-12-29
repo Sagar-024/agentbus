@@ -39,9 +39,8 @@ import (
 
 // Refusals a turn token gets. Fixed wording: they never quote the request.
 const (
-	// turnEditsRefused, turnDeliverRefused: a copy that is not the turn's own
+	// turnDeliverRefused: a copy that is not the turn's own
 	// (worksIn).
-	turnEditsRefused   = "a turn that works in a copy changes only its own copy and the copies its session made: this workspace is neither"
 	turnDeliverRefused = "a turn that works in a copy has replies delivered only to sessions of its own workspace and of the workspaces its session made: each reply starts a turn there"
 	turnSessionTwice   = "send session once: it names the one session the turn is read in"
 	// turnSendRefused: a turn sent to a session that is not the asker's to send

@@ -97,7 +97,8 @@ func TestDecide(t *testing.T) {
 		// What the key of an agent that works in a copy loses.
 		{"a shipped agent's key has no permissions", copyKey, Ask{Action: "createKey", On: "Key::x"}, false, "key_c forbid permissions"},
 		{"it asks for no turn with no box", copyKey, BoxAsk(), false, "key_c forbid permissions"},
-		{"it applies nothing", copyKey, Ask{Action: "applyWorkspace", On: "Session::s"}, false, "key_c forbid applyWorkspace"},
+		{"an action that is gone is nobody's", []Link{top}, Ask{Action: "applyWorkspace", On: "Session::s"}, false, "applyWorkspace is no action of the vocabulary"},
+		{"a list of only such actions allows nothing", []Link{top, {"key_o", spec([]Rule{{Action: "applyWorkspace"}}, nil)}}, Ask{Action: "getSession", On: "Session::s"}, false, "key_o: no allow matches"},
 		{"it starts turns", copyKey, Ask{Action: "startTurn", On: "Agent::X"}, true, "key_root allow write"},
 		{"it stops another session's turn", copyKey, Ask{Action: "stopTurn", On: "Session::s"}, true, "key_root allow write"},
 	} {

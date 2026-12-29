@@ -20,7 +20,6 @@ import (
 	"github.com/staysup/agentbus/agents"
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/ids"
-	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/run"
 	"github.com/staysup/agentbus/settings"
@@ -356,364 +355,38 @@ func (a *API) getWorkspace(w http.ResponseWriter, _ *http.Request, id string) {
 	}
 }
 
-// maxOutcomeID bounds the event query of GET /api/v0/workspaces/{id}/outcome.
-const maxOutcomeID = 128
-
-// workspaceOutcome serves GET /api/v0/workspaces/{id}/outcome?event=: the
-// outcome of one apply, discard, update or close, by the event its 202 named.
-func (a *API) workspaceOutcome(w http.ResponseWriter, r *http.Request, id string) {
-	q := r.URL.Query()
-	evt := q.Get("event")
-	if len(q["event"]) != 1 || !strings.HasPrefix(evt, "evt_") || len(evt) > maxOutcomeID {
-		writeError(w, http.StatusBadRequest, "event must be sent once: the event a workspace action's 202 named (evt_...)")
-		return
+// workspaceOf is the workspace a session's turns run in, and whether the record
+// knows the id as a session at all. It is the ONE door from a session id to a
+// workspace id: store.WorkspaceOf (which gives a migrated session its own id as
+// its workspace), then, for a session the store does not yet know but whose
+// turn the queue holds, queue.SessionWorkspace. found is false only for an id
+// neither knows as a session -- a workspace id among them -- and the caller
+// answers 404, never a raw cast that would let a workspace id masquerade as a
+// session and probe its own copy row.
+func (a *API) workspaceOf(session string) (ids.WorkspaceID, bool, error) {
+	ws, found, err := a.cfg.Store.WorkspaceOf(ids.SessionID(session))
+	if err != nil || found {
+		return ws, found, err
 	}
-	if _, found, err := a.cfg.Store.Workspace(ids.WorkspaceID(id)); err != nil {
-		a.internal(w)
-		return
-	} else if !found {
-		writeError(w, http.StatusNotFound, "no such workspace")
-		return
-	}
-	e, found, err := a.cfg.Store.WorkspaceOutcome(id, evt)
-	if err != nil {
-		a.internal(w)
-		return
-	}
-	if !found {
-		writeError(w, http.StatusNotFound, "no outcome with this event yet: the action has not run, or the event is not this workspace's")
-		return
-	}
-	writeJSON(w, http.StatusOK, e)
-}
-
-// DiscardState is the answer to a workspace discard (POST
-// /api/v0/workspaces/{id}/discard): queued, or nothing to drop.
-type DiscardState struct {
-	State   string `json:"state,omitempty" doc:"queued: the discard was queued, and the record's event named by event is its outcome once it has run. failed: refused, as error says (another apply, discard, update or close still waits)."`
-	Already bool   `json:"already,omitempty" doc:"Nothing was unapplied, so nothing was dropped and nothing was queued."`
-	Event   string `json:"event,omitempty" doc:"On queued: the id the record gives the discard's outcome. workspace.discarded with it says what was dropped (dropped_turns); workspace.failed with it explains the failure, including when the copy may already have changed. GET /api/v0/workspaces/{id}/outcome?event= reads it once it has run."`
-	Error   string `json:"error,omitempty" doc:"Why the discard was refused."`
-}
-
-// discardWorkspace serves POST /api/v0/workspaces/{id}/discard: drop the
-// workspace's unapplied changes, resetting its copy to the last applied
-// state (or base). The person's folder is never touched.
-func (a *API) discardWorkspace(w http.ResponseWriter, r *http.Request, id string) {
 	if a.cfg.Queue == nil {
-		writeError(w, http.StatusNotFound, noTurns)
-		return
+		return "", false, nil
 	}
-	wsID := ids.WorkspaceID(id)
-	ws, found, err := a.cfg.Store.Workspace(wsID)
+	return a.cfg.Queue.SessionWorkspace(queue.DefaultTeam, ids.SessionID(session))
+}
+
+// requireSession resolves session to its workspace and writes 404 ("no such
+// session") or 500 when it cannot, so session routes share one existence gate.
+func (a *API) requireSession(w http.ResponseWriter, session string) (ids.WorkspaceID, bool) {
+	ws, found, err := a.workspaceOf(session)
 	if err != nil {
 		a.internal(w)
-		return
+		return "", false
 	}
 	if !found {
-		writeError(w, http.StatusNotFound, "no such workspace")
-		return
+		writeError(w, http.StatusNotFound, "no such session")
+		return "", false
 	}
-	if !ws.Sandbox {
-		writeError(w, http.StatusBadRequest, "this session works directly in your folder; only a copy can be discarded")
-		return
-	}
-	j, _, err := a.cfg.Queue.Discard(queue.DefaultTeam, wsID, ws.Machine, askedBy(r))
-	var removed *queue.RunnerRemovedError
-	switch {
-	case a.writeKeyEnded(w, r, err):
-		return
-	case errors.Is(err, queue.ErrAllApplied):
-		writeJSON(w, http.StatusOK, DiscardState{Already: true})
-		return
-	case errors.Is(err, queue.ErrApplyBusy):
-		writeJSON(w, http.StatusConflict, DiscardState{State: "failed", Error: "an apply or discard of this workspace is still running or waiting; wait for it to end before discarding"})
-		return
-	case errors.Is(err, queue.ErrSessionClosed):
-		writeError(w, http.StatusBadRequest, "this workspace is closed, so its copy cannot be discarded")
-		return
-	case errors.Is(err, queue.ErrNotApplicable):
-		writeError(w, http.StatusBadRequest, "this workspace's copy cannot be reset to its last applied state")
-		return
-	case errors.As(err, &removed):
-		writeError(w, http.StatusServiceUnavailable, "the runner holding this workspace's copy was removed; nothing was discarded")
-		return
-	case errors.Is(err, queue.ErrMachineOffline):
-		writeError(w, http.StatusServiceUnavailable, "the runner holding this workspace's copy has not been seen for a minute; nothing was discarded")
-		return
-	case errors.Is(err, queue.ErrFull):
-		writeError(w, http.StatusTooManyRequests, "too many turns and applies are waiting; retry later")
-		return
-	case err != nil:
-		a.internal(w)
-		return
-	}
-	// The discard is a new job in the workspace lane, and the reply comes at
-	// once, as Close's does: its outcome is the record's event it names.
-	writeJSON(w, http.StatusAccepted, DiscardState{State: "queued", Event: jobs.OutcomeID(j)})
-}
-
-// CloseState is the state of a workspace close (POST
-// /api/v0/workspaces/{id}/close): the copy removed to reclaim disk.
-type CloseState struct {
-	State   string `json:"state,omitempty" doc:"queued: the close was queued, and the record's event named by event is its outcome once it has run. closed: already is true. failed: refused, as error says (another apply, discard, update or close still waits)."`
-	Already bool   `json:"already,omitempty" doc:"The workspace was already closed, so nothing was removed."`
-	Event   string `json:"event,omitempty" doc:"On queued: the id the record gives the close's outcome. workspace.closed with it says the copy was removed; workspace.failed with it says why it was not. GET /api/v0/workspaces/{id}/outcome?event= reads it once it has run."`
-	Error   string `json:"error,omitempty" doc:"Why the close was refused."`
-}
-
-// closeWorkspace serves POST /api/v0/workspaces/{id}/close: remove the
-// workspace's copy to reclaim its disk. The person's folder is never touched,
-// and the next turn rebuilds a fresh copy. Changes not applied when the close
-// runs are dropped with the copy; the cockpit signals unapplied work so the
-// person can apply or discard on the session first.
-func (a *API) closeWorkspace(w http.ResponseWriter, r *http.Request, id string) {
-	if a.cfg.Queue == nil {
-		writeError(w, http.StatusNotFound, noTurns)
-		return
-	}
-	wsID := ids.WorkspaceID(id)
-	ws, found, err := a.cfg.Store.Workspace(wsID)
-	if err != nil {
-		a.internal(w)
-		return
-	}
-	if !found {
-		writeError(w, http.StatusNotFound, "no such workspace")
-		return
-	}
-	if !ws.Sandbox {
-		writeError(w, http.StatusBadRequest, "this session works directly in your folder; only a copy can be closed")
-		return
-	}
-	j, _, err := a.cfg.Queue.CloseWorkspace(queue.DefaultTeam, wsID, ws.Machine, askedBy(r))
-	var removed *queue.RunnerRemovedError
-	switch {
-	case a.writeKeyEnded(w, r, err):
-		return
-	case errors.Is(err, queue.ErrApplyBusy):
-		writeJSON(w, http.StatusConflict, CloseState{State: "failed", Error: "an apply, discard, update or close of this workspace is still running or waiting; wait for it to end before closing"})
-		return
-	case errors.Is(err, queue.ErrSessionClosed):
-		writeJSON(w, http.StatusOK, CloseState{State: "closed", Already: true})
-		return
-	case errors.As(err, &removed):
-		writeError(w, http.StatusServiceUnavailable, "the runner holding this workspace's copy was removed; nothing was closed")
-		return
-	case errors.Is(err, queue.ErrMachineOffline):
-		writeError(w, http.StatusServiceUnavailable, "the runner holding this workspace's copy has not been seen for a minute; nothing was closed")
-		return
-	case errors.Is(err, queue.ErrFull):
-		writeError(w, http.StatusTooManyRequests, "too many turns and applies are waiting; retry later")
-		return
-	case err != nil:
-		a.internal(w)
-		return
-	}
-	// The close is a new job in the workspace lane, and the reply comes at
-	// once, as a turn's does (0.6.7): its end is the record's
-	// workspace.closed. A wait here held a caller that closed many workspaces
-	// about 30 seconds each.
-	writeJSON(w, http.StatusAccepted, CloseState{State: "queued", Event: jobs.OutcomeID(j)})
-}
-
-// UpdateState is the answer to a workspace update (POST
-// /api/v0/workspaces/{id}/update): queued, or refused.
-type UpdateState struct {
-	State string `json:"state,omitempty" doc:"queued: the update was queued, and the record's event named by event is its outcome once it has run. failed: refused, as error says (another apply, discard or update still waits, or a merge while a turn runs or waits)."`
-	Event string `json:"event,omitempty" doc:"On queued: the id the record gives the update's outcome. workspace.updated with it holds the result (updated, merged or conflict) and its files (conflicts, unresolved, unmergeable); workspace.failed with it says why nothing was merged. GET /api/v0/workspaces/{id}/outcome?event= reads it once it has run."`
-	Error string `json:"error,omitempty" doc:"Why the update was refused."`
-}
-
-// UpdateRequest is the optional body of POST /api/v0/workspaces/{id}/update.
-type UpdateRequest struct {
-	Mode string `json:"mode,omitempty" doc:"Absent or update: a conflict changes nothing. merge: a conflict leaves the conflicting files in the copy with both sides between conflict markers and moves the folder baseline, so the agent's next turn combines them and Apply then writes only the session's work. A merge is refused with 409 while a turn of the workspace runs or waits."`
-}
-
-// updateWorkspace serves POST /api/v0/workspaces/{id}/update: merge the person's
-// folder as it is now into the copy, so the session's work sits on top
-// and the next apply writes only that work. The person's folder is never
-// touched.
-func (a *API) updateWorkspace(w http.ResponseWriter, r *http.Request, id string) {
-	if a.cfg.Queue == nil {
-		writeError(w, http.StatusNotFound, noTurns)
-		return
-	}
-	wsID := ids.WorkspaceID(id)
-	ws, found, err := a.cfg.Store.Workspace(wsID)
-	if err != nil {
-		a.internal(w)
-		return
-	}
-	if !found {
-		writeError(w, http.StatusNotFound, "no such workspace")
-		return
-	}
-	if !ws.Sandbox {
-		writeError(w, http.StatusBadRequest, "this session works directly in your folder; there is nothing to update into a copy")
-		return
-	}
-	if ws.From != nil {
-		writeError(w, http.StatusBadRequest, forkNotApplied)
-		return
-	}
-	body, ok := decodeOptional[UpdateRequest](w, r, "the body must be a JSON object with an optional mode (update or merge), or empty")
-	if !ok {
-		return
-	}
-	if body.Mode != "" && body.Mode != "update" && body.Mode != "merge" {
-		writeError(w, http.StatusBadRequest, "mode must be update or merge")
-		return
-	}
-	j, _, err := a.cfg.Queue.Update(queue.DefaultTeam, wsID, ws.Machine, askedBy(r), body.Mode == "merge")
-	var removed *queue.RunnerRemovedError
-	switch {
-	case a.writeKeyEnded(w, r, err):
-		return
-	case errors.Is(err, queue.ErrApplyBusy):
-		writeJSON(w, http.StatusConflict, UpdateState{State: "failed", Error: "an apply, discard or update of this workspace is still running or waiting; wait for it to end before updating"})
-		return
-	case errors.Is(err, queue.ErrTurnBusy):
-		writeJSON(w, http.StatusConflict, UpdateState{State: "failed", Error: "a turn of this workspace is running or waiting; merge once it ends"})
-		return
-	case errors.Is(err, queue.ErrSessionClosed):
-		writeError(w, http.StatusBadRequest, "this workspace is closed, so its copy cannot be updated")
-		return
-	case errors.Is(err, queue.ErrNotApplicable):
-		writeError(w, http.StatusBadRequest, "this workspace's copy cannot be updated from its folder")
-		return
-	case errors.As(err, &removed):
-		writeError(w, http.StatusServiceUnavailable, "the runner holding this workspace's copy was removed; nothing was updated")
-		return
-	case errors.Is(err, queue.ErrMachineOffline):
-		writeError(w, http.StatusServiceUnavailable, "the runner holding this workspace's copy has not been seen for a minute; nothing was updated")
-		return
-	case errors.Is(err, queue.ErrFull):
-		writeError(w, http.StatusTooManyRequests, "too many turns and applies are waiting; retry later")
-		return
-	case err != nil:
-		a.internal(w)
-		return
-	}
-	// The update is a new job in the workspace lane, and the reply comes at
-	// once, as Close's does: its outcome is the record's event it names.
-	writeJSON(w, http.StatusAccepted, UpdateState{State: "queued", Event: jobs.OutcomeID(j)})
-}
-
-// ApplyRequest is the optional body of POST /api/v0/workspaces/{id}/apply.
-type ApplyRequest struct {
-	Turn string `json:"turn,omitempty" doc:"Apply the workspace's changes up to this turn (it and every earlier unapplied turn). Absent, or an empty body: up to the workspace's head turn, its latest with changes. A turn of another workspace is refused with 404."`
-}
-
-// applyNotSandbox: a direct workspace has nothing to apply.
-const applyNotSandbox = "this workspace works in your folder as it is, not in an isolated copy, so its changes are already there: there is nothing to apply"
-
-// applyWorkspace serves POST /api/v0/workspaces/{id}/apply: put the workspace's
-// unapplied changes into the person's folder, up to the body's turn or the
-// workspace's head turn. Who may is the caller's key's to say, at the door.
-func (a *API) applyWorkspace(w http.ResponseWriter, r *http.Request, id string) {
-	if a.cfg.Queue == nil {
-		writeError(w, http.StatusNotFound, noTurns)
-		return
-	}
-	wsID := ids.WorkspaceID(id)
-	ws, found, err := a.cfg.Store.Workspace(wsID)
-	if err != nil {
-		a.internal(w)
-		return
-	}
-	if !found {
-		writeError(w, http.StatusNotFound, "no such workspace")
-		return
-	}
-	if !ws.Sandbox {
-		writeError(w, http.StatusBadRequest, applyNotSandbox)
-		return
-	}
-	if ws.From != nil {
-		writeError(w, http.StatusBadRequest, forkNotApplied)
-		return
-	}
-	body, ok := decodeApplyBody(w, r)
-	if !ok {
-		return
-	}
-	// The target turn and every check are resolved in the queue under one lock
-	// (ApplyWorkspace): the empty-body head is the record's (store.Applied),
-	// the same fold head_turn shows and the preview reads.
-	j, created, err := a.cfg.Queue.ApplyWorkspace(queue.DefaultTeam, wsID, body.Turn, askedBy(r))
-	switch {
-	case a.writeKeyEnded(w, r, err):
-		return
-	case errors.Is(err, queue.ErrAllApplied):
-		// Nothing the workspace can apply: the folder already holds its changes.
-		writeJSON(w, http.StatusOK, ApplyState{State: "applied", Already: true})
-		return
-	case errors.Is(err, queue.ErrNotFound):
-		writeError(w, http.StatusNotFound, "no turn of this workspace has this id")
-		return
-	case errors.Is(err, queue.ErrNotApplicable):
-		writeError(w, http.StatusBadRequest, a.whyNotApplicable(body.Turn))
-		return
-	case errors.Is(err, queue.ErrSessionClosed):
-		writeError(w, http.StatusBadRequest, applySessionClosed)
-		return
-	case errors.Is(err, queue.ErrApplyBusy):
-		writeError(w, http.StatusConflict, applyBusy)
-		return
-	case errors.Is(err, queue.ErrUpdateInTurn):
-		writeError(w, http.StatusConflict, applyUpdateInTurn)
-		return
-	case errors.Is(err, queue.ErrUpdateUnrecorded):
-		writeError(w, http.StatusConflict, queue.UpdateUnrecorded)
-		return
-	case errors.Is(err, queue.ErrTurnNotEnded):
-		writeError(w, http.StatusConflict, applyTurnNotEnded)
-		return
-	case errors.Is(err, queue.ErrUnrecorded):
-		writeError(w, http.StatusConflict, queue.UnrecordedWork)
-		return
-	case errors.Is(err, queue.ErrMachineOffline):
-		writeError(w, http.StatusServiceUnavailable, applyOffline)
-		return
-	case errors.Is(err, queue.ErrFull):
-		writeError(w, http.StatusTooManyRequests, "too many turns and applies are waiting; retry later")
-		return
-	case err != nil:
-		a.internal(w)
-		return
-	}
-	// The reply comes at once, as Close's does: a new apply, or one of the
-	// same turn still waiting or running (its idempotency key, ApplyKey, makes
-	// requests at once one job), is 202 with the record's event that will be
-	// its outcome. Only an apply that already covers the turn and has ended is
-	// read whole: it is the record's already. A call that made the job says
-	// what it did, queued, as Discard and Close do: the job is read back after
-	// it is recorded, and by then a runner may have taken it, or even ended it.
-	if created {
-		st := applyHead(j)
-		st.State = "queued"
-		writeJSON(w, http.StatusAccepted, st)
-		return
-	}
-	st, err := a.applyStateOf(j)
-	if err != nil {
-		a.internal(w)
-		return
-	}
-	if j.Ended == nil {
-		writeJSON(w, http.StatusAccepted, st)
-		return
-	}
-	st.Already = true
-	writeJSON(w, http.StatusOK, st)
-}
-
-// decodeApplyBody reads the optional apply body: an empty body is no turn, a
-// non-empty one must be a JSON object. It writes the 400 and returns false on a
-// malformed body.
-func decodeApplyBody(w http.ResponseWriter, r *http.Request) (ApplyRequest, bool) {
-	return decodeOptional[ApplyRequest](w, r, "the body must be a JSON object with an optional turn, or empty")
+	return ws, true
 }
 
 // decodeOptional reads an optional JSON object body into a T: an empty body is

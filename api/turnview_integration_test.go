@@ -41,9 +41,9 @@ func TestTurnTokenReadsTreeTurnsByID(t *testing.T) {
 		want int
 	}{
 		{"/api/v0/turns/" + p.Turn, 200},
-		{"/api/v0/turns/" + p.Turn + "/diff", 200},
+		{"/api/v0/turns/" + p.Turn + "/record", 200},
 		{"/api/v0/turns/" + q.Turn, 200},
-		{"/api/v0/turns/" + q.Turn + "/diff", 200},
+		{"/api/v0/turns/" + q.Turn + "/record", 200},
 		{"/api/v0/turns/" + p.Turn + "?session=" + q.Session, 404},
 		{"/api/v0/turns/t_0000000000000000", 404},
 	} {

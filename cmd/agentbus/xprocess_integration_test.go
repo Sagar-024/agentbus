@@ -36,7 +36,6 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/testchild"
 	"github.com/staysup/agentbus/testwait"
 )
@@ -459,14 +458,6 @@ func (x *xproc) get(path string) (int, []byte) {
 	return x.do("GET", path, nil)
 }
 
-// act sends a workspace action (apply, discard, update or close) to ws, which
-// answers 202 at once, and waits for its outcome on the record.
-func (x *xproc) act(ws, action string, body any) event.Event {
-	x.t.Helper()
-	code, raw := x.post("/api/v0/workspaces/"+ws+"/"+action, body)
-	return awaitAction(x.t, x.get, ws, code, raw)
-}
-
 // post sends POST path with a JSON body (a map or nil) and the main token.
 // postWorkspace posts a workspace body with an idempotency_key, again
 // until the answer is not 202 (a typed folder's check, still running) or 503
@@ -818,4 +809,19 @@ func TestXProcEachVendorPathReachesOnlyItsVendor(t *testing.T) {
 			t.Fatalf("vendor saw %q: want the tool's own login, not a stand-in or turn token", got)
 		}
 	}
+}
+
+// turnState is a turn's state on control.
+func (x *xproc) turnState(turn string) string {
+	x.t.Helper()
+	code, raw := x.get("/api/v0/turns/" + turn)
+	var st struct {
+		Turn struct {
+			State string `json:"state"`
+		} `json:"turn"`
+	}
+	if code != 200 || json.Unmarshal(raw, &st) != nil {
+		return ""
+	}
+	return st.Turn.State
 }

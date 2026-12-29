@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/agents"
-	"github.com/staysup/agentbus/applied"
 	"github.com/staysup/agentbus/credentials"
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/ids"
@@ -1337,7 +1336,7 @@ func (f *failingWithLive) WithLive(string, *queue.By, func() error) error { retu
 func TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry(t *testing.T) {
 	t.Parallel()
 	x := newWriteRoutes(t)
-	e, cases, snapshotState, updRevokeKey := x.e, x.cases, x.state, x.updRevokeKey
+	e, cases, snapshotState := x.e, x.cases, x.state
 	seen := map[string]bool{}
 	for i := range routes {
 		rt := &routes[i]
@@ -1365,22 +1364,6 @@ func TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry(t *testing.T) {
 				}
 				if after := snapshotState(); after != before {
 					t.Fatalf("retired %s mutated state:\nbefore: %s\nafter:  %s", key, before, after)
-				}
-				return
-			}
-			if tc.turnToken {
-				rec := serveHooked(t, e, "tok_upd_rev", rt.method, tc.path, tc.body, tc.hdrs, func() {
-					if _, err := e.q.RevokeKey(queue.DefaultTeam, updRevokeKey.ID); err != nil {
-						t.Fatalf("RevokeKey: %v", err)
-					}
-				})
-				// A running turn's own call is let in until it ends. No turn runs in a
-				// copy, so the answer is that there is nothing to update.
-				if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), updateNoCopy) {
-					t.Fatalf("%s (a running turn whose key was revoked): %d %s, want 409 %s", key, rec.Code, rec.Body.String(), updateNoCopy)
-				}
-				if code, raw := with(t, e, "tok_upd_live", rt.method, tc.path, tc.body); code != http.StatusConflict || !strings.Contains(raw, updateNoCopy) {
-					t.Fatalf("%s (live turn): %d %s, want 409 %s", key, code, raw, updateNoCopy)
 				}
 				return
 			}
@@ -1482,17 +1465,15 @@ type routeCase struct {
 	hdrs       map[string]string
 	retired    bool // 410 Gone route (no mutation)
 	mcp        bool // JSON-RPC envelope (200 with isError:true + HTTP 401)
-	turnToken  bool // route requires a turn token (askUpdate)
 	verifyLive func(*testing.T)
 }
 
 // writeRoutes is an env that holds what every write route needs, with a request for
 // each route by its method and path, and all that such a request could change as text.
 type writeRoutes struct {
-	e            *env
-	cases        map[string]routeCase
-	state        func() string
-	updRevokeKey MadeKey // asked for the turn of tok_upd_rev
+	e     *env
+	cases map[string]routeCase
+	state func() string
 }
 
 func newWriteRoutes(t *testing.T) writeRoutes {
@@ -1763,96 +1744,6 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 		t.Fatalf("msgPending state = %s (steer=%s), want pending", state, msgPending.Links.Steer)
 	}
 
-	// Seed four independent ready workspaces (each with one finished
-	// turn with changeset & checkpoint) for apply, discard, update, and close.
-	appliedByWS := map[ids.WorkspaceID]applied.State{}
-	e.q.ReadAppliedWith(func(ws ids.WorkspaceID) (applied.State, error) {
-		if st, ok := appliedByWS[ws]; ok {
-			return st, nil
-		}
-		return applied.State{Mark: -1}, nil
-	})
-	copied := true // made as an older AgentBus left it
-	seedReadyWS := func(tag string) (wsID, turnID string) {
-		t.Helper()
-		wsID = queue.NewID("ws_")
-		sID := "s_" + tag
-		if _, err := e.store.AppendOnce(event.Event{ID: "wc_" + wsID, Kind: event.WorkspaceCreated, Time: time.Now().UTC(),
-			Workspace: wsID, FolderRef: ref, Machine: machine, Sandbox: &copied, Mode: store.ModeCopy}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := e.store.AppendOnce(event.Event{ID: "sc_" + sID, Kind: event.SessionCreated, Time: time.Now().UTC(), Session: sID, Workspace: wsID}); err != nil {
-			t.Fatal(err)
-		}
-		j, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "",
-			queue.Spec{Session: ids.SessionID(sID), Workspace: ids.WorkspaceID(wsID), FolderRef: ref, Machine: machine, Harness: "claude", AgentID: "claude", AgentBox: "asker", Prompt: "work"},
-			queue.Links{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		// End j directly via Take/Start/End on onlineRunner.
-		for {
-			got, at, ok, _, err := e.q.Take(onlineRunner.ID, time.Minute, queue.LaneInteractive)
-			if err != nil || !ok {
-				t.Fatalf("take for %s: ok=%v err=%v", tag, ok, err)
-			}
-			if got.ID != j.ID {
-				// Requeue unexpected stopJob by ending only j; stopJob is on wsStop so skip isn't needed if created after.
-				t.Fatalf("took unexpected job %s instead of %s", got.ID, j.ID)
-			}
-			if _, _, err := e.q.Start(onlineRunner.ID, at.ID, at.Number, time.Minute); err != nil {
-				t.Fatal(err)
-			}
-			cs := strings.Repeat("a", 64)
-			if _, err := e.q.End(onlineRunner.ID, at.ID, at.Number, queue.Finish{
-				Status:    queue.Finished,
-				Session:   sID,
-				Result:    []byte(`{"changeset":"` + cs + `","checkpoint":"cp1"}`),
-				Workspace: &queue.Workspace{Kind: queue.WorkspaceCopy, FolderRef: ref},
-			}); err != nil {
-				t.Fatal(err)
-			}
-			var f applied.Fold
-			f.Started(j.Turn)
-			f.Changed(j.Turn, cs, "cp1")
-			appliedByWS[ids.WorkspaceID(wsID)] = f.State()
-			return wsID, j.Turn
-		}
-	}
-	wsApply, _ := seedReadyWS("apply")
-	wsDiscard, _ := seedReadyWS("discard")
-	wsUpdate, _ := seedReadyWS("update")
-	wsClose, _ := seedReadyWS("close")
-
-	// Seed two running turns for POST /api/v0/updates (one under a key to revoke, one under a live key).
-	mkRunningTurn := func(k MadeKey, tag string) string {
-		t.Helper()
-		wsID := queue.NewID("ws_")
-		sID := "s_upd_" + tag
-		j, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "",
-			queue.Spec{Session: ids.SessionID(sID), Workspace: ids.WorkspaceID(wsID), FolderRef: ref, Machine: machine, Harness: "claude", AgentID: "claude", AgentBox: "asker", Prompt: "upd"},
-			queue.Links{KeyID: k.ID, KeyName: k.Name})
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, at, ok, _, err := e.q.Take(onlineRunner.ID, time.Minute, queue.LaneInteractive)
-		if err != nil || !ok || got.ID != j.ID {
-			t.Fatalf("take running turn %s: got=%s want=%s ok=%v err=%v", tag, got.ID, j.ID, ok, err)
-		}
-		if _, _, err := e.q.Start(onlineRunner.ID, at.ID, at.Number, time.Minute); err != nil {
-			t.Fatal(err)
-		}
-		return j.Turn
-	}
-	updRevokeKey := makeKeyAs(t, e, token, "upd-revoke-key")
-	updLiveKey := makeKeyAs(t, e, token, "upd-live-key")
-	updRevokeTurn := mkRunningTurn(updRevokeKey, "rev")
-	updLiveTurn := mkRunningTurn(updLiveKey, "live")
-	e.api.cfg.RunnerTokens = fakeTurns(e.store, map[string]run.Grant{
-		"tok_upd_rev":  {Session: "s_upd_rev", Turn: updRevokeTurn, Root: "s_upd_rev", Policy: policy.Of(policy.Copy)},
-		"tok_upd_live": {Session: "s_upd_live", Turn: updLiveTurn, Root: "s_upd_live", Policy: policy.Of(policy.Copy)},
-	})
-
 	// Now create stopJob (stays queued in its own workspace).
 	wsStop := queue.NewID("ws_")
 	if _, err := e.store.AppendOnce(event.Event{ID: "wc_" + wsStop, Kind: event.WorkspaceCreated, Time: time.Now().UTC(),
@@ -1896,10 +1787,6 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 		"POST /api/v0/ons":                                {path: "/api/v0/ons", body: `{"event":"turn.completed","filter":{"session":"` + sMain + `"},"session":"` + sTarget + `"}`},
 		"DELETE /api/v0/ons/{id}":                         {path: "/api/v0/ons/" + onDel.ID},
 		"POST /api/v0/workspaces":                         {path: "/api/v0/workspaces", body: `{"folder_ref":"` + ref + `","machine":"` + machine + `","mode":"direct"}`},
-		"POST /api/v0/workspaces/{id}/discard":            {path: "/api/v0/workspaces/" + wsDiscard + "/discard"},
-		"POST /api/v0/workspaces/{id}/close":              {path: "/api/v0/workspaces/" + wsClose + "/close"},
-		"POST /api/v0/workspaces/{id}/update":             {path: "/api/v0/workspaces/" + wsUpdate + "/update"},
-		"POST /api/v0/workspaces/{id}/apply":              {path: "/api/v0/workspaces/" + wsApply + "/apply"},
 		"POST /api/v0/sessions":                           {path: "/api/v0/sessions", body: `{"workspace":"` + wsBase + `","agent":"` + string(agRun.ID) + `"}`},
 		"DELETE /api/v0/sessions/{id}/messages/{message}": {path: "/api/v0/sessions/" + sMsg + "/messages/" + string(msgPending.Links.Message)},
 		"PATCH /api/v0/sessions/{id}":                     {path: "/api/v0/sessions/" + sMain, body: `{"title":"renamed"}`},
@@ -1942,7 +1829,6 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 		"DELETE /api/v0/keys/{id}":                  {path: "/api/v0/keys/" + spareKey.ID},
 		"DELETE /api/v0/keys/{id}/signins/{signin}": {path: "/api/v0/keys/" + signIn.Key + "/signins/" + signIn.ID},
 		"PATCH /api/v0/keys/{id}":                   {path: "/api/v0/keys/" + patchKey.ID, body: `{"version":1,"policy":{"allow":[{"action":"read"}]}}`},
-		"POST /api/v0/updates":                      {path: "/api/v0/updates", turnToken: true},
 		"POST /api/v0/commands":                     {path: "/api/v0/commands", body: `{}`, retired: true},
 		"POST /api/v0/commands/{id}/stop":           {path: "/api/v0/commands/c_0123456789abcdef/stop", retired: true},
 	}
@@ -1952,7 +1838,7 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 		cases["DELETE "+p] = routeCase{path: p, retired: true}
 	}
 
-	return writeRoutes{e, cases, snapshotState, updRevokeKey}
+	return writeRoutes{e, cases, snapshotState}
 }
 
 // Recursive ServeHTTP dispatch through POST /api/v0/mcp (call_api -> DELETE
@@ -2051,8 +1937,7 @@ func TestATurnRevokesItsOwnKeyAlone(t *testing.T) {
 }
 
 // GET routes that enqueue runner jobs or append durable events must also check
-// the caller's maker chain: changes preview (job + changes.previewed append),
-// folder home-files (KindHome), and turn processes (KindProcesses).
+// the caller's maker chain: folder home-files (KindHome), and turn processes (KindProcesses).
 func TestGETWorkRoutesRefuseRevokedKey(t *testing.T) {
 	t.Parallel()
 	base := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
@@ -2108,16 +1993,6 @@ func TestGETWorkRoutesRefuseRevokedKey(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var pf applied.Fold
-	pf.Started(j.Turn)
-	pf.Changed(j.Turn, cs, "cp1")
-	e.q.ReadAppliedWith(func(ws ids.WorkspaceID) (applied.State, error) {
-		if ws == ids.WorkspaceID(wsID) {
-			return pf.State(), nil
-		}
-		return applied.State{Mark: -1}, nil
-	})
-
 	answerFolderJob := func(t *testing.T, kind string, beforeEnd func(), res queue.Result) <-chan error {
 		t.Helper()
 		done := make(chan error, 1)
@@ -2149,77 +2024,6 @@ func TestGETWorkRoutesRefuseRevokedKey(t *testing.T) {
 		}()
 		return done
 	}
-
-	t.Run("changes preview refused at handler entry and mid-preview before append", func(t *testing.T) {
-		gone := makeKeyAs(t, e, token, "prev-gone")
-		var seqBefore int64
-		rec := serveHooked(t, e, gone.Key, "GET", "/api/v0/workspaces/"+wsID+"/changes", "", nil, func() {
-			if code, raw := with(t, e, token, "DELETE", "/api/v0/keys/"+gone.ID, ""); code != http.StatusNoContent {
-				t.Fatalf("revoke: %d %s", code, raw)
-			}
-			seqBefore = e.store.Last()
-		})
-		if rec.Code != http.StatusUnauthorized {
-			t.Fatalf("GET changes (revoked at entry): %d %s, want 401", rec.Code, rec.Body.String())
-		}
-		if js, err := e.q.List(queue.DefaultTeam, queue.Filter{Kind: queue.KindPreview}, 10); err != nil || len(js) != 0 {
-			t.Fatalf("preview jobs after entry revoke: %d %v, want 0", len(js), err)
-		}
-		if e.store.Last() != seqBefore {
-			t.Fatalf("event appended after preview entry revoke: seq %d -> %d", seqBefore, e.store.Last())
-		}
-		if _, _, found, err := e.store.LatestPreview(wsID); err != nil || found {
-			t.Fatalf("preview event appended after entry revoke: found=%v err=%v", found, err)
-		}
-		// Direct queue revoke leaves r.Context() uncanceled so previews.enter
-		// succeeds and Queue.PreviewBy itself must refuse inside its tx.
-		directGone := makeKeyAs(t, e, token, "prev-direct-gone")
-		rec = serveHooked(t, e, directGone.Key, "GET", "/api/v0/workspaces/"+wsID+"/changes", "", nil, func() {
-			if _, err := e.q.RevokeKey(queue.DefaultTeam, directGone.ID); err != nil {
-				t.Fatalf("RevokeKey: %v", err)
-			}
-		})
-		if rec.Code != http.StatusUnauthorized {
-			t.Fatalf("GET changes (direct queue revoke at entry): %d %s, want 401", rec.Code, rec.Body.String())
-		}
-		if js, err := e.q.List(queue.DefaultTeam, queue.Filter{Kind: queue.KindPreview}, 10); err != nil || len(js) != 0 {
-			t.Fatalf("preview jobs after direct queue revoke: %d %v, want 0", len(js), err)
-		}
-
-		// Now revoke directly in the queue WHILE the preview job is running
-		// (after PreviewBy succeeded, before Store.Append(ChangesPreviewed)).
-		mid := makeKeyAs(t, e, token, "prev-mid")
-		p := queue.PreviewResult{Files: []queue.PreviewFile{{Path: "a.txt", Change: "modified"}}, Count: 1}
-		runnerDone := answerFolderJob(t, queue.KindPreview, func() {
-			if _, err := e.q.RevokeKey(queue.DefaultTeam, mid.ID); err != nil {
-				t.Errorf("RevokeKey mid-preview: %v", err)
-			}
-		}, queue.Result{Preview: &p})
-		code, raw := with(t, e, mid.Key, "GET", "/api/v0/workspaces/"+wsID+"/changes", "")
-		if err := testwait.Recv(t, "preview runner finishes", runnerDone); err != nil {
-			t.Fatal(err)
-		}
-		if code != http.StatusUnauthorized {
-			t.Fatalf("GET changes (revoked mid-preview): %d %s, want 401", code, raw)
-		}
-		if _, _, found, err := e.store.LatestPreview(wsID); err != nil || found {
-			t.Fatalf("changes.previewed appended despite mid-preview revoke: found=%v err=%v", found, err)
-		}
-
-		// Live control succeeds and stores changes.previewed.
-		live := makeKeyAs(t, e, token, "prev-live")
-		runnerDone = answerFolderJob(t, queue.KindPreview, nil, queue.Result{Preview: &p})
-		code, raw = with(t, e, live.Key, "GET", "/api/v0/workspaces/"+wsID+"/changes", "")
-		if err := testwait.Recv(t, "live preview runner finishes", runnerDone); err != nil {
-			t.Fatal(err)
-		}
-		if code != http.StatusOK {
-			t.Fatalf("GET changes (live): %d %s, want 200", code, raw)
-		}
-		if _, _, found, err := e.store.LatestPreview(wsID); err != nil || !found {
-			t.Fatalf("live changes.previewed not stored: found=%v err=%v", found, err)
-		}
-	})
 
 	t.Run("home-files refused at handler entry", func(t *testing.T) {
 		gone := makeKeyAs(t, e, token, "home-gone")

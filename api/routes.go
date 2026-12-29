@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/harness"
 	"github.com/staysup/agentbus/packages"
 	"github.com/staysup/agentbus/policy"
@@ -90,10 +89,6 @@ type route struct {
 	// query. The zero value, atNone, is a route of no session, or one whose
 	// handler finds it.
 	at int
-	// edits marks a change of what the copy of workspace {id} holds, beside its
-	// apply: the caller's edits must be able to land there (worksIn), once its
-	// policy has allowed the action.
-	edits bool
 	// self routes check their own token: the runner protocol, which takes
 	// the enrollment token or a runner's own token (package jobs). ServeHTTP
 	// hands them to Config.Jobs before its own token check.
@@ -209,7 +204,7 @@ var tags = []struct {
 	{name: "Turns", doc: "A turn is one message to an agent, its reply and its changes. An agent and a prompt are enough to start one; a folder is optional. Start it, wait for it, read its reply, its changes and its model calls, and stop it."},
 	{name: "Commands", doc: "A command is a long shell command, such as a 10 to 15 minute gate, that an agent's turn hands to AgentBus (the run_command tool) so the turn can end while it runs. It is a turn with no model, POST /api/v0/turns with command. It runs where the turn works, on the same files, once that turn has ended. Turns of that workspace do not wait for it, but in a session with no folder. Its end comes back to the turn's session as a new turn with its exit code and the end of its output. The routes here are removed and answer 410: read a command at GET /api/v0/turns/{id} and stop it with POST /api/v0/turns/{id}/stop."},
 	{name: "Sessions", doc: "A session is one line of work with one agent: its turns, in order. The first turn opens one by itself (POST /api/v0/turns). Read its history, search it, name it, or archive it, which archives the sessions it opened too."},
-	{name: "Workspaces", doc: "A workspace is where the turns of a session on a folder run: it holds the folder, the machine and the mode (direct: the folder as it is; copy: a copy behind a wall). A session with no folder has none. You rarely make one: a first turn that names a folder gets one from its agent's mode. Work in a copy reaches the folder only by an apply. A copy whose work is all applied or discarded is put away by itself after a quiet time; the next turn makes a fresh one."},
+	{name: "Workspaces", doc: "A workspace is where the turns of a session on a folder run: it holds the folder, the machine and the mode (direct: the folder as it is; copy, only on one from before 0.7.7). A session with no folder has none. You rarely make one: a first turn that names a folder gets one from its agent's mode."},
 	{name: "Agents", doc: "A saved agent is who does the work: a name, a role, a harness, how it reaches its model, the model, and a key of its own that says what it may do. A turn names one, by its id or its name. GET /api/v0/packages?kind=agent lists ready-made ones."},
 	{name: "Machines", doc: "The machines turns run on. Each machine's runner reports what it has in one report, read at GET /api/v0/runners/{id} and in each row of GET /api/v0/runners: its harnesses, its wall, its copies, its storage, its inventory, its folders and its traits. GET /api/v0/harnesses and GET /api/v0/folders are views of the same report. A machine is asked to act through one route, POST /api/v0/machine-actions, with the kind of action as data."},
 	{name: "Packages", doc: "A package is a named, versioned definition: a shortcut for the fields of one kind's create request. It runs nothing, holds no credential and grants nothing: the lines an agent package needs only narrow what its maker holds. Adding one is that kind's own create call with from, such as POST /api/v0/agents with from and with, under that call's own rules. The built-in packages come from the public registry repository, StaysUp/agentbus-registry, bundled into each release."},
@@ -382,31 +377,6 @@ var routes = slices.Concat([]route{
 			fail(403, "The caller's key does not let it remove an on of that session, or the on belongs to no key of the caller's or below it: error says which."),
 			fail(404, "This service keeps no queue, or no on has this id.")},
 		serve: (*API).removeOn},
-	{method: "GET", path: "/api/v0/turns/{id}/diff", op: "turnDiff", level: policy.Read, in: inTurn, res: policy.Session,
-		idDoc:   turnIDDoc,
-		tag:     "Turns",
-		summary: "Get a turn's diff summary",
-		doc: "What one turn did, in summary: its agent and timing, how many files it changed and its model and tool call counts (with usage, cost and per-model counts), and whether its changes were applied or discarded. Each list is on its own paged route, so none is cut here.\n\n" +
-			"files is the summary of the changed files (isolated, the checkpoints, the count); the files themselves page at GET /api/v0/turns/{id}/changes. model_calls summarises the model calls (count, usage, cost, per-model); they page at GET /api/v0/turns/{id}/calls. tools is the tool call count; they page at GET /api/v0/turns/{id}/tools, each with the commands it ran. files is null while the turn runs, for a turn that has not started (queued, or ended before it started, such as one that could not start), and for a turn this service did not run.",
-		query:     []param{{name: "session", doc: turnSessionDoc}},
-		replies:   []reply{ok(200, TurnDiff{}, "The turn's diff summary."), badRequest, fail(404, "No such turn."), storeFailed},
-		at:        atTurn,
-		wrappable: true,
-		serve:     (*API).turnDiff},
-	{method: "GET", path: "/api/v0/turns/{id}/changes", op: "turnChanges", level: policy.Read, in: inTurn, res: policy.Session,
-		idDoc:   turnIDDoc,
-		tag:     "Turns",
-		summary: "List a turn's file changes",
-		doc: "A page of the files the turn added, modified or deleted, sorted by path: the list the diff's files summary counts. Each file has its change, size and SHA-256, and, in an isolated copy, its own unified diff for small text files; a file with no diff whose content changed says diff_left_out.\n\n" +
-			"changes is empty while the turn runs, for a turn that has not started (queued, or ended before it started), and for a turn this service did not run. Page the earlier files (by path) with before set to the previous page's next_before.",
-		query: []param{
-			{name: "session", doc: turnSessionDoc},
-			{name: "before", doc: "Only files before this position: the next_before of the previous page.", integer: true, min: 1},
-			{name: "limit", doc: "Files per page. 100 when absent.", integer: true, min: 1, max: maxTurnLimit}},
-		replies:   []reply{ok(200, TurnChangesPage{}, "A page of the turn's file changes."), badRequest, fail(404, "No such turn."), storeFailed},
-		at:        atTurn,
-		wrappable: true,
-		serve:     (*API).turnChanges},
 	{method: "GET", path: "/api/v0/turns/{id}/calls", op: "turnCalls", level: policy.Read, in: inTurn, res: policy.Session,
 		idDoc:   turnIDDoc,
 		tag:     "Turns",
@@ -460,8 +430,8 @@ var routes = slices.Concat([]route{
 		tag:     "Turns",
 		summary: "Read a turn's record",
 		doc: "One turn's two halves in a single read, from the one event log: its machine half and its agent half, joined by the turn id.\n\n" +
-			"The machine half leads, in review order: files is the changeset the turn made (a copy's checkpoint; a direct-mode turn records commands only, so files is empty), without the per-file diffs that page at GET /api/v0/turns/{id}/changes; commands is each shell command the turn ran, as its tool calls reported it (a refused call is left out: it never ran), oldest first, with its output (the start inline up to a cap, the whole output on the tool call's tool.completed in the turn's events); network is each host it was refused when closed off. Then the agent half: model_calls, the turn's model calls in summary with their cost, paging at GET /api/v0/turns/{id}/calls.\n\n" +
-			"The files are the changeset and each command's output is capped, so the read stays small; stream more from the store and seq. This reads the record, so it needs no runner and works after the turn's session is gone.",
+			"The machine half leads, commands is each shell command the turn ran, as its tool calls reported it (a refused call is left out: it never ran), oldest first, with its output (the start inline up to a cap, the whole output on the tool call's tool.completed in the turn's events); network is each host it was refused when closed off. Then the agent half: model_calls, the turn's model calls in summary with their cost, paging at GET /api/v0/turns/{id}/calls.\n\n" +
+			"Each command's output is capped, so the read stays small; stream more from the store and seq. This reads the record, so it needs no runner and works after the turn's session is gone.",
 		query:     []param{{name: "session", doc: turnSessionDoc}},
 		replies:   []reply{ok(200, TurnRecord{}, "The turn's record."), badRequest, fail(404, "No such turn."), storeFailed},
 		at:        atTurn,
@@ -479,9 +449,6 @@ var routes = slices.Concat([]route{
 		at:        atTurn,
 		wrappable: true,
 		serve:     (*API).turnContext},
-	// Apply is a workspace operation, on POST /api/v0/workspaces/{id}/apply: a
-	// turn works in its workspace's copy, so its changes reach the folder only
-	// by an apply of the workspace. There is no per-turn apply route.
 	// B15: the review route is removed, and review_turn after it (12-28): a
 	// review is ask_agent with a prompt that names what to review, so core
 	// holds no review route, tool, kind, verdict or recipe. A review is a
@@ -521,132 +488,18 @@ var routes = slices.Concat([]route{
 	{method: "GET", path: "/api/v0/workspaces", op: "listWorkspaces", level: policy.Read, in: inItems, res: policy.Session,
 		tag:     "Workspaces",
 		summary: "List workspaces",
-		doc:     "Every workspace, newest first, each with its folder, machine, mode and apply state.",
+		doc:     "Every workspace, newest first, each with its folder, machine and mode.",
 		replies: []reply{ok(200, WorkspacesPage{}, "The workspaces."), storeFailed},
 		serve:   plain((*API).listWorkspaces)},
 	{method: "GET", path: "/api/v0/workspaces/{id}", op: "getWorkspace", level: policy.Read, in: inWorkspace, res: policy.Session,
 		tag:     "Workspaces",
 		summary: "Get a workspace",
 		idDoc:   "A workspace id (ws_ and 16 hex digits), as POST /api/v0/workspaces named it. Another shape gets 404.",
-		doc: "One workspace: its folder, folder reference, machine, mode, when it was created, its head turn (the latest with a changeset), the turn its latest apply went up to, when its latest action was a discard, and last_action: the newest outcome of an apply, discard, update or close, as the record holds it. Those four routes answer 202 before their work runs and name the event its outcome will be; GET /api/v0/workspaces/{id}/outcome reads it by that event. " +
+		doc: "One workspace: its folder, folder reference, machine, mode and when it was created. For one that was a copy, made before 0.7.7, last_action is the newest outcome of an apply, discard, update or close, as the record holds it. " +
 			"A workspace POST /api/v0/workspaces named while its typed folder is checked is 404 until the check makes it, and the 404 says it is still being made and names that check, the folder.check machine action to wait on; if the check is refused, the 404 says why.",
 		replies: []reply{ok(200, store.Workspace{}, "The workspace."), fail(404, "No such workspace. One still being made says so and names its folder check (GET /api/v0/machine-actions/{id}); one whose check was refused says why."), storeFailed},
 		at:      atWorkspace,
 		serve:   (*API).getWorkspace},
-	{method: "GET", path: "/api/v0/workspaces/{id}/outcome", op: "workspaceOutcome", level: policy.Read, in: inWorkspace, res: policy.Session,
-		tag:     "Workspaces",
-		summary: "Get a workspace action's outcome",
-		idDoc:   "A workspace id (ws_ and 16 hex digits). Another shape gets 404.",
-		doc: "The outcome of one apply, discard, update or close of the workspace, by the event its 202 named: workspace.applied, workspace.discarded, workspace.updated, workspace.closed or workspace.failed, as the record holds it. " +
-			"404 until the action has run. Poll this to wait for your own action: last_action on GET /api/v0/workspaces/{id} is only the newest, so a later action can replace yours there before you read it. A turn token reads the outcomes of a workspace as it reads the workspace.",
-		query:   []param{{name: "event", required: true, doc: "The event a workspace action's 202 named (evt_...). Required, sent once."}},
-		replies: []reply{ok(200, event.Event{}, "The outcome."), badRequest, fail(404, "No such workspace, or no outcome with this event yet."), storeFailed},
-		at:      atWorkspace,
-		serve:   (*API).workspaceOutcome},
-	{method: "POST", path: "/api/v0/workspaces/{id}/discard", op: "discardWorkspace", level: policy.Delete, in: inWorkspace, res: policy.Session,
-		tag:     "Workspaces",
-		summary: "Discard a workspace's unapplied changes",
-		idDoc:   "A workspace id (ws_ and 16 hex digits). Another shape gets 404.",
-		doc: "Drop a copy workspace's unapplied changes, including work whose end checkpoint or upload failed, or whose runner stopped before recording it: reset its copy to the last applied state, or to the folder as it was first copied when nothing was applied. The person's folder is never touched, and the conversation stays so the agent can try another way. Applied work stays in the copy, and so do files git ignores (node_modules and the like). Each session that worked in the copy is told of the reset, once, on its next agent turn (or only that its copy is a new one, when the copy was removed since): the words are in that turn's context.added, or in its turn.started's context when they go before its prompt. No body is read.\n\n" +
-			"One apply or discard runs per workspace, so a discard while an apply or discard of the workspace is still running or waiting is refused with 409. A running TURN does not refuse it: the discard waits behind the turn in the lane, and what it drops is worked out when it runs, so a turn that ran while it waited is dropped and marked too. Nothing unapplied answers 200 with already true.\n\n" +
-			"Otherwise the reply comes at once: 202 with state queued and event, the id the record gives the discard's outcome. Nothing waits for it to run. When it has, the record holds that event: workspace.discarded, with the turns it dropped (dropped_turns), or workspace.failed, with why the reset could not finish. A failed reset keeps the original files and checkpoints. An interrupted publication is recovered before the copy is used again; if recovery cannot finish, work is refused and the original copy stays saved on the runner. GET /api/v0/workspaces/{id}/outcome?event= reads it.",
-		replies: []reply{ok(200, DiscardState{}, "Nothing to do: already true, nothing was unapplied."),
-			ok(202, DiscardState{}, "Queued: event names the outcome the record will hold once the discard has run."),
-			badRequest,
-			jobKeyEnded, fail(404, "This service keeps no queue, or no such workspace."),
-			ok(409, DiscardState{}, "Refused: an apply or discard of the workspace is still running or waiting. Nothing was dropped."),
-			tooMany, fail(503, "The runner holding the copy has not been seen for a minute. Nothing was discarded."), storeFailed},
-		at: atWorkspace, edits: true,
-		serve: (*API).discardWorkspace},
-	{method: "POST", path: "/api/v0/workspaces/{id}/close", op: "closeWorkspace", level: policy.Delete, in: inWorkspace, res: policy.Session,
-		tag:     "Workspaces",
-		summary: "Close a workspace",
-		idDoc:   "A workspace id (ws_ and 16 hex digits). Another shape gets 404.",
-		doc: "Remove a copy workspace's copy to reclaim its disk. The person's folder is never touched. Close is reversible: the record and the turns stay, and the next turn finds no copy and, since Copy is retired (0.7.7), none is made: it ends failed with the words. Each session that worked in the old copy is told so, once, on its first turn in the new one: the words are in the turn's context.added, or in its turn.started's context when they go before its prompt. No body is read.\n\nA close is also how a workspace goes on when its copy is gone from its machine (removed by hand, or its disk lost). A turn then ends failed and says so, and no copy is made in its place: one made from the folder would undo work already applied. Turns not yet applied can still be applied, since their changes are kept on control. Apply what you want to keep, then close the workspace; it finishes with the copy already gone, and the next turn starts from a fresh copy.\n\n" +
-			"Like a discard, a close waits behind a running or queued turn in the workspace lane; changes not applied when it runs are dropped with the copy, so apply or discard them on the session first to keep them (the cockpit signals unapplied work). A finished close is a baseline reset: a later apply starts from the rebuilt copy's base, never the removed lineage. One apply, discard, update or close runs per workspace, so a close while one is still running or waiting is refused with 409. Every close joins the lane, even if an earlier close finished. It runs after preceding turns and succeeds if no copy remains.\n\n" +
-			"The reply comes at once: 202 with state queued and event, the id the record gives the close's outcome. Nothing waits for the close to run. When it has, the record holds that event: workspace.closed, and GET /api/v0/workspaces/{id} names the workspace closed until its next turn starts; or workspace.failed, with why, when the close did nothing and left the copy. Send it again then. GET /api/v0/workspaces/{id}/outcome?event= reads either. A copy is never left part removed for a turn to use: it is made unusable before any file of it goes. A close that cannot move the copy out of its place changes nothing: the copy stays whole with its record, the workspace stays open, and a close sent again tries again. Once the copy is moved, a close always finishes: what cannot be removed at once is removed when the runner starts. A copy a stopped Open or a stopped close left with no record is removed by the next close. A lock (Finder's Locked, chflags uchg) or a closed mode on the copy's files does not stop a close: they are cleared on the copy, never on the folder.\n\n" +
-			"A person rarely needs it: AgentBus puts a copy away by itself once its work is all applied or discarded and the workspace has been quiet for [workspaces] put_away_after_minutes (30 by default, 0 is off). It does the same as a close, and records workspace.closed with put_away. A workspace made from another's copy (from on POST /api/v0/workspaces) is put away as soon as a turn of it ends, while putting copies away is on: its changes are never applied. No copy is put away while it holds work whose checkpoint or upload failed; a later turn must record that work or a discard must reset the copy. Any other copy with work not applied is never put away; if anything happened in the workspace since, it does nothing and records workspace.kept with why.",
-		replies: []reply{ok(200, CloseState{}, "Nothing to do: already true, this workspace was permanently closed by an older build."),
-			ok(202, CloseState{}, "Queued: the close runs after what waits in the workspace lane; event names the outcome the record will hold once it has run."),
-			badRequest,
-			jobKeyEnded, fail(404, "This service keeps no queue, or no such workspace."),
-			ok(409, CloseState{}, "Refused: an apply, discard, update or close of the workspace is still running or waiting. Nothing was removed."),
-			tooMany, fail(503, "The runner holding the copy has not been seen for a minute. Nothing was closed."), storeFailed},
-		at: atWorkspace, edits: true,
-		serve: (*API).closeWorkspace},
-	{method: "POST", path: "/api/v0/workspaces/{id}/update", op: "updateWorkspace", level: policy.Write, in: inWorkspace, res: policy.Session,
-		tag:     "Workspaces",
-		summary: "Update a workspace's copy",
-		idDoc:   "A workspace id (ws_ and 16 hex digits). Another shape gets 404.",
-		doc: "Bring the person's folder as it is now into a copy workspace's copy, so the session's unapplied work sits on top of the folder and a later apply writes only that work. Use it when an apply was refused because the folder changed since the copy was made (another session applied, or the person edited). It is a three-way merge in the copy's private git: the last applied state as the base, the copy's work as one side, the folder now as the other. The person's folder is never written, only read. The body is optional: mode merge asks for a merge (below).\n\n" +
-			"The reply comes at once: 202 with state queued and event, the id the record gives the update's outcome. Nothing waits for the update to run. When it has, the record holds that event, and GET /api/v0/workspaces/{id}/outcome?event= reads it: workspace.updated with its result, or workspace.failed with why nothing was merged.\n\n" +
-			"A clean merge is result updated: the copy now holds both the folder's changes and the session's, and the next apply writes just the session's work. A real conflict (the same lines changed on both sides) is result conflict with the files in conflicts; nothing changed. Ignored files (node_modules and the like) are not merged.\n\n" +
-			"With mode merge, a conflict does not stop it: the copy gets each conflicting file with both sides between conflict markers, the folder baseline moves to the folder now, and the result is merged with the files in unresolved. The markers are labelled this session and your folder. The agent's next turn combines them; until an apply or discard finishes, an apply refuses, as a conflict, any file that still holds them, whatever its path (a rename or a later update does not carry one past it). A conflict markers cannot show (a file that is not text, a link, or one removed on one side) makes the merge change nothing: result conflict, with those files in unmergeable, so no side's change is lost. A merge with no conflict is an update. A path the merge could not write (a nested repository or an ignored file in the way), or a file of the copy your folder no longer ignores, is left as it is and named in left and unresolved, and an apply refuses it the same way.\n\n" +
-			"An update that stops part way (its runner stopped) is never undone: the next update or turn finishes and records it. Until then nothing of the workspace is applied: an apply answers 409 and says so. An update refused before it began, or that only met a conflict, holds up nothing. So an updated or merged result may name conflicts too: an earlier update was finished, and the folder as it is now, which conflicts, was not taken in. A merge is refused with 409 while a turn of the workspace runs or waits, so the markers land between turns.\n\n" +
-			"One apply, discard or update runs per workspace, so an update while one of them is still running or waiting is refused with 409. A running TURN does not refuse it: the update waits behind the turn in the lane, and what it folds is worked out when it runs. A workspace that works in the folder as it is answers 400, and so does one made from another workspace's copy, which never takes in the folder.",
-		body:    UpdateRequest{},
-		bodyOpt: true,
-		replies: []reply{ok(202, UpdateState{}, "Queued: event names the outcome the record will hold once the update has run."),
-			badRequest,
-			jobKeyEnded, fail(404, "This service keeps no queue, or no such workspace."),
-			ok(409, UpdateState{}, "Refused: an apply, discard or update of the workspace is still running or waiting, or (a merge) a turn of it is. Nothing changed."),
-			tooMany, fail(503, "The runner holding the copy has not been seen for a minute. Nothing changed."), storeFailed},
-		at: atWorkspace, edits: true,
-		serve: (*API).updateWorkspace},
-	{method: "GET", path: "/api/v0/workspaces/{id}/changes", op: "workspaceChanges", level: policy.Read, in: inWorkspace, res: policy.Session,
-		tag:     "Workspaces",
-		summary: "Preview a workspace's changes",
-		idDoc:   "A workspace id (ws_ and 16 hex digits). Another shape gets 404.",
-		doc: "A page of what applying the workspace's changes would do to the person's folder now, without writing anything: a preview of POST /api/v0/workspaces/{id}/apply, which applies every turn not applied yet.\n\n" +
-			"The preview is made by the apply's own code, on the runner of the folder's machine, and stops before the apply would write. Control stores it as a changes.previewed event, the one source, and this route serves and pages that event. A later request reuses the stored preview until the workspace changes (a new turn or apply) or ?fresh=true asks for a new one; previewed_at says when it was taken. While a running turn of the workspace has taken in the folder (update_files), no stored preview is reused: the request answers 409 until that turn ends, and a page pinned by event says stale. An apply always re-checks the folder itself.\n\n" +
-			"files is a page, sorted by path: each file the apply would write or remove, with its change (added, modified or deleted) against the folder now, how many lines it adds and removes, and its unified diff for small text files; a file with no diff says diff_left_out. count is every file. Page the rest with before set to the previous page's next_before and event set to the event id, so every page is of the same preview. truncated is set only when the stored preview kept fewer files than count because they were too many to send (some are not in the record at all); that is distinct from a page simply holding fewer than count, which next_before continues. " +
-			"conflicts lists each file the apply would refuse, with why: a file in the folder that is neither as it was at the start of the changes nor already as they leave it. Those files are in files too. " +
-			"unapplied is true when files or conflicts is not empty; turn is the turn to apply. When every change is applied, or the folder already holds them, unapplied is false and files is empty. " +
-			"A turn's changes reach the record when its job ends: turn.changed, then turn.ended, never before. So while a turn of the workspace has not ended and the record holds nothing unapplied, the route answers 409, not ready, rather than an empty preview: read it again on turn.ended. turn.completed, the end of one model reply within a turn, is not that moment. It answers 409 too when the record holds nothing unapplied but the copy may hold work no turn recorded, such as a command's: the next turn records it. Earlier unapplied turns are previewed as usual while a later one runs. " +
-			"A workspace that works in the folder as it is, not in an isolated copy, answers isolated false, with why; so does a closed workspace, whose copy is gone. A workspace made from another workspace's copy is never applied: it answers no files, with why. The reply waits up to 30 seconds for the folder's machine when a fresh preview is run.",
-		query: []param{
-			{name: "fresh", doc: "true runs a new preview instead of reusing the stored one: the Refresh on the changes view, and opening the apply view."},
-			{name: "event", doc: "The event id of a changes.previewed from a previous page: pages the same preview."},
-			{name: "before", doc: "Only files before this position: the previous page's next_before.", integer: true, min: 1},
-			{name: "limit", doc: "Files per page. 100 when absent.", integer: true, min: 1, max: maxTurnLimit}},
-		replies: []reply{ok(200, WorkspaceChangesPage{}, "A page of the preview."),
-			badRequest, jobKeyEnded, fail(404, "No such workspace."),
-			fail(409, "An apply of the workspace has not ended (ask again once it has), a running turn of it took in the folder (ask again once it ends), an update of it did not finish (update again or send a turn), a turn of it has not ended and nothing earlier is unapplied, so its changes are not ready (ask again on turn.ended), or the preview could not be made: error says why. Nothing was written."),
-			tooMany, fail(503, "The runner of the folder's machine has not been seen for a minute. Nothing was written."),
-			fail(504, "The folder's machine did not answer within 30 seconds. Nothing was written."), storeFailed},
-		at:    atWorkspace,
-		serve: (*API).workspaceChanges},
-	{method: "POST", path: "/api/v0/workspaces/{id}/apply", op: "applyWorkspace", level: policy.Write, in: inWorkspace, res: policy.Session,
-		tag:     "Workspaces",
-		summary: "Apply a workspace's changes",
-		idDoc:   "A workspace id (ws_ and 16 hex digits). Another shape gets 404.",
-		doc: "Put the workspace's unapplied file changes into the person's folder: the folder its copy was made from. A turn works in the workspace's copy, so its changes reach the person's folder only by an apply. The body is optional: {turn} applies up to that turn (it and every earlier unapplied turn); no body, or {}, applies up to the workspace's head turn.\n\n" +
-			"The apply writes each file the unapplied turns added or changed, and removes each one they deleted. " +
-			"Before it writes anything it checks every file in the folder: one that is neither as it was at the changes' start nor already as they leave it refuses the whole apply, " +
-			"with result refused and each file in conflicts with why. Nothing is written then, so the agent can read why and make another turn. " +
-			"Each file is looked at again just before the first write, and once more just before its own: one changed meanwhile refuses the apply in the same way, nothing written; " +
-			"one found changed after others were written ends it failed, files listing those written. A file already as the changes leave it is not written again, nor listed. " +
-			"A file is never looked up through a link in the folder, nor written through one. A turn may put a folder where a file or a link was, a file or a link where a folder was, or change only the case of a name. " +
-			"A folder makes way only when every file in it is one the changes remove. " +
-			"After an update's merge left conflict markers in the copy, and until an apply or discard finishes, a file that still holds them (<<<<<<< this session ... >>>>>>> your folder) is refused the same way, until the agent combines it; a workspace with no such merge never checks. A path an update a running turn asked for could not make as its merge has it (a folder in the way, a file changed while it wrote) is refused by the same check while the copy still holds what the update left there, until a turn changes it. " +
-			"An apply takes what turns have recorded: what a command (run_command) wrote is recorded by the next turn, so send one first. " +
-			"Applying again when nothing is unapplied is a no-op: 200 with already true. With no turn named, while a turn of the workspace has not ended and nothing earlier is unapplied, the answer is 409 instead: that turn's changes are not ready until turn.ended. So it is when the copy may hold work no turn recorded, such as a command's: the next turn records it. " +
-			"An apply that was refused may be asked for again. " +
-			"It runs on the runner of the folder's machine, in a place of its own, so it does not wait behind running turns, except one that took in the folder: from a turn's update_files until that turn ends, the workspace is not applied (409), since the turn's merges reach the record only at its end.\n\n" +
-			"The reply comes at once: 202 with state queued and event, the id the record gives the apply's outcome. Nothing waits for the apply to run. " +
-			"The same request again while that apply waits or runs makes no second one: it answers 202 with the same event. " +
-			"When it has run, the record holds that event, workspace.applied, and GET /api/v0/workspaces/{id}/outcome?event= reads it: its result (applied, refused or failed), the files written, and on a refusal each file in conflicts with its path and why. " +
-			"GET /api/v0/turns/{id}/diff shows the apply's state too. A workspace made from another workspace's copy is never applied: it answers 400.",
-		body:    ApplyRequest{},
-		bodyOpt: true,
-		replies: []reply{ok(200, ApplyState{}, "Nothing to do: already true, nothing was unapplied, and nothing more was written. files lists what the apply that covers it wrote, when there is one."),
-			ok(202, ApplyState{}, "Queued (or an apply of the same turn already waits or runs): event names the outcome the record will hold once it has run."),
-			badRequest,
-			jobKeyEnded, fail(404, "This service keeps no queue, or no such workspace, or the named turn is not this service's."),
-			fail(409, "An apply of an earlier turn of the workspace has not ended, a discard, update or close of it still waits or runs, a running turn of it took in the folder (update_files) and has not ended, an update of it did not finish and is not recorded (update again or send a turn), or, with no turn named, a turn of it has not ended and nothing earlier is unapplied. Nothing was queued."),
-			tooMany, fail(503, "The runner of the folder's machine has not been seen for a minute. Nothing was written and no apply was made."), storeFailed},
-		at:    atWorkspace,
-		serve: (*API).applyWorkspace},
 	{method: "POST", path: "/api/v0/sessions", op: "createSession", level: policy.Write, in: inBody, fresh: true, res: policy.Session,
 		tag:     "Sessions",
 		summary: "Create a session",
@@ -716,15 +569,15 @@ var routes = slices.Concat([]route{
 		doc: "Give a session a name, or archive it. Send title, archived, closed, or a mix.\n\n" +
 			"title stores a session.renamed with the new name and the old one. GET /api/v0/sessions then names the session by its latest rename; without one, by its first message. " +
 			"Earlier names stay in the record, as the session's events. A rename does not change the session's last activity.\n\n" +
-			"archived true archives the session: it leaves the default list (archived=true shows it), and its own home and its workspace's copy are removed from every machine that holds them. Work in the copy that was not applied goes with it, and nothing checks for it: apply it first to keep it. The person's folder is never touched. What happened in the session stays in the record, and so do its history and its name. A copy that another session of the workspace may still use, one that is not archived, stays until that one is archived too. So does the scratch of a session with no folder.\n\n" +
+			"archived true archives the session: it leaves the default list (archived=true shows it), and its own home is removed from every machine that holds it. The person's folder is never touched. What happened in the session stays in the record, and so do its history and its name. The scratch of a session with no folder goes too, once no open session works in it.\n\n" +
 			"The sessions below it are archived with it: those it opened by asking for work whose result comes back, and those they opened, at any depth. A command handed over with run_command is one. A session a turn opened with report none is below none, and neither is one a step of an automation's run opened: archive each by itself. The same rules hold for each. All the session.archived events are one write, and the event of a session below names, in archived_with, the session it went with. " +
-			"A copy or a scratch that only they share goes; one that an open session outside them uses stays. A key that may archive the session named needs no more for those below. Archiving an archived session still archives an open one below it. " +
-			"A session that a turn already sent opens later is not archived: it stays open, with the copy or scratch it works in.\n\n" +
+			"A scratch that only they share goes; one that an open session outside them uses stays. A key that may archive the session named needs no more for those below. Archiving an archived session still archives an open one below it. " +
+			"A session that a turn already sent opens later is not archived: it stays open, with the scratch it works in.\n\n" +
 			"A result never brings an archived session back. When work it asked for ends later, the result stays in the record, a delivery.refused says why, and no turn starts.\n\n" +
 			"The answer comes at once. Turns already sent run first; then each machine removes what it holds, or does so when it is back, and records files.removed with what went, the bytes, the reason (removed.reason) and the session.archived that decided it (removed.event). It works on any session the service knows -- through the record or, while its first turn is still queued, through the queue -- and is never refused for a running or queued turn.\n\n" +
 			"Only an API key archives a session: a turn token of any mode gets 403, and nothing of its request is done. " +
 			"AgentBus archives no session by itself.\n\n" +
-			"archived false brings the session back, for a turn token too, and so does a turn sent to it. It brings back that session only, not those archived with it. Its old home and copy do not come back: its next turn, which would need a new copy of the folder, ends failed (Copy is retired, 0.7.7), and for a session with no folder it runs in an empty scratch, and continues from AgentBus's record, or with the earlier turns as text for a harness whose own history was in the home. A turn in a new copy is told that it is new and that work not applied is not in it.\n\n" +
+			"archived false brings the session back, for a turn token too, and so does a turn sent to it. It brings back that session only, not those archived with it. Its old home does not come back: its next turn makes a new one, runs in an empty scratch when the session has no folder, and continues from AgentBus's record, or with the earlier turns as text for a harness whose own history was in the home.\n\n" +
 			"closed is retired: close is gone. closed true archives the session, as archived true does; closed false is refused. Send archived instead.",
 		body: SessionUpdate{},
 		replies: []reply{ok(200, Renamed{}, "Done."), badRequest,
@@ -1070,7 +923,7 @@ var routes = slices.Concat([]route{
 			"It trades for a sign-in of the key that makes the code, or, made by a turn, of that turn's agent's key. It is at permissions, for an API key and a turn alike. agentbus open does not call this: it asks the service through its socket in the data folder, which only the person's OS user can open, with a proof read from the data folder that no turn in the box can read, and which needs no key, so the person gets back in with every key revoked. A Copy turn's token gets 403, since the code trades for a sign-in that acts as a key; a Direct turn may make one, as it may make a key. Each code made is recorded as a signin.code_made event, never the code. No body is read.",
 		replies: []reply{ok(200, SignInCode{}, "The new code."), badRequest},
 		serve:   plain((*API).newSignInCode)},
-}, packageRoutes, commandRoutes, updateRoutes, runnerRoutes, settingsRoutes, subscriptionRoutes, keyRoutes(), secretRoutes, automationRoutes, integrationRoutes, integrationHTTPRoutes, apiKeyRoutes, []route{modelsRoute})
+}, packageRoutes, commandRoutes, runnerRoutes, settingsRoutes, subscriptionRoutes, keyRoutes(), secretRoutes, automationRoutes, integrationRoutes, integrationHTTPRoutes, apiKeyRoutes, []route{modelsRoute})
 
 // wholePaths are the routes' paths that hold no parameter.
 var wholePaths = map[string]bool{}

@@ -211,11 +211,6 @@ type API struct {
 	// turnWaits are the reads waiting for a turn to end (turnwait.go).
 	turnWaits turnWaits
 
-	// previews serialises running and storing a session's preview, so two GETs
-	// of its changes do not run two previews and race to store them: the second
-	// waits for the first and reuses its result (changes.go).
-	previews *sessionGate
-
 	// beforeServe, when set, runs right after the door and grant checks pass
 	// and before the route's handler runs: a test hook to land a revocation in
 	// that gap (routes.go).
@@ -298,9 +293,8 @@ func New(cfg Config) (*API, error) {
 	reg.SetDefaults(slices.Concat(defaultTools(tools, schemas), packaged, apps, calls))
 	a := &API{cfg: cfg, spec: desc, runnerSpec: runnerDesc,
 		registry: reg, routes: routeIndex(), byOp: opIndex(),
-		hosts:    []string{"127.0.0.1:" + cfg.Port, "localhost:" + cfg.Port, "[::1]:" + cfg.Port},
-		streams:  make(chan struct{}, MaxStreams),
-		previews: newSessionGate()}
+		hosts:   []string{"127.0.0.1:" + cfg.Port, "localhost:" + cfg.Port, "[::1]:" + cfg.Port},
+		streams: make(chan struct{}, MaxStreams)}
 	if cfg.Queue != nil {
 		cfg.Queue.ReadRunStoppedWith(a.runStopped)
 		cfg.Queue.StartRunsWith(a.runHooks())

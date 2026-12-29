@@ -898,18 +898,11 @@ func TestWhatMayBeCalledAgain(t *testing.T) {
 	if !slices.Equal(kept, []string{"stopRun", "stopTurn"}) {
 		t.Errorf("called again with no key: %v", kept)
 	}
-	x := newAutoEnv(t)
-	for _, act := range []string{"update", "discard", "close", "apply"} {
-		path := "/api/v0/workspaces/{inputs.x}/" + act
-		tool := `{"package":"one_tool","kind":"tool","version":1,"title":"T","description":"D.","inputs":{"type":"object","properties":{"x":{"type":"string"}},"required":["x"]},"call":{"method":"POST","path":"` + path + `"}}`
-		code, raw := with(t, x.env, token, "POST", "/api/v0/packages/check", tool)
-		if !strings.Contains(raw, "takes no idempotency_key") {
-			t.Errorf("a tool of %s: %d %s", path, code, raw)
-		}
-		step := callFile(`{method: POST, path: "/api/v0/workspaces/{steps.scan.session}/` + act + `"}`)
-		if code, raw := x.addAs(t, token, step, false); code != http.StatusBadRequest || !strings.Contains(raw, "steps[1].with.path") || !strings.Contains(raw, "takes no idempotency_key") {
-			t.Errorf("a step of %s: %d %s", path, code, raw)
-		}
+	// A route that is no stop and takes no key, which the API has none of now.
+	made := route{method: http.MethodPost, path: "/api/v0/things/{id}/make", op: "makeThing", level: policy.Write, body: struct{}{}}
+	rs[made.method+" "+made.path] = &made
+	if _, bad := packageRoute(rs, toolreg.Run{Method: made.method, Path: made.path}); bad == nil || !strings.Contains(bad.Why, "takes no idempotency_key") {
+		t.Errorf("a route that takes no key: %v, want it refused", bad)
 	}
 }
 
@@ -1497,24 +1490,20 @@ func TestAStepMakesNothingOnceItsKeyEnded(t *testing.T) {
 			t.Fatalf("stop: %d %s", code, raw)
 		}
 	}
-	// A run a key started, and one a turn did, for the route that is a turn's alone.
-	stopped, byKey := step(token)
+	stopped, atStop := step(token)
 	stop(stopped)
-	stopped, byTurn := step("tok_upd_live")
-	stop(stopped)
-	_, endedByKey := step(token)
-	_, endedByTurn := step("tok_upd_live")
+	_, atEnd := step(token)
 	if _, err := e.q.RevokeKey(queue.DefaultTeam, adds.ID); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
-		name          string
-		byKey, byTurn *caller
-		code          int
-		why           string
+		name string
+		who  *caller
+		code int
+		why  string
 	}{
-		{"its automation's key ended", endedByKey, endedByTurn, http.StatusForbidden, keyEndedWhy},
-		{"its run was stopped", byKey, byTurn, http.StatusConflict, runOver},
+		{"its automation's key ended", atEnd, http.StatusForbidden, keyEndedWhy},
+		{"its run was stopped", atStop, http.StatusConflict, runOver},
 	} {
 		for i := range routes {
 			rt := &routes[i]
@@ -1525,18 +1514,12 @@ func TestAStepMakesNothingOnceItsKeyEnded(t *testing.T) {
 			switch rt.op {
 			case "mcp": // a way to the other routes
 				continue
-			case "askUpdate": // refused to every turn before this is asked: none works in a copy
-				continue
 			case "integrationPost", "integrationGitPost": // sends, and makes nothing: the edge's (TestAStopFindsEveryStepAtWork)
 				continue
 			}
 			t.Run(c.name+"/"+rt.op, func(t *testing.T) {
 				if !there {
 					t.Fatal("no request for this route: add one to newWriteRoutes")
-				}
-				who := c.byKey
-				if tc.turnToken {
-					who = c.byTurn
 				}
 				before := x.state()
 				r := httptest.NewRequest(rt.method, tc.path, strings.NewReader(tc.body))
@@ -1548,7 +1531,7 @@ func TestAStepMakesNothingOnceItsKeyEnded(t *testing.T) {
 					r.Header.Set(k, v)
 				}
 				rec := httptest.NewRecorder()
-				e.api.route(rec, r.WithContext(context.WithValue(r.Context(), stepKey{}, who)), who.Grant)
+				e.api.route(rec, r.WithContext(context.WithValue(r.Context(), stepKey{}, c.who)), c.who.Grant)
 				if rec.Code != c.code || !strings.Contains(rec.Body.String(), c.why) {
 					t.Errorf("%d %s, want %d: %s", rec.Code, rec.Body.String(), c.code, c.why)
 				}

@@ -90,11 +90,9 @@ var clockAllowed = map[string]int{
 	"cmd/agentbus/userns_linux.go": 1,
 	// Waits in control's API: folder, fork and diff waits (likely guesses), polls.
 	"api/api.go":       4, // its default clock; a refused body's read deadline; the stream's ping (a pace)
-	"api/changes.go":   1,
 	"api/harnesses.go": 1,
 	"api/homefiles.go": 1,
 	"api/models.go":    1, // a call to the outside (real)
-	"api/turndiff.go":  2,
 	// The gateway: its default clock, a call's limit, the relay's dial retry.
 	"gateway/gateway.go": 5,
 	"gateway/relayed.go": 3,

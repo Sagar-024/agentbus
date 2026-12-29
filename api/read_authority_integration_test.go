@@ -122,7 +122,7 @@ func TestTurnTokenReadsWhatItsKeyMay(t *testing.T) {
 	release(dir, "coord")
 	rtok := tokenOf(t, dir, "reviewer")
 	reads("reviewer", rtok, "GET", "/api/v0/turns/"+builder.Turn)
-	reads("reviewer", rtok, "GET", "/api/v0/turns/"+builder.Turn+"/diff")
-	reads("reviewer", rtok, "GET", "/api/v0/turns/"+builder.Turn+"/changes")
+	reads("reviewer", rtok, "GET", "/api/v0/turns/"+builder.Turn+"/record")
+	reads("reviewer", rtok, "GET", "/api/v0/turns/"+builder.Turn+"/tools")
 	reads("reviewer", rtok, "GET", "/api/v0/sessions/"+builder.Session+"/events")
 }

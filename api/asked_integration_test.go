@@ -1006,10 +1006,10 @@ func TestAskedAgentReadsTheTurnThatAsked(t *testing.T) {
 		t.Error("the child's environment names who asked")
 	}
 	args, _ := os.ReadFile(filepath.Join(dir, "args-child"))
-	// The line names who asked and points the agent at the changes route
+	// The line names who asked and points the agent at the tool calls route
 	// through call_api.
 	for _, want := range []string{"from session " + root.Session + ", turn " + root.Turn,
-		`read_api "/api/v0/turns/` + root.Turn + "/changes?session=" + root.Session} {
+		`read_api "/api/v0/turns/` + root.Turn + "/tools?session=" + root.Session} {
 		if !strings.Contains(string(args), want) {
 			t.Errorf("the child's instructions do not name %s: %s", want, args)
 		}

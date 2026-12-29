@@ -63,7 +63,7 @@ type Workspace struct {
 	// LastAction is the newest outcome of an apply, discard, update or close
 	// of the workspace, as the record holds it. The routes answer before the
 	// work runs and name the outcome's id; this is where a caller reads it.
-	LastAction *event.Event `json:"last_action,omitempty" doc:"The newest outcome of an apply, discard, update or close of the workspace, as the record holds it: workspace.applied (applied, refused with the files and why, or failed), workspace.discarded, workspace.updated (updated, merged or conflict, with the files), workspace.closed, or workspace.failed (the action did nothing, and why). Those routes answer 202 before the work runs and name the event it will be; read your own by that event with GET /api/v0/workspaces/{id}/outcome, since a later action replaces this one. Absent when the workspace has had none."`
+	LastAction *event.Event `json:"last_action,omitempty" doc:"The newest outcome of an apply, discard, update or close of the workspace, as the record holds it: workspace.applied (applied, refused with the files and why, or failed), workspace.discarded, workspace.updated (updated, merged or conflict, with the files), workspace.closed, or workspace.failed (the action did nothing, and why). Absent when the workspace has had none."`
 }
 
 // WorkspaceFolder is one folder of a workspace.

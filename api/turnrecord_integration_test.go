@@ -13,11 +13,9 @@ import (
 	"github.com/staysup/agentbus/settings"
 )
 
-// A sandbox turn that ran commands and changed a file reads back both halves in
-// one call: the files it changed (an isolated checkpoint), the commands it ran
-// with their output (from its tool calls), and the network it was refused,
-// beside the agent half's model calls. The file half is the turn's real
-// changeset; the tool and network events are the record as the gateway writes
+// A turn reads back both halves in one call: the commands it ran with their output
+// (from its tool calls) and the network it was refused, beside the agent half's
+// model calls. The tool and network events are the record as the gateway writes
 // them, joined to the turn by its id.
 func TestTurnRecordBothHalves(t *testing.T) {
 	t.Parallel()
@@ -63,11 +61,7 @@ func TestTurnRecordBothHalves(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &rec); err != nil {
 		t.Fatal(err)
 	}
-	// Machine half: a turn in the folder as it is records no files.
-	if len(rec.Files) != 0 {
-		t.Fatalf("files %+v", rec.Files)
-	}
-	// Then the commands it ran, with their output.
+	// The machine half: the commands it ran, with their output.
 	if len(rec.Commands) != 2 || rec.Commands[0].Line != "echo hi" || rec.Commands[0].Output != "hi\n" ||
 		rec.Commands[1].Line != "cat a.txt" || rec.Commands[1].Output != "one\nTWO\n" {
 		t.Fatalf("commands %+v", rec.Commands)
@@ -82,9 +76,8 @@ func TestTurnRecordBothHalves(t *testing.T) {
 	}
 }
 
-// While the turn's job has not ended, the record reads state running with empty
-// files — never finished with empty files, which would contradict /diff and
-// /turns/{id} while the runner is still checkpointing.
+// While the turn's job has not ended, the record reads state running, as
+// /turns/{id} does.
 func TestTurnRecordRunningState(t *testing.T) {
 	t.Parallel()
 	perm := filepath.Join(t.TempDir(), settings.PolicyFile)
@@ -104,8 +97,5 @@ func TestTurnRecordRunningState(t *testing.T) {
 	}
 	if rec.State != "working" {
 		t.Fatalf("state %q, want running", rec.State)
-	}
-	if len(rec.Files) != 0 {
-		t.Fatalf("a running turn has no checkpoint yet; files %+v", rec.Files)
 	}
 }

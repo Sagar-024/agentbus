@@ -448,10 +448,8 @@ func (a *API) callerFor(g run.Grant) *caller {
 }
 
 // allow is the one door: it asks policy.Decide whether r's grant may do rt's
-// action on the object r names (askOf), and says why not. For a route that
-// changes what a copy holds (route.edits) it then asks whether the caller's
-// edits may land there (worksIn). The request it returns carries the caller,
-// for the handler.
+// action on the object r names (askOf), and says why not. The request it returns
+// carries the caller, for the handler.
 func (a *API) allow(w http.ResponseWriter, r *http.Request, rt *route, id string, g run.Grant) (*http.Request, bool) {
 	c, step := r.Context().Value(stepKey{}).(*caller)
 	if !step {
@@ -474,9 +472,6 @@ func (a *API) allow(w http.ResponseWriter, r *http.Request, rt *route, id string
 			return nil, false
 		}
 	case !c.decideAsk(a, w, ask):
-		return nil, false
-	}
-	if rt.edits && !a.mayWorkIn(w, c, ids.WorkspaceID(id), turnEditsRefused) {
 		return nil, false
 	}
 	return r.WithContext(context.WithValue(r.Context(), callerKey{}, c)), true

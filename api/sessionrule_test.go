@@ -214,7 +214,7 @@ func TestSessionRuleHoldsOnEveryRouteOfItsPlace(t *testing.T) {
 			}
 		}
 	}
-	if n < 20 {
+	if n < 17 {
 		t.Fatalf("only %d routes of a session's place: the table changed under this test", n)
 	}
 }

@@ -2367,11 +2367,11 @@ func askedLine(asked *event.Origin, tools, apart, sameScratch, ownScratch bool) 
 		return who
 	}
 	get := `read_api "%s"`
-	changes := fmt.Sprintf(get, "/api/v0/turns/"+asked.Turn+"/changes?session="+asked.Session)
+	did := fmt.Sprintf(get, "/api/v0/turns/"+asked.Turn+"/tools?session="+asked.Session)
 	list := fmt.Sprintf(get, "/api/v0/turns?session="+asked.Session)
 	return who + " Your own turn's origin says so too (" + fmt.Sprintf(get, "/api/v0/turns") + "). Your folder may not hold its changes. " +
-		"To read what that turn changed, with each file's diff, use:\n" + changes +
-		"\nIts changes are empty while that turn still runs; read it again once its state is no longer running. " +
+		"To read what that turn did, its edits and commands with what they answered, use:\n" + did +
+		"\nMore of it is there once that turn's state is no longer running. " +
 		"That session's earlier turns: " + list
 }
 

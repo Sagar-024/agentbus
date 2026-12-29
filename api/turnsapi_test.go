@@ -198,22 +198,12 @@ func TestAFailedTurnThatNeverStartedHasEmptyLists(t *testing.T) {
 		path  string
 		check func(map[string]any) string
 	}{
-		{"/diff", func(m map[string]any) string {
-			mc, _ := m["model_calls"].(map[string]any)
-			tools, _ := m["tools"].(map[string]any)
-			if m["state"] != "failed" || m["files"] != nil || m["duration_ms"] != nil || mc["count"] != 0.0 || tools["count"] != 0.0 {
-				return "want failed, null files and duration, no calls"
-			}
-			return ""
-		}},
-		{"/changes", emptyPage("changes")},
 		{"/calls", emptyPage("calls")},
 		{"/tools", emptyPage("calls")},
 		{"/record", func(m map[string]any) string {
-			files, _ := m["files"].([]any)
 			cmds, _ := m["commands"].([]any)
-			if m["state"] != "failed" || files == nil || len(files) != 0 || cmds == nil || len(cmds) != 0 {
-				return "want failed, no files, no commands"
+			if m["state"] != "failed" || cmds == nil || len(cmds) != 0 {
+				return "want failed, no commands"
 			}
 			return ""
 		}},

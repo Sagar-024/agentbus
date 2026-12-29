@@ -244,18 +244,12 @@ func TestOpenAPINamesTools(t *testing.T) {
 		t.Errorf("start turn still names ask_agent as a route tool; it is an app now: %s", b)
 	}
 	// The read-tool copies retired in 0.6 (B12): the read routes name no tool.
-	for _, p := range []string{"/api/v0/turns/{id}/diff", "/api/v0/turns/{id}/changes"} {
+	for _, p := range []string{"/api/v0/turns/{id}/calls", "/api/v0/turns/{id}/tools"} {
 		op := doc.Paths.Value(p).Get
 		b, _ := json.Marshal(op.Extensions["x-agentbus-tools"])
 		if strings.Contains(string(b), "turn_") {
 			t.Errorf("%s still names a tool: %s", p, b)
 		}
-	}
-	// The removed write route copies no longer name a tool.
-	op = doc.Paths.Value("/api/v0/workspaces/{id}/apply").Post
-	b, _ = json.Marshal(op.Extensions["x-agentbus-tools"])
-	if strings.Contains(string(b), "apply_turn") {
-		t.Errorf("apply still names apply_turn: %s", b)
 	}
 }
 

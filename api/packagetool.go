@@ -77,8 +77,7 @@ func packageRoute(routes map[string]*route, call toolreg.Run) (*route, *packages
 // was done, after a restart of this service say, and the work is done once. It
 // is the one rule of it, for a tool package's call and an automation's step's:
 // a read, or a route that takes idempotency_key, which AgentBus sets
-// (packageRequest, callOf). An id in the path is no such promise: a second
-// POST /workspaces/{id}/update queues a second update.
+// (packageRequest, callOf). An id in the path is no such promise.
 //
 // The exceptions are the two stops. A stop makes nothing and names the one
 // thing it stops, so there is nothing newer for a second one to reach: stopTurn
