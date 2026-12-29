@@ -235,7 +235,7 @@ guide says what each one means.
 | Every model call recorded | yes | yes | yes | yes | no model calls |
 | AgentBus builds each turn's history (own replay) | yes | yes | yes | no: the vendor's own resume | not needed |
 | A note reaches a running turn | yes | yes | yes | at the next turn's start | no |
-| Can ask other agents, review, run_command | yes | yes | yes | yes | no |
+| Can ask other agents, run_command | yes | yes | yes | yes | no |
 | Can be the reviewer (asked with ask_agent) | yes | yes | yes | yes | no: it has no model to read a turn |
 | Turned off by AgentBus | its own subagents and agent messaging: it asks with `ask_agent` | its own subagents, ChatGPT apps and plugins | its own subagents | nothing: it cannot turn off its own subagents | none |
 | Known limits | its Chrome browser does not run, since it needs the tool's own sign-in | does not run in the box in a folder that holds AgentBus's own data folder | gets no instructions, only AgentBus's tools; below a git repository's root it runs without edits, since OpenCode would edit the whole repository | gets no instructions, only AgentBus's tools; it cannot turn off its own subagents | runs one command line; an agent starts one with run_command, you with a "!" line |
