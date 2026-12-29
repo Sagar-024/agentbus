@@ -450,7 +450,7 @@ func hasName(list []string, n string) bool {
 func TestXProcAnIntegrationAddedThenConfigured(t *testing.T) {
 	t.Parallel()
 	f := addedEdgeFixture(t)
-	st, rep := f.turnOf(t, saveAgentOf(t, f.x, "Copier", "direct"), "direct")
+	st, rep := f.turnOf(t, saveAgentOf(t, f.x, "Copier", "boxed"), "direct")
 	call := func() (string, bool) {
 		return callText(mcpCall(t, rep.ToolsBase, rep.ToolsToken, "tools/call", map[string]any{"name": "github_get_me", "arguments": map[string]any{}}))
 	}
@@ -498,7 +498,7 @@ func TestXProcGitHubThroughTheEdge(t *testing.T) {
 	added := struct{ Remote string }{f.remote}
 	release := f.release
 
-	copier := saveAgentOf(t, x, "Copier", "direct")
+	copier := saveAgentOf(t, x, "Copier", "boxed")
 	turn := func() (turnStart, fakeReport) { return f.turnOf(t, copier, "direct") }
 	has := hasName
 	st, rep := turn()
@@ -763,7 +763,7 @@ func TestXProcTurnPushesByItsURL(t *testing.T) {
 	if f.remote != remote {
 		t.Fatalf("the add's remote: %q, want the path %q", f.remote, remote)
 	}
-	st, rep := f.turnOf(t, saveAgentOf(t, f.x, "Copier", "direct"), "direct")
+	st, rep := f.turnOf(t, saveAgentOf(t, f.x, "Copier", "boxed"), "direct")
 	var url string
 	for _, kv := range rep.Env {
 		if k, v, _ := strings.Cut(kv, "="); k == "AGENTBUS_URL" {

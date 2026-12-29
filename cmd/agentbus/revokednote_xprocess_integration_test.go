@@ -94,7 +94,7 @@ func TestXProcHeldNoteOfAnEndedAgentsKey(t *testing.T) {
 	x.setModelKey("openrouter", testORKey)
 	x.setAgentEnv(c.firstVar+"="+c.first, "ABTEST_FAKE_WAIT="+gate, "ABTEST_FAKE_WAIT_PROMPT=one", "ABTEST_FAKE_STEPS="+string(steps))
 	x.addRunner("far", t.TempDir())
-	session, _ := sessionIn(t, x, x.folders()[0], "direct")
+	session, _ := sessionIn(t, x, x.folders()[0])
 	code, raw := x.post("/api/v0/keys", map[string]any{"name": "leaked"})
 	var key struct{ ID, Key string }
 	if code != http.StatusCreated || json.Unmarshal(raw, &key) != nil || key.Key == "" || key.ID == "" {

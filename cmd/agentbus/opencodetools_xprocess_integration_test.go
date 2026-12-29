@@ -33,7 +33,7 @@ func TestXProcOpencodeAllowsOnlyAgentBusTools(t *testing.T) {
 	x.setAgentEnv("ABTEST_FAKE_OUT="+report, "ABTEST_FAKE_STDOUT=done")
 	x.addRunner("far", t.TempDir())
 	fs := x.folders()
-	code, st := x.startTurnX(map[string]any{"agent": ag.ID, "folder_ref": fs[0].Ref, "machine": fs[0].Machine, "prompt": "hello", "isolate": false})
+	code, st := x.startTurnX(map[string]any{"agent": ag.ID, "folder_ref": fs[0].Ref, "machine": fs[0].Machine, "prompt": "hello"})
 	if code/100 != 2 || st.Turn == "" {
 		t.Fatalf("start: %d %+v", code, st)
 	}

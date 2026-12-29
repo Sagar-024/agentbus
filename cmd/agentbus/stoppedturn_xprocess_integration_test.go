@@ -21,14 +21,14 @@ import (
 // has not heard, since its heartbeats are held, and its agent still works: no call
 // of an integration, no git and no relayed model call of it leaves control, and the
 // turn beside it goes on. Once the runner hears, the stopped turn ends canceled,
-// and its record and its changes arrive.
+// and its record arrives.
 func TestXProcAStoppedTurnSendsNothingAndStillEnds(t *testing.T) {
 	t.Parallel()
 	turnSendsNothing(t, "")
 }
 
 // So it is with a turn whose key ends while it works, but that it is not stopped: it
-// completes, and its record and its changes arrive.
+// completes, and its record arrives.
 func TestXProcATurnOfAnEndedKeySendsNothingAndCompletes(t *testing.T) {
 	t.Parallel()
 	turnSendsNothing(t, "asks")
@@ -71,7 +71,7 @@ func turnSendsNothing(t *testing.T, ends string) {
 	x.setModelKey("openrouter", "sk-or-v1-CONTROL-KEY-FAKE-STOP-0123456789")
 	agents := map[string]string{}
 	for _, name := range []string{"OR", "A", "B", "C"} {
-		agents[name] = x.saveCopyAgent(map[string]any{"mode": "direct", "name": name, "harness": "claude",
+		agents[name] = boxedAgent(t, x, map[string]any{"name": name, "harness": "claude",
 			"access": "openrouter", "model": "anthropic/claude-haiku-5-5", "key_env": "AB_TEST_OR_KEY"})
 	}
 	type caller struct {

@@ -35,7 +35,7 @@ func TestXProcTurnEventIdentity(t *testing.T) {
 	caller, worker, reviewer := save("caller", "claude"), save("worker", "claude"), save("reviewer", "codex")
 	fs := x.folders()
 	code, root := x.startTurnX(map[string]any{"agent": caller, "folder_ref": fs[0].Ref, "machine": fs[0].Machine,
-		"prompt": "hello", "isolate": true})
+		"prompt": "hello"})
 	if code/100 != 2 || root.Turn == "" {
 		t.Fatalf("start turn: %d %+v", code, root)
 	}

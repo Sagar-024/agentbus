@@ -75,7 +75,7 @@ func TestXProcOpenCodeVersionGateUsesRunnerProbe(t *testing.T) {
 			f := x.folders()[0]
 			code, turn := x.startTurnX(map[string]any{
 				"agent": agent.ID, "folder_ref": f.Ref, "machine": f.Machine,
-				"prompt": "check the runner's version", "isolate": false,
+				"prompt": "check the runner's version",
 			})
 			if code != http.StatusAccepted || turn.Turn == "" {
 				t.Fatalf("start OpenCode turn: %d %+v", code, turn)

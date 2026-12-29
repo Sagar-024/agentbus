@@ -63,7 +63,7 @@ func TestXProcATurnNamesItsMachine(t *testing.T) {
 	f := x.folders()[0]
 	x.addRunner("near", t.TempDir())
 
-	session, ws := sessionIn(t, x, f, "direct")
+	session, ws := sessionIn(t, x, f)
 	code, runs := x.startTurnX(map[string]any{"session": session, "agent": "claude", "prompt": "hold"})
 	if code/100 != 2 {
 		t.Fatalf("the first turn: %d %+v", code, runs)

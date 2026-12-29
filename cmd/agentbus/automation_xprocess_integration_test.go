@@ -628,7 +628,7 @@ func TestXProcACommandStep(t *testing.T) {
 			t.Fatalf("add %s: %d %s", name, code, raw)
 		}
 	}
-	session, _ := sessionIn(t, x, x.folders()[0], "direct")
+	session, _ := sessionIn(t, x, x.folders()[0])
 	lead := boxAgent(t, x, "Lead", "")
 	x.waitTurnEnd(startAs(t, x, x.tok, session, lead, "add it").Turn, queue.TurnCompleted)
 	if b, err := os.ReadFile(filepath.Join(dir, "added")); err != nil || !strings.HasPrefix(string(b), "201 ") {

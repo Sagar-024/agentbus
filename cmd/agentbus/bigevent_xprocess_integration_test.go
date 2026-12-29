@@ -117,7 +117,7 @@ func bigReplies(t *testing.T, x *xproc, session string) {
 func bigTurn(t *testing.T, x *xproc) turnStart {
 	t.Helper()
 	fs := x.folders()
-	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder_ref": fs[0].Ref, "machine": fs[0].Machine, "prompt": "big", "isolate": false})
+	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder_ref": fs[0].Ref, "machine": fs[0].Machine, "prompt": "big"})
 	if code/100 != 2 || st.Turn == "" {
 		t.Fatalf("turn: %d %+v", code, st)
 	}

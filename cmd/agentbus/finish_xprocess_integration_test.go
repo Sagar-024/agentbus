@@ -50,7 +50,7 @@ func (f *finishRunner) turn(t *testing.T, prompt string) string {
 	t.Helper()
 	fs := f.x.folders()
 	code, st := f.x.startTurnX(map[string]any{"agent": "claude", "folder_ref": fs[0].Ref, "machine": fs[0].Machine,
-		"prompt": prompt, "isolate": true})
+		"prompt": prompt})
 	if code/100 != 2 || st.Turn == "" {
 		t.Fatalf("start: %d %+v", code, st)
 	}

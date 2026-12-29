@@ -581,9 +581,6 @@ func (x *xproc) startTurnX(body map[string]any) (int, turnStart) {
 	if body["session"] == nil && (body["folder_ref"] != nil || body["folder"] != nil) {
 		// A first turn works in the folder itself.
 		wsBody := map[string]any{"mode": "direct"}
-		if v, ok := body["isolate"].(bool); ok {
-			wsBody["mode"] = modeWord(v)
-		}
 		for from, to := range map[string]string{"folder": "folder", "folder_ref": "folder_ref", "machine": "machine", "mode": "mode"} {
 			if v, ok := body[from]; ok {
 				wsBody[to] = v
@@ -608,7 +605,7 @@ func (x *xproc) startTurnX(body map[string]any) (int, turnStart) {
 		nb := map[string]any{"session": sc.Session}
 		for k, v := range body {
 			switch k {
-			case "folder", "folder_ref", "machine", "connector", "isolate", "read_only", "mode":
+			case "folder", "folder_ref", "machine", "connector", "read_only", "mode":
 			default:
 				nb[k] = v
 			}
@@ -673,7 +670,7 @@ func TestXProcRunnerForwardsRecord(t *testing.T) {
 	}
 
 	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder_ref": fs[0].Ref,
-		"machine": fs[0].Machine, "prompt": "hello", "isolate": false})
+		"machine": fs[0].Machine, "prompt": "hello"})
 	if code/100 != 2 || st.Session == "" {
 		t.Fatalf("POST /api/v0/turns: %d %+v", code, st)
 	}
@@ -738,7 +735,7 @@ func TestXProcRunnerAgentAsksAnother(t *testing.T) {
 	fs := x.folders()
 
 	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder_ref": fs[0].Ref,
-		"machine": fs[0].Machine, "prompt": "ask someone", "isolate": false})
+		"machine": fs[0].Machine, "prompt": "ask someone"})
 	if code/100 != 2 || st.Session == "" {
 		t.Fatalf("POST /api/v0/turns: %d %+v", code, st)
 	}
@@ -798,7 +795,7 @@ func TestXProcEachVendorPathReachesOnlyItsVendor(t *testing.T) {
 	fs := x.folders()
 	run := func(agent string) {
 		code, st := x.startTurnX(map[string]any{"agent": agent, "folder_ref": fs[0].Ref,
-			"machine": fs[0].Machine, "prompt": "hi", "isolate": false})
+			"machine": fs[0].Machine, "prompt": "hi"})
 		if code/100 != 2 || st.Session == "" {
 			t.Fatalf("%s turn: %d %+v", agent, code, st)
 		}

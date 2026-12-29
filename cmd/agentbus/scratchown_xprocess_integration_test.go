@@ -28,7 +28,7 @@ func TestXProcScratchOwnOpensOnTheAskersMachine(t *testing.T) {
 	x.addRunner("one", folder)
 	x.addRunner("two")
 	f := x.folders()[0]
-	session, _ := sessionIn(t, x, f, "direct")
+	session, _ := sessionIn(t, x, f)
 	asker := startAs(t, x, x.tok, session, lead, "ask it")
 	if state, why := waitEndedState(t, x, asker.Turn); state != queue.TurnCompleted {
 		t.Fatalf("the asking turn: %s %q", state, why)

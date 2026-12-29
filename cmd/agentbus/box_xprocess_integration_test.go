@@ -65,7 +65,7 @@ func TestXProcTheBoxInTheFolder(t *testing.T) {
 	run := func(agent string) (session, turn, state, why string) {
 		t.Helper()
 		_ = os.Remove(made)
-		session, _ = sessionIn(t, x, f, "direct")
+		session, _ = sessionIn(t, x, f)
 		turn = startAs(t, x, x.tok, session, agent, "hi").Turn
 		state, why = waitEndedState(t, x, turn)
 		return session, turn, state, why
@@ -135,7 +135,7 @@ func TestXProcACommandTakesItsTurnsBox(t *testing.T) {
 			x.setAgentEnv("ABTEST_FAKE_MCP_PROMPT=run it", "ABTEST_FAKE_MCP="+string(args), "ABTEST_FAKE_MCP_OUT="+out, "ABTEST_FAKE_WALL_LOG="+log)
 			folder, outside := realTemp(t), realTemp(t)
 			x.addRunner("far", folder)
-			session, _ := sessionIn(t, x, x.folders()[0], "direct")
+			session, _ := sessionIn(t, x, x.folders()[0])
 			st := startAs(t, x, x.tok, session, boxAgent(t, x, "Lead", box), "run it")
 			if state, why := waitEndedState(t, x, st.Turn); state != queue.TurnCompleted {
 				t.Fatalf("the asking turn: %s %q", state, why)
@@ -208,7 +208,7 @@ func TestXProcAJobThatSaysNothingIsBoxed(t *testing.T) {
 	t.Cleanup(srv.Close)
 	x.addRunnerVia(srv.URL, "far", realTemp(t))
 	waitWallReport(t, x, "far")
-	session, _ := sessionIn(t, x, x.folders()[0], "direct")
+	session, _ := sessionIn(t, x, x.folders()[0])
 	st := startAs(t, x, x.tok, session, boxAgent(t, x, "Open", "none"), "hi")
 	state, why := waitEndedState(t, x, st.Turn)
 	if l := wallLevelOf(t, x, session, st.Turn); state != queue.TurnCompleted || l != "copy" {
@@ -256,7 +256,7 @@ func TestXProcARunnerWithNoBoxInPlaceNeverGetsABoxedTurn(t *testing.T) {
 	}
 	start := func(name, box string) string {
 		t.Helper()
-		session, _ := sessionIn(t, x, xFolder{Ref: ref, Machine: machine}, "direct")
+		session, _ := sessionIn(t, x, xFolder{Ref: ref, Machine: machine})
 		return startAs(t, x, x.tok, session, boxAgent(t, x, name, box), "hi").Turn
 	}
 	boxed, open := start("Boxed", ""), start("Open", "none")

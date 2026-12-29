@@ -147,7 +147,7 @@ func TestAgentModelChangeKeepsClaudeHistory(t *testing.T) {
 	agent := saveAgentModel(t, svc, tok, fields)
 
 	ownEnv(t).Setenv("ABTEST_FAKE_BODY", freshClaudeBody("one"))
-	session, _ := startRunDirect(t, svc, tok, agent, claudeResultA)
+	session, _ := startRun(t, svc, tok, agent, claudeResultA)
 	first := firstTurnOf(t, svc, session)
 	setAgentModel(t, svc, tok, agent, fields, "claude-y")
 

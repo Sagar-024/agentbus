@@ -206,7 +206,7 @@ func TestXProcAskOfACopyWorkerOnAFolderIsRefused(t *testing.T) {
 	folder := t.TempDir()
 	x, lead, _, _ := askedEnv(t, folder, "do the work")
 	fs := x.folders()
-	code, st := x.startTurnX(map[string]any{"agent": lead, "folder_ref": fs[0].Ref, "machine": fs[0].Machine, "prompt": "ask someone", "isolate": false})
+	code, st := x.startTurnX(map[string]any{"agent": lead, "folder_ref": fs[0].Ref, "machine": fs[0].Machine, "prompt": "ask someone"})
 	if code/100 != 2 {
 		t.Fatalf("the lead's turn: %d %+v", code, st)
 	}

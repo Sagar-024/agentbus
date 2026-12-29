@@ -50,7 +50,7 @@ func TestXProcSavedTreeStopsAShellAfterARestart(t *testing.T) {
 	rn := x.startSweepRunner(t, home, folder)
 	x.waitFolders(1)
 	f := x.folders()[0]
-	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder_ref": f.Ref, "machine": f.Machine, "prompt": "work", "isolate": true})
+	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder_ref": f.Ref, "machine": f.Machine, "prompt": "work"})
 	if code/100 != 2 || st.Turn == "" {
 		t.Fatalf("turn: %d %+v", code, st)
 	}

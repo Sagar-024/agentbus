@@ -56,7 +56,7 @@ func upgradeFromV070(t *testing.T, keepSignIn bool) {
 	f := x.folders()[0]
 	machine := f.Machine
 	code, one := x.startTurnX(map[string]any{"agent": "claude", "folder_ref": f.Ref, "machine": machine,
-		"prompt": "one", "isolate": true})
+		"prompt": "one"})
 	if code/100 != 2 || one.Turn == "" {
 		t.Fatalf("turn one: %d %+v", code, one)
 	}
@@ -137,7 +137,7 @@ func upgradeFromV070(t *testing.T, keepSignIn bool) {
 		t.Fatalf("the folder's machine after the upgrade: %s, want %s", f.Machine, machine)
 	}
 	code, three := x.startTurnX(map[string]any{"agent": "claude", "folder_ref": f.Ref, "machine": machine,
-		"prompt": "three", "isolate": true})
+		"prompt": "three"})
 	if code/100 != 2 || three.Turn == "" {
 		t.Fatalf("turn three: %d %+v", code, three)
 	}

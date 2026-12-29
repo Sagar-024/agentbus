@@ -180,23 +180,16 @@ func waitClosedN(t *testing.T, svc *service, session string, n int) []runEvent {
 // turn between two of postTurn's polls, and the reply then says finished.
 func startRun(t *testing.T, svc *service, tok, agent, stdout string) (string, string) {
 	t.Helper()
-	return startRunIn(t, svc, tok, agent, stdout, true)
+	return startRunIn(t, svc, tok, agent, stdout)
 }
 
-// startRunDirect is startRun in a Direct session: for a test of how the
-// person's rules reach a harness, which a Copy session has none of.
-func startRunDirect(t *testing.T, svc *service, tok, agent, stdout string) (string, string) {
-	t.Helper()
-	return startRunIn(t, svc, tok, agent, stdout, false)
-}
-
-func startRunIn(t *testing.T, svc *service, tok, agent, stdout string, isolate bool) (string, string) {
+func startRunIn(t *testing.T, svc *service, tok, agent, stdout string) (string, string) {
 	t.Helper()
 	ownEnv(t).Setenv("ABTEST_FAKE_STDOUT", stdout)
 	ownEnv(t).Setenv("ABTEST_FAKE_EXIT", "0")
 	release := filepath.Join(t.TempDir(), "release")
 	ownEnv(t).Setenv("ABTEST_FAKE_WAIT", release)
-	out, _ := postRunRunning(t, svc, tok, map[string]any{"agent": agent, "folder": t.TempDir(), "isolate": isolate, "prompt": "one"})
+	out, _ := postRunRunning(t, svc, tok, map[string]any{"agent": agent, "folder": t.TempDir(), "prompt": "one"})
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}

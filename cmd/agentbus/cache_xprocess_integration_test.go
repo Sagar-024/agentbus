@@ -32,7 +32,7 @@ func TestXProcAnAgentsCacheStaysWarm(t *testing.T) {
 		Sh string `json:"sh"`
 	}
 	steps := map[string][]step{}
-	for _, n := range []string{"a-scratch", "b-scratch", "c-folder", "d-copy", "e-other", "f-asks"} {
+	for _, n := range []string{"a-scratch", "b-scratch", "c-folder", "d-again", "e-other", "f-asks"} {
 		steps[n] = []step{{Sh: mark(n)}}
 	}
 	raw, _ := json.Marshal(steps)
@@ -40,9 +40,9 @@ func TestXProcAnAgentsCacheStaysWarm(t *testing.T) {
 	answer := filepath.Join(t.TempDir(), "mcp-out")
 	x.setAgentEnv("ABTEST_FAKE_STEPS="+string(raw), "ABTEST_FAKE_MCP_PROMPT=f-asks", "ABTEST_FAKE_MCP="+string(command), "ABTEST_FAKE_MCP_OUT="+answer)
 	x.addRunner("far", folder)
-	in := func(agent, mode, prompt string) {
+	in := func(agent, prompt string) {
 		t.Helper()
-		body := map[string]any{"folder_ref": folders.Ref(folder), "machine": x.folders()[0].Machine, "agent": agent, "prompt": prompt, "isolate": mode == "copy"}
+		body := map[string]any{"folder_ref": folders.Ref(folder), "machine": x.folders()[0].Machine, "agent": agent, "prompt": prompt}
 		code, st := x.startTurnX(body)
 		if code/100 != 2 {
 			t.Fatalf("%s: %d %+v", prompt, code, st)
@@ -60,8 +60,8 @@ func TestXProcAnAgentsCacheStaysWarm(t *testing.T) {
 	}
 	firstOf(t, x, one, "a-scratch")
 	firstOf(t, x, one, "b-scratch")
-	in(one, "", "c-folder")
-	in(one, "copy", "d-copy")
+	in(one, "c-folder")
+	in(one, "d-again")
 	firstOf(t, x, two, "e-other")
 	firstOf(t, x, one, "f-asks")
 	if state, why := waitEndedState(t, x, commandOf(t, answer)); state != queue.TurnCompleted {
@@ -70,10 +70,10 @@ func TestXProcAnAgentsCacheStaysWarm(t *testing.T) {
 	saw("a-scratch", "")
 	saw("b-scratch", "a-scratch")
 	saw("c-folder", "a-scratch b-scratch")
-	saw("d-copy", "a-scratch b-scratch c-folder")
+	saw("d-again", "a-scratch b-scratch c-folder")
 	saw("e-other", "")
-	saw("f-asks", "a-scratch b-scratch c-folder d-copy")
-	saw("g-command", "a-scratch b-scratch c-folder d-copy f-asks")
+	saw("f-asks", "a-scratch b-scratch c-folder d-again")
+	saw("g-command", "a-scratch b-scratch c-folder d-again f-asks")
 
 	caches := cachesIn(workOf(x.runnerHomes["far"]))
 	if dirs, _ := os.ReadDir(caches); len(dirs) != 2 {

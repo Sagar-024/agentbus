@@ -748,7 +748,7 @@ func TestRunnerHomePerSession(t *testing.T) {
 		}
 		return ""
 	}
-	first := map[string]any{"agent": ag["id"], "folder_ref": ns.ref, "machine": ns.connector, "isolate": true}
+	first := map[string]any{"agent": ag["id"], "folder_ref": ns.ref, "machine": ns.connector}
 	first["prompt"] = "first of A"
 	a, repA := turn(first)
 	homeA := homeOf(repA)

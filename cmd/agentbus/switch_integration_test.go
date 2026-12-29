@@ -73,7 +73,7 @@ func TestSwitchAgentPerMessage(t *testing.T) {
 
 	// Turn 1: Claude Code on OpenRouter, one model call.
 	ownEnv(t).Setenv("ABTEST_FAKE_CALL", "1")
-	code, out, raw := postRun(t, svc, tok, map[string]any{"agent": ds, "folder": folder, "isolate": false, "prompt": "first question"})
+	code, out, raw := postRun(t, svc, tok, map[string]any{"agent": ds, "folder": folder, "prompt": "first question"})
 	if code != http.StatusAccepted {
 		t.Fatalf("turn 1: %d %s", code, raw)
 	}

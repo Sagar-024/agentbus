@@ -15,10 +15,10 @@ import (
 	"github.com/staysup/agentbus/testwait"
 )
 
-// What a remote turn may do is its agent's key's lines, and its mode only where
-// its edits land, with control and the runner two processes: a Copy agent's key
-// forbids an apply, a Direct agent's does not, each reads the other's session,
-// and the turn in a copy closes no workspace but its own.
+// What a remote turn may do is its agent's key's lines, and its place only where
+// its edits land, with control and the runner two processes: a key that forbids an
+// apply is refused one, each turn reads the other's session, and a turn in a
+// scratch changes no workspace.
 func TestXProcModeReachesTheRemoteTurn(t *testing.T) {
 	t.Parallel()
 	x := startServer(t, "claude")
@@ -43,12 +43,15 @@ func TestXProcModeReachesTheRemoteTurn(t *testing.T) {
 	}
 	// turn starts a held turn on the far runner and answers its session, its
 	// workspace and its token, once the agent has it.
-	turn := func(agent string, isolate bool) (session, workspace, tok string) {
+	turn := func(agent string, inFolder bool) (session, workspace, tok string) {
 		t.Helper()
 		os.Remove(report)
 		os.Remove(release)
-		code, st := x.startTurnX(map[string]any{"agent": agent, "folder_ref": fs[0].Ref, "machine": fs[0].Machine,
-			"prompt": "hello", "isolate": isolate})
+		body := map[string]any{"agent": agent, "prompt": "hello"}
+		if inFolder {
+			body["folder_ref"], body["machine"] = fs[0].Ref, fs[0].Machine
+		}
+		code, st := x.startTurnX(body)
 		if code/100 != 2 || st.Turn == "" {
 			t.Fatalf("start turn: %d %+v", code, st)
 		}
@@ -64,7 +67,7 @@ func TestXProcModeReachesTheRemoteTurn(t *testing.T) {
 				Mode      string `json:"mode"`
 			} `json:"session"`
 		}
-		if code != 200 || json.Unmarshal(raw, &view) != nil || view.Session.Workspace == "" {
+		if code != 200 || json.Unmarshal(raw, &view) != nil || (view.Session.Workspace == "") == inFolder {
 			t.Fatalf("the session: %d %s", code, raw)
 		}
 		return st.Session, view.Session.Workspace, rep.ToolsToken
@@ -90,31 +93,29 @@ func TestXProcModeReachesTheRemoteTurn(t *testing.T) {
 		})
 	}
 
-	copier, lead := saveAgentOf(t, x, "Copier", "direct"), saveAgentOf(t, x, "Lead", "direct")
-	copySession, copyWS, copyTok := turn(copier, true)
-	line := keyOfAgent(t, x, copier) + " forbid applyWorkspace"
-	if code, out := as(copyTok, "POST", "/api/v0/workspaces/"+copyWS+"/apply"); code != 403 || !strings.Contains(out, line) {
-		t.Fatalf("the Copy agent's apply of its own copy: %d %s, want 403 by %q", code, out, line)
-	}
-	end(copySession)
-
-	directSession, directWS, directTok := turn(lead, false)
-	if code, out := as(directTok, "GET", "/api/v0/sessions/"+copySession); code != 200 {
-		t.Fatalf("the Direct turn reads a session on its machine: %d %s", code, out)
-	}
-	// Its key allows an apply, of a workspace its session did not make too.
-	if code, out := as(directTok, "POST", "/api/v0/workspaces/"+copyWS+"/apply"); code == 403 {
-		t.Fatalf("the Direct turn's apply of a copy: %d %s", code, out)
-	}
+	builder, lead := saveAgentOf(t, x, "Builder", "boxed"), saveAgentOf(t, x, "Lead", "direct")
+	directSession, directWS, directTok := turn(lead, true)
 	end(directSession)
 
-	// A turn in a copy reads another session, and closes no workspace but its own.
-	again, _, tok := turn(copier, true)
-	if code, out := as(tok, "GET", "/api/v0/sessions/"+directSession); code != 200 {
-		t.Fatalf("the Copy turn reads the Direct one's session: %d %s", code, out)
+	// A turn in a scratch reads another session, and changes no workspace.
+	scratchSession, _, scratchTok := turn(builder, false)
+	line := keyOfAgent(t, x, builder) + " forbid applyWorkspace"
+	if code, out := as(scratchTok, "POST", "/api/v0/workspaces/"+directWS+"/apply"); code != 403 || !strings.Contains(out, line) {
+		t.Fatalf("an apply by a key that forbids it: %d %s, want 403 by %q", code, out, line)
 	}
-	if code, out := as(tok, "POST", "/api/v0/workspaces/"+directWS+"/close"); code != 403 || !strings.Contains(out, "changes only its own copy") {
-		t.Fatalf("the Copy turn closes the folder's workspace: %d %s, want 403", code, out)
+	if code, out := as(scratchTok, "GET", "/api/v0/sessions/"+directSession); code != 200 {
+		t.Fatalf("the turn in a scratch reads the other session: %d %s", code, out)
+	}
+	if code, out := as(scratchTok, "POST", "/api/v0/workspaces/"+directWS+"/close"); code != 403 || !strings.Contains(out, "changes only its own copy") {
+		t.Fatalf("the turn in a scratch closes the folder's workspace: %d %s, want 403", code, out)
+	}
+	end(scratchSession)
+	if code, _ := as(directTok, "GET", "/api/v0/sessions/"+scratchSession); code != 401 {
+		t.Fatalf("the ended turn's token: %d, want 401", code)
+	}
+	again, _, tok := turn(lead, true)
+	if code, out := as(tok, "GET", "/api/v0/sessions/"+scratchSession); code != 200 {
+		t.Fatalf("the Direct turn reads the scratch's session: %d %s", code, out)
 	}
 	end(again)
 }

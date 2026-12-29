@@ -76,7 +76,7 @@ func TestXProcRevokedTurnDrawsNoRelayedKey(t *testing.T) {
 	first := x.tok
 	x.tok = child.Key
 	code, st := x.startTurnX(map[string]any{"agent": ag.ID, "folder_ref": fs[0].Ref, "machine": fs[0].Machine,
-		"prompt": "hi", "isolate": false})
+		"prompt": "hi"})
 	x.tok = first
 	if code/100 != 2 || st.Turn == "" {
 		t.Fatalf("start the turn: %d %+v", code, st)

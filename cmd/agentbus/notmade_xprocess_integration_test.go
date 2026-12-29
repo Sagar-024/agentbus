@@ -61,7 +61,7 @@ func TestXProcTerminalSessionTurnsEndFailed(t *testing.T) {
 	}
 
 	// A made session whose only turn is a shell line.
-	code, line := x.startTurnX(map[string]any{"agent": "shell", "folder": folder, "prompt": "echo line-ran-first", "isolate": false})
+	code, line := x.startTurnX(map[string]any{"agent": "shell", "folder": folder, "prompt": "echo line-ran-first"})
 	if code != http.StatusAccepted {
 		t.Fatalf("the line: %d %+v", code, line)
 	}

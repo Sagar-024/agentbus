@@ -65,7 +65,7 @@ func TestXProcRefusalBringsTheWallHint(t *testing.T) {
 	x.addRunner("far", t.TempDir())
 	fs := x.folders()
 	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder_ref": fs[0].Ref, "machine": fs[0].Machine,
-		"prompt": "one", "isolate": true})
+		"prompt": "one"})
 	if code/100 != 2 || st.Session == "" || st.Turn == "" {
 		t.Fatalf("POST /api/v0/turns: %d %+v", code, st)
 	}
