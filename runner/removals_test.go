@@ -367,6 +367,31 @@ func TestARefusedTurnLeavesNoEmptyScratch(t *testing.T) {
 	}
 }
 
+// A scratch swapped for a link to an empty folder outside is not taken for an empty
+// scratch: the link, its target and the scratch's mark all stay.
+func TestAScratchSwappedForALinkIsLeft(t *testing.T) {
+	r, _ := scratchRunner(t)
+	at := tried(r, scratchTurnOf(rmSession, rmSession, 5))
+	if res := r.useScratch(at); res != nil {
+		t.Fatalf("no scratch: %+v", res)
+	}
+	dir, outside := filepath.Join(r.cfg.Scratch, rmSession), t.TempDir()
+	mark := r.orderPath(scratchMark(rmSession))
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, dir); err != nil {
+		t.Fatal(err)
+	}
+	r.dropEmptyScratch(at)
+	if fi, err := os.Lstat(dir); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link was removed: %v", err)
+	}
+	if !isThere(outside) || !isThere(mark) {
+		t.Errorf("the folder outside there %v, the mark there %v", isThere(outside), isThere(mark))
+	}
+}
+
 // scratchTurnOf is a turn of session in owner's scratch, made at the record's
 // place seq.
 func scratchTurnOf(session, owner string, seq int64) queue.Job {
