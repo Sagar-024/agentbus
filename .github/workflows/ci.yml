@@ -135,8 +135,9 @@ jobs:
         run: sh tools/ci-realbox.sh
 
       # tools/launch-check.sh on this checkout's own build: install.sh, up, a
-      # session, a copy, a review and an apply through the public API, with a
-      # fake claude. It installs in a scratch folder, whose path can have no
+      # first Direct session whose turn writes in the project, a review of it,
+      # and a Copy workspace refused (Copy is retired, 0.7.7), through the
+      # public API, with a fake claude. It installs in a scratch folder, whose path can have no
       # profile, so a shell only root can change gets the profile, and what
       # it starts keeps it (packaging/apparmor/agentbus).
       - name: The launch check, on this checkout

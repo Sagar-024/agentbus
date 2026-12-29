@@ -117,7 +117,7 @@ func TestTheRefusalsShape(t *testing.T) {
 	mid := keyWith(t, e, token, "mid", `"policy":{"forbid":[{"action":"startTurn","on":"Agent::Poster"}]}`)
 	low := keyWith(t, e, mid.Key, "low", "")
 	saveAgentBody(t, e, `{"name":"Poster","harness":"claude","access":"subscription","mode":"direct","box":"none"}`)
-	drafter := saveAgentBody(t, e, `{"name":"Drafter","harness":"claude","access":"subscription","mode":"copy"}`)
+	drafter := saveCopyAgent(t, e, `{"name":"Drafter","harness":"claude","access":"subscription","mode":"copy"}`).ID
 	sess := e.newSession(t, t.TempDir(), true)
 	root := low.Inherits[1]
 	turn := startTurnAs(t, e, low.Key, sess, drafter)
@@ -155,8 +155,8 @@ func TestStartTurnIsDecidedOnTheAgent(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	writer := saveAgentBody(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`)
-	other := saveAgentBody(t, e, `{"name":"Other","harness":"claude","access":"subscription","mode":"copy"}`)
+	writer := saveCopyAgent(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`).ID
+	other := saveCopyAgent(t, e, `{"name":"Other","harness":"claude","access":"subscription","mode":"copy"}`).ID
 	mine, theirs := e.newSession(t, t.TempDir(), true), e.newSession(t, t.TempDir(), true)
 	k := keyWith(t, e, token, "asks the writer", `"policy":{"allow":[{"action":"startTurn","on":"Agent::Writer"}],"forbid":[{"action":"startTurn","on":"Session::`+mine+`"}]}`)
 	startTurnAs(t, e, k.Key, mine, writer)
@@ -266,7 +266,7 @@ func TestMakingAKeyIsCovered(t *testing.T) {
 	if code, raw := with(t, e, k.Key, "POST", "/api/v0/turns", `{"session":"`+sess+`","agent":"claude","prompt":"x"}`); code != http.StatusForbidden {
 		t.Errorf("before the agent exists: %d %s", code, raw)
 	}
-	id := saveAgentBody(t, e, `{"name":"dev-a","harness":"claude","access":"subscription","mode":"copy"}`)
+	id := saveCopyAgent(t, e, `{"name":"dev-a","harness":"claude","access":"subscription","mode":"copy"}`).ID
 	startTurnAs(t, e, k.Key, sess, id)
 	// createKey is decided on the name too.
 	named := keyWith(t, e, token, "names", `"policy":{"allow":[{"action":"createKey","on":"Key::ci-*"}]}`)
@@ -283,8 +283,8 @@ func TestReadingKeysAndAgents(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	saveAgentBody(t, e, `{"name":"Seen","harness":"claude","access":"subscription","mode":"copy"}`)
-	saveAgentBody(t, e, `{"name":"Hidden","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveCopyAgent(t, e, `{"name":"Seen","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveCopyAgent(t, e, `{"name":"Hidden","harness":"claude","access":"subscription","mode":"copy"}`)
 	a := keyWith(t, e, token, "a", "")
 	b := keyWith(t, e, a.Key, "b", "")
 	k := keyWith(t, e, token, "k", `"policy":{"allow":[{"action":"listKeys"},{"action":"getKey","on":"Key::a"},{"action":"listAgents"}],"forbid":[{"action":"read","on":"Agent::Hidden"}]}`)
@@ -415,7 +415,7 @@ func TestAnAgentIsMadeWithItsLines(t *testing.T) {
 	maker := keyWith(t, e, token, "maker", `"policy":{"allow":[{"action":"createAgent"},{"action":"read"}]}`)
 	post := func(who, policy string) (int, string) {
 		t.Helper()
-		return with(t, e, who, "POST", "/api/v0/agents", `{"name":"New","harness":"claude","access":"subscription","mode":"copy","policy":`+policy+`}`)
+		return with(t, e, who, "POST", "/api/v0/agents", `{"name":"New","harness":"claude","access":"subscription","mode":"direct","policy":`+policy+`}`)
 	}
 	before := len(e.api.cfg.Agents.List())
 	if code, raw := post(maker.Key, `{"allow":[{"action":"write"}]}`); code != http.StatusForbidden || !strings.Contains(raw, "allow[0]: "+maker.ID+" does not cover write") || !strings.Contains(raw, `"action":"createAgent"`) {
@@ -492,7 +492,7 @@ func TestARunningTurnKeepsItsLines(t *testing.T) {
 	said := map[string]bool{}
 	for path, body := range map[string]string{
 		"/api/v0/keys":   `{"name":"late"}`,
-		"/api/v0/agents": `{"name":"Late","harness":"claude","access":"subscription","mode":"copy"}`,
+		"/api/v0/agents": `{"name":"Late","harness":"claude","access":"subscription","mode":"direct"}`,
 		"/api/v0/turns":  `{"session":"` + sess + `","prompt":"more"}`,
 	} {
 		who := "tok_" + turn
@@ -661,7 +661,13 @@ func TestACopyAgentsTurnMakesNoKey(t *testing.T) {
 	withAgents(t, e)
 	jobTurnTokens(e)
 	for mode, want := range map[string]int{"copy": http.StatusForbidden, "direct": http.StatusCreated} {
-		agent := saveAgentBody(t, e, `{"name":"`+mode+`","harness":"claude","access":"subscription","mode":"`+mode+`"}`)
+		body := `{"name":"` + mode + `","harness":"claude","access":"subscription","mode":"` + mode + `"}`
+		var agent ids.AgentID
+		if mode == "copy" {
+			agent = saveCopyAgent(t, e, body).ID // saved before Copy was retired
+		} else {
+			agent = saveAgentBody(t, e, body)
+		}
 		sess := e.newSession(t, t.TempDir(), mode != "direct")
 		turn := startTurnOf(t, e, sess, agent)
 		code, raw := with(t, e, "tok_"+turn, "POST", "/api/v0/keys", `{"name":"by `+mode+`"}`)
@@ -678,7 +684,7 @@ func TestOrganiserCreatesAnAgentAndMakesNoKey(t *testing.T) {
 	e := newJobsEnv(t)
 	withAgents(t, e)
 	org := keyWith(t, e, token, "organiser", `"policy":{"forbid":[{"action":"permissions","except":["createAgent","updateAgent","removeAgent"]}]}`)
-	if code, raw := with(t, e, org.Key, "POST", "/api/v0/agents", `{"name":"Drafter","harness":"claude","access":"subscription","mode":"copy"}`); code != http.StatusCreated {
+	if code, raw := with(t, e, org.Key, "POST", "/api/v0/agents", `{"name":"Drafter","harness":"claude","access":"subscription","mode":"direct"}`); code != http.StatusCreated {
 		t.Fatalf("the organiser creates an agent: %d %s", code, raw)
 	}
 	code, raw := with(t, e, org.Key, "POST", "/api/v0/keys", `{"name":"more"}`)
@@ -714,13 +720,13 @@ func TestPatternsStayPatterns(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	if code, raw := with(t, e, token, "POST", "/api/v0/agents", `{"name":"Rev*","harness":"claude","access":"subscription","mode":"copy"}`); code != http.StatusBadRequest || !strings.Contains(raw, "*") {
+	if code, raw := with(t, e, token, "POST", "/api/v0/agents", `{"name":"Rev*","harness":"claude","access":"subscription","mode":"direct"}`); code != http.StatusBadRequest || !strings.Contains(raw, "*") {
 		t.Errorf("an agent named with *: %d %s", code, raw)
 	}
 	if code, raw := with(t, e, token, "POST", "/api/v0/keys", `{"name":"wide","policy":{"allow":[{"action":"read","on":""}]}}`); code != http.StatusBadRequest || !strings.Contains(raw, "allow[0].on") {
 		t.Errorf("a key whose allow has an empty on: %d %s", code, raw)
 	}
-	id := saveAgentBody(t, e, `{"name":"Plain","harness":"claude","access":"subscription","mode":"copy"}`)
+	id := saveCopyAgent(t, e, `{"name":"Plain","harness":"claude","access":"subscription","mode":"copy"}`).ID
 	if code, raw := with(t, e, token, "PUT", "/api/v0/agents/"+string(id), `{"name":"Pl*","harness":"claude","access":"subscription"}`); code != http.StatusBadRequest {
 		t.Errorf("an agent renamed with *: %d %s", code, raw)
 	}
@@ -734,7 +740,7 @@ func TestARenameIsDecidedOnTheNewName(t *testing.T) {
 	withAgents(t, e)
 	asks := keyWith(t, e, token, "asks", `"policy":{"allow":[{"action":"startTurn","on":"Agent::Helper"}]}`)
 	k := keyWith(t, e, token, "renames", `"policy":{"allow":[{"action":"createAgent"},{"action":"updateAgent","on":"Agent::Helper*"}]}`)
-	code, raw := with(t, e, k.Key, "POST", "/api/v0/agents", `{"name":"Helper","harness":"claude","access":"subscription","mode":"copy"}`)
+	code, raw := with(t, e, k.Key, "POST", "/api/v0/agents", `{"name":"Helper","harness":"claude","access":"subscription","mode":"direct"}`)
 	var made struct{ ID string }
 	if err := json.Unmarshal([]byte(raw), &made); err != nil || code != http.StatusCreated {
 		t.Fatalf("make the agent: %d %s", code, raw)
@@ -785,7 +791,7 @@ func TestWhatAKeyMadeInTwoGroups(t *testing.T) {
 	pinTurn(t, e, r, t2)
 	other, waits := startTurnOf(t, e, s3, lead), startTurnAs(t, e, k.Key, s3, lead)
 	// An agent the key made ends with it.
-	code, raw := with(t, e, k.Key, "POST", "/api/v0/agents", `{"name":"Below","harness":"claude","access":"subscription","mode":"copy"}`)
+	code, raw := with(t, e, k.Key, "POST", "/api/v0/agents", `{"name":"Below","harness":"claude","access":"subscription","mode":"direct"}`)
 	var below SavedAgent
 	if code != http.StatusCreated || json.Unmarshal([]byte(raw), &below) != nil {
 		t.Fatalf("an agent of the key's: %d %s", code, raw)

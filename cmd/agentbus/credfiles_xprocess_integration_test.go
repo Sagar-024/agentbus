@@ -71,9 +71,11 @@ func TestXProcNoCredentialWhereAnotherWallReads(t *testing.T) {
 	}
 	start := func(mode, agent string) turnStart {
 		t.Helper()
-		code, wb := x.post("/api/v0/workspaces", map[string]any{"folder_ref": folders.Ref(folder), "machine": machine, "mode": mode})
 		var ws struct{ Workspace string }
-		if code != 201 || json.Unmarshal(wb, &ws) != nil {
+		if mode == "copy" {
+			// A copy left by a release before 0.7.7: Copy is retired.
+			ws.Workspace = x.copyWorkspaceOf(folders.Ref(folder), machine)
+		} else if code, wb := x.post("/api/v0/workspaces", map[string]any{"folder_ref": folders.Ref(folder), "machine": machine, "mode": mode}); code != 201 || json.Unmarshal(wb, &ws) != nil {
 			t.Fatalf("a %s workspace: %d %s", mode, code, wb)
 		}
 		code, sb := x.post("/api/v0/sessions", map[string]any{"workspace": ws.Workspace})
@@ -164,11 +166,8 @@ func TestXProcNoCredentialWhereAnotherWallReads(t *testing.T) {
 	// A walled agy on its own login needs a Keychain item on macOS; on a key
 	// it starts anywhere.
 	x.setModelKey("gemini", "AIzaFakeKeyForTheTest0123456789abcdef")
-	code, raw := x.post("/api/v0/agents", map[string]any{"mode": "copy", "name": "agy on its key", "harness": "agy", "access": "api"})
 	var agyKey struct{ ID string }
-	if code != 201 || json.Unmarshal(raw, &agyKey) != nil {
-		t.Fatalf("the agy agent: %d %s", code, raw)
-	}
+	agyKey.ID = x.saveCopyAgent(map[string]any{"mode": "copy", "name": "agy on its key", "harness": "agy", "access": "api"}) // saved before Copy was retired
 	earlier := start("copy", "claude")
 	waitFor(t, "the first Copy turn's wall", func() bool { return len(walls()) == 1 })
 	later := start("copy", agyKey.ID)

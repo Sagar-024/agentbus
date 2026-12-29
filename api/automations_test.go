@@ -74,7 +74,7 @@ func newAutoEnv(t *testing.T) *autoEnv {
 	t.Helper()
 	x := &autoEnv{timerEnv: newTimerEnv(t), replies: map[string]string{}, held: map[string]heldTurn{}}
 	for _, name := range []string{"Scout", "Steward"} {
-		saveAgent(t, x.env, "POST", "/api/v0/agents", `{"name":"`+name+`","harness":"claude","access":"subscription","mode":"copy"}`)
+		saveCopyAgent(t, x.env, `{"name":"`+name+`","harness":"claude","access":"subscription","mode":"copy"}`)
 	}
 	x.q.ReadReplyWith(func(_, turn string) (string, error) { return x.replies[turn], nil })
 	x.restart(t, nil)

@@ -5,23 +5,19 @@ package main
 import (
 	"bufio"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/staysup/agentbus/event"
-	"github.com/staysup/agentbus/testwait"
-
-	"github.com/staysup/agentbus/isolation"
+	"github.com/staysup/agentbus/queue"
 )
 
 // copyRunner is a runner process of a test that needs its process: to stop
@@ -37,6 +33,7 @@ type copyRunner struct {
 func (x *xproc) startCopyRunner(t *testing.T, name, folder string) *copyRunner {
 	t.Helper()
 	home := t.TempDir()
+	x.copyRoots = append(x.copyRoots, home)
 	signInRunner(t, x.base, x.tok, home, name)
 	env := append(ownEnv(t).Environ(), runnerFolderEnv(home),
 		"PATH="+fakeAgentDir(t)+string(os.PathListSeparator)+ownEnv(t).Getenv("PATH"),
@@ -83,15 +80,6 @@ func (x *xproc) startCopyRunner(t *testing.T, name, folder string) *copyRunner {
 // copies is where the runner makes its copies, in its own folder.
 func (rn *copyRunner) copies() string { return newCopies(rn.home) }
 
-// newCopies is where a runner with its own folder at root makes copies, by
-// the real path the runner uses (realRunnerFolder).
-func newCopies(root string) string {
-	if real, err := filepath.EvalSymlinks(root); err == nil {
-		root = real
-	}
-	return copiesIn(workOf(root))
-}
-
 // turnState is a turn's state on control.
 func (x *xproc) turnState(turn string) string {
 	x.t.Helper()
@@ -107,115 +95,50 @@ func (x *xproc) turnState(turn string) string {
 	return st.Turn.State
 }
 
-// #95: a Copy workspace's first turn stops making its copy when the turn is
-// stopped, and when its runner stops (Ctrl-C to agentbus up is the same
-// runner stopping). Before, the copy went on to the end: the stop answered
-// 202 and the turn stayed running, and the runner did not exit until the copy
-// was made. What the copy left has no record: no turn runs in it.
-//
-// The runner hears a stop at its next heartbeat, up to 2 s after it is sent,
-// and a fast machine could finish the copy first (Linux CI, 2026-11-27). So
-// the runner holds the copy after its first file until the stop reaches it
-// (AGENTBUS_TEST_HOLD_COPY), and the test always stops a copy that is not
-// whole.
+// #95: a Copy workspace's first turn stopped making its copy when the turn
+// was stopped, and when its runner stopped. Copy is retired (0.7.7): such a
+// turn, in a Copy workspace an earlier release recorded before its first turn
+// ran, makes no copy at all. The runner holds a copy after its first file
+// (AGENTBUS_TEST_HOLD_COPY), so one begun would hold the turn working; it
+// ends failed with the words at once, and the runner's copies hold nothing.
 func TestXProcStopWhileTheCopyIsMade(t *testing.T) {
 	t.Parallel()
-	// Many files, so the copy is far from whole when it is held. On macOS
-	// one file nobody can read makes clonefile refuse the folder, so it is
-	// copied file by file there too (as on another volume).
 	folder := t.TempDir()
-	const files = 30000
-	for i := range files {
-		d := filepath.Join(folder, fmt.Sprintf("d%03d", i/250))
-		if i%250 == 0 {
-			if err := os.Mkdir(d, 0o755); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := os.WriteFile(filepath.Join(d, fmt.Sprintf("f%05d.txt", i)), []byte("x\n"), 0o644); err != nil {
+	for i := range 50 {
+		if err := os.WriteFile(filepath.Join(folder, fmt.Sprintf("f%02d.txt", i)), []byte("x\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(folder, "unreadable"), []byte("x"), 0); err != nil {
-		t.Fatal(err)
+	x := &xproc{t: t, bin: agentbusBinary(t), serverHome: t.TempDir()}
+	loginFake(t)
+	addr := x.spawn(t, "server", []string{"server", "-listen", "127.0.0.1:0", "-replay=false"},
+		append(ownEnv(t).Environ(), usedHome(t, x.serverHome)), reListening)
+	x.base, x.tok = "http://"+addr, readToken(t, x.serverHome)
+	x.setAgentEnv(`ABTEST_FAKE_STDOUT={"type":"result","session_id":"copy-stop","result":"done"}`,
+		"AGENTBUS_TEST_HOLD_COPY=1")
+	rn := x.startCopyRunner(t, "far", folder)
+	f := x.folders()[0]
+	root, path := x.folderOn(f.Machine, f.Ref)
+	left := &leftByEarlier{copies: []leftCopy{{ref: f.Ref, machine: f.Machine, folder: path, runnerRoot: root, recordOnly: true}}}
+	x.leaveAsEarlier(left)
+	code, raw := x.post("/api/v0/sessions", map[string]any{"workspace": left.copies[0].ws})
+	var sc struct{ Session string }
+	if code != 201 || json.Unmarshal(raw, &sc) != nil {
+		t.Fatalf("a session in the Copy workspace: %d %s", code, raw)
 	}
-	for _, how := range []string{"stop", "runner stops"} {
-		t.Run(how, func(t *testing.T) {
-			x := &xproc{t: t, bin: agentbusBinary(t), serverHome: t.TempDir()}
-			loginFake(t)
-			addr := x.spawn(t, "server", []string{"server", "-listen", "127.0.0.1:0", "-replay=false"},
-				append(ownEnv(t).Environ(), usedHome(t, x.serverHome)), reListening)
-			x.base, x.tok = "http://"+addr, readToken(t, x.serverHome)
-			x.setAgentEnv(`ABTEST_FAKE_STDOUT={"type":"result","session_id":"copy-stop","result":"done"}`,
-				"AGENTBUS_TEST_HOLD_COPY=1")
-			rn := x.startCopyRunner(t, "far", folder)
-			f := x.folders()[0]
-			// A copy held under way, and seen from here: one made file by file.
-			needsCopy(t, f, "a copy made file by file, which a stop can cut short", func(o isolation.Offered) bool { return o.FileByFile })
-			code, turn := x.startTurnX(map[string]any{"folder_ref": f.Ref, "machine": f.Machine, "agent": "claude", "prompt": "edit"})
-			if code/100 != 2 {
-				t.Fatalf("turn: %d %+v", code, turn)
-			}
-			// The copy is under way, and held, once it holds its first file:
-			// the copy's top, its first folder and that file.
-			var copyDir string
-			waitFor(t, "the copy to start", func() bool {
-				entries, _ := os.ReadDir(rn.copies())
-				for _, e := range entries {
-					if !strings.HasPrefix(e.Name(), ".") {
-						copyDir = filepath.Join(rn.copies(), e.Name())
-						return entriesIn(copyDir) >= 3
-					}
-				}
-				return false
-			})
-			// The folder's every entry but the unreadable file, which no copy
-			// holds. A whole copy means the hold did not hold, and the test
-			// did not stop a copy being made.
-			if n, all := entriesIn(copyDir), entriesIn(folder)-1; n >= all {
-				t.Fatalf("the copy was made whole (%d of %d entries) before the stop", n, all)
-			}
-			// While its copy is made the turn reads working and has no
-			// turn.started: turn.taken is what tells a client that follows
-			// the stream.
-			heard := x.follow()
-			waitFor(t, "the stream to say a runner took the turn", func() bool {
-				return slices.ContainsFunc(heard(), func(e event.Event) bool { return e.Kind == event.TurnTaken && e.Turn == turn.Turn })
-			})
-			if s := x.turnState(turn.Turn); s != "working" {
-				t.Fatalf("the turn whose copy is made reads %q, want working", s)
-			}
-			for _, e := range heard() {
-				if e.Turn == turn.Turn && e.Kind == event.TurnStarted {
-					t.Fatal("turn.started while the copy is made")
-				}
-				if e.Turn == turn.Turn && e.Kind == event.TurnTaken && (e.Runner != f.Machine || e.JobSession != turn.Session || e.Session != "") {
-					t.Fatalf("turn.taken: runner %q job_session %q session %q", e.Runner, e.JobSession, e.Session)
-				}
-			}
-			switch how {
-			case "stop":
-				if code, raw := x.post("/api/v0/turns/"+turn.Turn+"/stop", nil); code != 202 {
-					t.Fatalf("stop: %d %s", code, raw)
-				}
-				// The runner hears the stop at its next heartbeat.
-				waitFor(t, "the turn to read stopped", func() bool { return x.turnState(turn.Turn) == "canceled" })
-			case "runner stops":
-				if err := rn.cmd.Process.Signal(os.Interrupt); err != nil {
-					t.Fatal(err)
-				}
-				testwait.Recv(t, "the runner to stop on Ctrl-C", rn.done)
-			}
-			// What the copy left is never a copy a turn can load: no record,
-			// and nothing in the copy's place.
-			ws := filepath.Base(copyDir)
-			if _, err := os.Stat(filepath.Join(rn.copies(), ".isolation", ws, "space.json")); !errors.Is(err, fs.ErrNotExist) {
-				t.Fatalf("a stopped copy has a record: %v", err)
-			}
-			if _, err := os.Lstat(copyDir); !errors.Is(err, fs.ErrNotExist) {
-				t.Fatalf("a stopped copy is still in its place: %v", err)
-			}
-		})
+	code, turn := x.startTurnX(map[string]any{"session": sc.Session, "agent": "claude", "prompt": "edit"})
+	if code/100 != 2 {
+		t.Fatalf("turn: %d %+v", code, turn)
+	}
+	x.waitTurnEnd(turn.Turn, "failed")
+	if _, why := x.turnOf(turn.Turn); !strings.Contains(why, queue.CopyRetired) {
+		t.Fatalf("the first turn: %q, want %q", why, queue.CopyRetired)
+	}
+	entries, _ := os.ReadDir(rn.copies())
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), ".") {
+			t.Fatalf("a copy was begun: %s", e.Name())
+		}
 	}
 }
 
@@ -297,13 +220,10 @@ func closeLocked(t *testing.T, lock string) {
 		`ABTEST_FAKE_STDOUT={"type":"result","session_id":"close-locked","result":"done"}`)
 	rn := x.startCopyRunner(t, "far", folder)
 	f := x.folders()[0]
-	code, raw := x.post("/api/v0/workspaces", map[string]any{"machine": f.Machine, "folder_ref": f.Ref})
-	var ws struct {
-		Workspace string `json:"workspace"`
-	}
-	if code != 201 || json.Unmarshal(raw, &ws) != nil {
-		t.Fatalf("workspace: %d %s", code, raw)
-	}
+	var ws struct{ Workspace string }
+	ws.Workspace = x.copyWorkspaceOf(f.Ref, f.Machine) // a copy made before Copy was retired
+	var code int
+	var raw []byte
 	code, raw = x.post("/api/v0/sessions", map[string]any{"workspace": ws.Workspace})
 	var session struct {
 		Session string `json:"session"`

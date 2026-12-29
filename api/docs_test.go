@@ -333,7 +333,8 @@ func TestGuideShowsOnlyRealCalls(t *testing.T) {
 	}
 }
 
-// The guide teaches the model's nouns. What leaves with copies (0.7.9) is named
+// The guide teaches the model's nouns. What leaves with the rest of Copy (no new
+// copy is made since 0.7.7) is named
 // only in the section about them, so taking that section out is the whole
 // change.
 func TestGuideNamesCopiesInOneSection(t *testing.T) {

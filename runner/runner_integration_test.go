@@ -29,6 +29,7 @@ import (
 
 	"github.com/staysup/agentbus/folders"
 	"github.com/staysup/agentbus/isolation"
+	"github.com/staysup/agentbus/isolation/copytest"
 	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/run"
@@ -314,6 +315,38 @@ func (w *world) tookOnce(t *testing.T) {
 	waitFor(t, "a take answered", func() bool { return w.tookAfter.Load() > from })
 }
 
+// copyBefore gives a session's first turn in a copy the copy it runs in, made
+// before Copy was retired (copytest): a runner makes no new copy (0.7.7). A
+// first turn is given its session's id, so the copy is keyed as the runner
+// keys it (its workspace, or its session) before the job exists. A turn of a
+// session, a fork, and a turn whose workspace's copy exists already are left
+// as they are.
+func (w *world) copyBefore(t *testing.T, spec *queue.Spec) {
+	t.Helper()
+	if !spec.Isolate || spec.Session != "" || spec.Fork != nil || spec.Repo != "" || spec.RepoRef != "" {
+		return
+	}
+	spec.Session = ids.SessionID(queue.NewID(""))
+	key := workspace.KeyOf(string(spec.Workspace), string(spec.Session))
+	workdir := w.r.cfg.Workdir
+	if isolation.HasKey(workdir, key) {
+		return
+	}
+	req := isolation.Request{Workdir: workdir, Key: key, Ref: spec.FolderRef}
+	switch {
+	case len(spec.Folders) > 0:
+		for _, p := range spec.Folders {
+			folder, _ := w.r.cfg.Folders.Path(p.Ref)
+			req.Places = append(req.Places, isolation.Place{Name: string(p.Name), Folder: folder, Ref: p.Ref})
+		}
+	case spec.FolderRef != "":
+		req.Folder, _ = w.r.cfg.Folders.Path(spec.FolderRef)
+	default:
+		req.Folder = spec.Folder
+	}
+	copytest.MadeWith(t, copytest.Copy(), req)
+}
+
 // release lets every held turn end, and every later one pass its hold.
 func (w *world) release() { os.WriteFile(w.log+".go", nil, 0o600) }
 
@@ -335,6 +368,7 @@ func (w *world) create(t *testing.T, spec queue.Spec) queue.Job {
 	if spec.Folder == "" && spec.Repo == "" && spec.Session == "" {
 		spec.Folder = w.folder
 	}
+	w.copyBefore(t, &spec)
 	j, _, err := w.q.Create(queue.DefaultTeam, queue.KindTurn, "", spec, queue.Links{})
 	if err != nil {
 		t.Fatal(err)
@@ -349,6 +383,7 @@ func (w *world) createAsked(t *testing.T, spec queue.Spec) queue.Job {
 	if spec.Folder == "" && spec.Repo == "" && spec.Session == "" {
 		spec.Folder = w.folder
 	}
+	w.copyBefore(t, &spec)
 	j, _, err := w.q.CreateTurnLinked(queue.DefaultTeam, "", spec,
 		queue.Links{Chain: &queue.Chain{Root: "person", Depth: 1, By: queue.NewID("t_"), BySession: "person"}},
 		nil)
@@ -522,7 +557,6 @@ func TestCopySession(t *testing.T) {
 	write(t, filepath.Join(src, "app.txt"), "v1\n")
 
 	w := newWorld(t, 2)
-	pinCopy(t)
 	first := w.create(t, queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: src, Isolate: true, Prompt: "write app.txt v2\nwrite test.log ran\nhold"})
 	waitFor(t, "a turn", func() bool { return len(w.runs()) == 1 })
 	// The next job of the session is queued now, and waits for the first.
@@ -612,7 +646,6 @@ func TestContinuationWhoseSourceFolderIsGone(t *testing.T) {
 	// pick is overlay on Linux). Either backend makes an independent copy --
 	// the copy backend duplicates the folder, overlay snapshots it into its
 	// own layer -- so neither needs the source once the copy is made.
-	pinCopy(t)
 	first := w.create(t, queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: src, Isolate: true, Prompt: "write b.txt two\nhold"})
 	waitFor(t, "a turn", func() bool { return len(w.runs()) == 1 })
 	// The continuation names the same folder and sandbox mode, as control stamps
@@ -663,7 +696,6 @@ func TestDiscardResetsTheCopyAndLeavesTheFolder(t *testing.T) {
 	src := t.TempDir()
 	write(t, filepath.Join(src, "a.txt"), "a1")
 	w := newWorld(t, 2)
-	pinCopy(t)
 	first := w.create(t, queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: src, Isolate: true, Prompt: "write a.txt a2\nwrite b.txt b1\nhold"})
 	waitFor(t, "a turn", func() bool { return len(w.runs()) == 1 })
 	w.release()
@@ -732,7 +764,6 @@ func TestCopyWrittenBetweenTurnsIsInTheNextDiff(t *testing.T) {
 	src := t.TempDir()
 	write(t, filepath.Join(src, "app.txt"), "v1\n")
 	w := newWorld(t, 1)
-	pinCopy(t)
 	first := w.create(t, queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: src, Isolate: true, Prompt: "write app.txt v2"})
 	waitFor(t, "finished", func() bool { return w.job(t, first.ID).Ended != nil })
 	f := w.job(t, first.ID)
@@ -889,12 +920,12 @@ func TestSavedIdentityRefusesOlderControl(t *testing.T) {
 }
 
 // A close removes the workspace's copy to reclaim disk, leaving the person's
-// folder untouched, and the next turn rebuilds a fresh copy from the folder.
+// folder untouched. Copy is retired (0.7.7): the next turn makes no fresh copy
+// from the folder, and is refused with queue.CopyRetired.
 func TestCloseRemovesTheCopyAndRebuilds(t *testing.T) {
 	src := t.TempDir()
 	write(t, filepath.Join(src, "a.txt"), "a1")
 	w := newWorld(t, 2, true)
-	pinCopy(t)
 	first := w.create(t, queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: src, Isolate: true, Prompt: "write b.txt b1\nhold"})
 	waitFor(t, "a turn", func() bool { return len(w.runs()) == 1 })
 	w.release()
@@ -923,14 +954,20 @@ func TestCloseRemovesTheCopyAndRebuilds(t *testing.T) {
 		t.Fatalf("the close touched the person's folder: %q err %v", b, err)
 	}
 
-	// The next turn of the session rebuilds a fresh copy from the folder.
+	// The next turn of the session makes no fresh copy: it is refused.
 	second := w.create(t, queue.Spec{Session: ids.SessionID(first.Session), Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: src, Isolate: true, Prompt: "write c.txt c1"})
 	waitFor(t, "the second turn finished", func() bool { return w.job(t, second.ID).Ended != nil })
-	if n := w.job(t, second.ID); n.State != queue.Finished {
-		t.Fatalf("rebuilt turn %s (reason %s): %s", n.State, n.Reason, n.Result)
+	if n := w.job(t, second.ID); n.State != queue.Failed || !strings.Contains(string(n.Result), queue.CopyRetired) {
+		t.Fatalf("the turn after the close %s (reason %s): %s, want it refused with queue.CopyRetired", n.State, n.Reason, n.Result)
 	}
-	if _, err := os.Stat(copyDir); err != nil {
-		t.Fatalf("the next turn did not rebuild the copy: %v", err)
+	if _, err := os.Stat(copyDir); !os.IsNotExist(err) {
+		t.Fatalf("the next turn made a copy: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(src, "a.txt")); err != nil || string(b) != "a1" {
+		t.Fatalf("the refused turn touched the person's folder: %q err %v", b, err)
+	}
+	if len(w.runs()) != 1 {
+		t.Fatalf("the agent ran %d times, want once", len(w.runs()))
 	}
 }
 
@@ -968,7 +1005,6 @@ func TestTurnChangesWaitForControlsBlobStore(t *testing.T) {
 	defer func(old func(*blobs.Store) blobs.Sink) { worldSink = old }(worldSink)
 	worldSink = func(s *blobs.Store) blobs.Sink { sink.Sink = s; return sink }
 	w := newWorld(t, 1)
-	pinCopy(t)
 	src := t.TempDir()
 	write(t, filepath.Join(src, "a.txt"), "v1\n")
 	j := w.create(t, queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: src, Isolate: true, Prompt: "write b.txt two"})
@@ -1045,7 +1081,6 @@ func TestTurnNeverFinishesWithoutItsChangeset(t *testing.T) {
 			defer func(old func(*blobs.Store) blobs.Sink) { worldSink = old }(worldSink)
 			worldSink = func(s *blobs.Store) blobs.Sink { tc.sink.Sink = s; return tc.sink }
 			w := newWorld(t, 1)
-			pinCopy(t)
 			src := t.TempDir()
 			write(t, filepath.Join(src, "a.txt"), "v1\n")
 			j := w.create(t, queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: src, Isolate: true, Prompt: "write b.txt two"})
@@ -1289,13 +1324,4 @@ func TestSavedIdentityReplacesTheOldReport(t *testing.T) {
 	if err != nil || got.Caps == nil || got.Caps.Wall != nil || got.Generation != 8 {
 		t.Fatalf("after the restart control holds %+v (generation %d), want no wall at generation 8: %v", got.Caps, got.Generation, err)
 	}
-}
-
-// pinCopy makes every new copy of a folder with the copy backend until the
-// test ends, as the pick is overlay on Linux and only copy discards and
-// updates.
-func pinCopy(t *testing.T) {
-	t.Helper()
-	pick = func() isolation.Backend { b, _ := isolation.Get(isolation.Copy); return b }
-	t.Cleanup(func() { pick = isolation.Pick })
 }

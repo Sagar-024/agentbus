@@ -141,7 +141,11 @@ func assertOnlyPins(t *testing.T, harnessName, home string, rep fakeReport) {
 // agent saves an agent of harness on its own login in Copy mode, with home.
 func (g *homeLoginRig) agent(t *testing.T, name, harnessName, home string) string {
 	t.Helper()
-	code, raw := g.x.post("/api/v0/agents", map[string]any{"name": name, "harness": harnessName, "access": "subscription", "mode": "copy", "home": home})
+	agentBody := map[string]any{"name": name, "harness": harnessName, "access": "subscription", "mode": "copy", "home": home}
+	if agentBody["mode"] == "copy" {
+		return g.x.saveCopyAgent(agentBody) // saved before Copy was retired
+	}
+	code, raw := g.x.post("/api/v0/agents", agentBody)
 	var ag struct {
 		ID string `json:"id"`
 	}

@@ -92,7 +92,7 @@ func TestWorkspaceFromFolderRefGetsItsMachine(t *testing.T) {
 	t.Parallel()
 	e, _ := reviewEnv(t)
 	ref, machine := e.folderRef(t, t.TempDir())
-	resp, raw := do(t, e.req(t, "POST", "/api/v0/workspaces", strings.NewReader(`{"folder_ref":"`+ref+`"}`)))
+	resp, raw := do(t, e.req(t, "POST", "/api/v0/workspaces", strings.NewReader(`{"folder_ref":"`+ref+`","mode":"direct"}`)))
 	var wsp store.Workspace
 	if resp.StatusCode != http.StatusCreated || json.Unmarshal([]byte(raw), &wsp) != nil || wsp.Machine != machine {
 		t.Errorf("workspace from folder_ref with no machine: %d %s, want machine %q", resp.StatusCode, raw, machine)

@@ -15,6 +15,7 @@ import (
 
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/isolation"
+	"github.com/staysup/agentbus/queue"
 )
 
 // The life of a session's files (jobs/lifecycle.go), with control and each
@@ -65,7 +66,11 @@ func addLifeRunner(t *testing.T, x *xproc, name string) *lifeRunner {
 // session's own home (harness.Info.WallHome), and continue by agy's own resume.
 func agyOnKey(t *testing.T, x *xproc) string {
 	t.Helper()
-	code, raw := x.post("/api/v0/agents", map[string]any{"mode": "copy", "name": "agy on its key", "harness": "agy", "access": "api"})
+	agentBody := map[string]any{"mode": "copy", "name": "agy on its key", "harness": "agy", "access": "api"}
+	if agentBody["mode"] == "copy" {
+		return x.saveCopyAgent(agentBody) // saved before Copy was retired
+	}
+	code, raw := x.post("/api/v0/agents", agentBody)
 	var ag struct{ ID string }
 	if code != http.StatusCreated || json.Unmarshal(raw, &ag) != nil || ag.ID == "" {
 		t.Fatalf("the agy agent: %d %s", code, raw)
@@ -167,26 +172,21 @@ func lifeTurn(t *testing.T, x *xproc, session, agent, prompt string) turnStart {
 	return st
 }
 
-// wantFresh checks that turn ran in a new copy and a new home, and was given
-// the session's earlier turns as text.
-func (r *lifeRunner) wantFresh(t *testing.T, session, turn, home, mark string) {
+// wantNoNewCopy checks that turn, the session's next after its copy was
+// removed, made no new copy: Copy is retired (0.7.7), so it ended failed with
+// queue.CopyRetired, the copy is still gone, and the person's folder is as it
+// was.
+func (r *lifeRunner) wantNoNewCopy(t *testing.T, turn, mark string) {
 	t.Helper()
-	if _, err := os.Lstat(r.reach(t, mark)); !os.IsNotExist(err) {
-		t.Errorf("the old copy's file after the next turn: %v, want a fresh copy", err)
+	r.x.waitTurnEnd(turn, "failed")
+	if _, why := r.x.turnOf(turn); !strings.Contains(why, queue.CopyRetired) {
+		t.Errorf("the next turn ended failed with %q, want %q", why, queue.CopyRetired)
 	}
-	if b, err := os.ReadFile(r.reach(t, filepath.Join(filepath.Dir(mark), "made.txt"))); err != nil || string(b) != "made by the turn\n" {
-		t.Errorf("the next turn's own file: %q %v", b, err)
+	if _, err := os.Lstat(r.reach(t, filepath.Dir(mark))); !os.IsNotExist(err) {
+		t.Errorf("a copy after the next turn: %v, want none", err)
 	}
-	if _, err := os.Stat(home); err != nil {
-		t.Errorf("the session's home after its next turn: %v, want a new one", err)
-	}
-	if _, err := os.Lstat(filepath.Join(home, ".gemini", "conversation.json")); !os.IsNotExist(err) {
-		t.Errorf("the old home's conversation after the next turn: %v, want a new home", err)
-	}
-	for _, e := range ofKind(lifeEvents(t, r.x, session), event.TurnStarted) {
-		if e.Turn == turn && e.Continuity != "transcript" {
-			t.Errorf("the next turn continued by %q, want the earlier turns as text", e.Continuity)
-		}
+	if b, err := os.ReadFile(filepath.Join(r.folder, "a.txt")); err != nil || string(b) != "one\n" {
+		t.Errorf("the person's folder: %q %v", b, err)
 	}
 }
 
@@ -221,8 +221,7 @@ func TestXProcArchiveRemovesHomeAndCopy(t *testing.T) {
 	r.waitRemoved(t, session, event.ArchivePerson, home, mark)
 
 	again := lifeTurn(t, x, session, agy, "again")
-	x.waitTurnEnd(again.Turn, "completed")
-	r.wantFresh(t, session, again.Turn, home, mark)
+	r.wantNoNewCopy(t, again.Turn, mark)
 	if a := ofKind(lifeEvents(t, x, session), event.SessionArchived); len(a) != 2 || a[1].Archived || a[1].ArchiveWhy != event.ArchiveMessage {
 		t.Errorf("the session's archives: %+v, want it brought back by the message", a)
 	}
@@ -240,7 +239,7 @@ func TestXProcOfflineMachineRemovesFirstWhenBack(t *testing.T) {
 	r := addLifeRunner(t, x, "far")
 	r.start()
 	agy := agyOnKey(t, x)
-	session, home, mark := r.first(t, agy)
+	session, _, mark := r.first(t, agy)
 	if err := r.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
@@ -254,8 +253,7 @@ func TestXProcOfflineMachineRemovesFirstWhenBack(t *testing.T) {
 		t.Fatalf("the copy while its machine is off: %v", err)
 	}
 	r.again()
-	x.waitTurnEnd(next.Turn, "completed")
-	r.wantFresh(t, session, next.Turn, home, mark)
+	r.wantNoNewCopy(t, next.Turn, mark)
 	removed := false
 	for _, e := range lifeEvents(t, x, session) {
 		switch {

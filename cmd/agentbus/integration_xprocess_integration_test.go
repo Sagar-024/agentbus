@@ -372,7 +372,11 @@ func newEdgeFixture(t *testing.T, agentEnv ...string) *edgeFixture {
 // its id.
 func (f *edgeFixture) agent(t *testing.T, name, mode string, spec map[string]any) string {
 	t.Helper()
-	code, raw := f.x.post("/api/v0/agents", map[string]any{"name": name, "mode": mode, "harness": "claude", "access": "subscription", "policy": spec})
+	agentBody := map[string]any{"name": name, "mode": mode, "harness": "claude", "access": "subscription", "policy": spec}
+	if agentBody["mode"] == "copy" {
+		return f.x.saveCopyAgent(agentBody) // saved before Copy was retired
+	}
+	code, raw := f.x.post("/api/v0/agents", agentBody)
 	var a struct{ ID string }
 	if code != 201 || json.Unmarshal(raw, &a) != nil || a.ID == "" {
 		t.Fatalf("save agent %s: %d %s", name, code, raw)
@@ -404,9 +408,15 @@ func (f *edgeFixture) turn(t *testing.T, mode string) (turnStart, fakeReport) {
 // turnOf is turn, of a saved agent.
 func (f *edgeFixture) turnOf(t *testing.T, agent, mode string) (turnStart, fakeReport) {
 	t.Helper()
+	return f.started(t, map[string]any{"agent": agent, "folder_ref": f.fs[0].Ref, "machine": f.fs[0].Machine, "prompt": "work", "mode": mode})
+}
+
+// started starts the turn of body and waits until its agent runs.
+func (f *edgeFixture) started(t *testing.T, body map[string]any) (turnStart, fakeReport) {
+	t.Helper()
 	os.Remove(f.report)
 	os.Remove(f.release)
-	code, st := f.x.startTurnX(map[string]any{"agent": agent, "folder_ref": f.fs[0].Ref, "machine": f.fs[0].Machine, "prompt": "work", "mode": mode})
+	code, st := f.x.startTurnX(body)
 	if code/100 != 2 || st.Turn == "" {
 		t.Fatalf("start: %d %+v", code, st)
 	}

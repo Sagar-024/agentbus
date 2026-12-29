@@ -17,8 +17,7 @@ import (
 // A turn whose workspace's copy is gone from its runner ends failed, and no
 // copy is made in its place under the same id (#197): one made from the
 // folder would carry the folder's differences from the old copy as the
-// turn's work, and an apply would undo what earlier turns applied. After a
-// close removed the copy, the next turn makes a fresh one.
+// turn's work, and an apply would undo what earlier turns applied.
 func TestTurnWhoseCopyIsGoneMakesNoCopy(t *testing.T) {
 	folder := t.TempDir()
 	write(t, filepath.Join(folder, "a.txt"), "one\n")
@@ -111,23 +110,8 @@ func TestTurnWhoseCopyIsGoneMakesNoCopy(t *testing.T) {
 		}
 	})
 
-	t.Run("after a close", func(t *testing.T) {
-		workdir := filepath.Join(t.TempDir(), "copies")
-		r := &Runner{cfg: Config{Workdir: workdir, Logf: t.Logf}}
-		spec := queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: folder, Isolate: true, Prompt: "hi", Workspace: ws}
-		at := &attempt{settings: control, job: queue.Job{ID: "j3", Kind: queue.KindTurn, Spec: spec,
-			Workspace: &queue.Workspace{Kind: queue.WorkspaceCopy, Space: ws, CopyClosed: true}}}
-		if res := r.prepare(context.Background(), at); res != nil {
-			t.Fatalf("prepare after a close: %+v, want a fresh copy", res)
-		}
-		if at.space == nil {
-			t.Fatal("no copy was made after the close")
-		}
-		defer isolation.Close(at.space)
-		if b, err := os.ReadFile(filepath.Join(at.space.Dir, "a.txt")); err != nil || string(b) != "one\n" {
-			t.Fatalf("the fresh copy's a.txt: %q %v", b, err)
-		}
-	})
+	// Copy is retired (0.7.7): after a close removed the copy, the next turn
+	// makes no fresh one (TestNoNewCopyOnAnyPath).
 }
 
 // A close or put-away of a copy whose record cannot be read fails with

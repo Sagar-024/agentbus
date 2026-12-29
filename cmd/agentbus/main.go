@@ -1467,6 +1467,9 @@ func start(c config) (*service, error) {
 	}
 	clk.step("gateways")
 	svcLog.Printf("service.start mode=%s listen=%s pid=%d", c.modeName(), addr, os.Getpid())
+	if q != nil && saved != nil {
+		sayCopiesLeft(st, q, saved.List(), c.logf, svcLog.Printf)
+	}
 	// While control was not running no runner could heartbeat: every attempt
 	// gets a lease from now (control alone decides an attempt's end,
 	// runner/lease.go). Here, once the address is held and before anything is

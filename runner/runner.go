@@ -2230,13 +2230,12 @@ func (r *Runner) request(ctx context.Context, at *attempt) run.Request {
 // copyGone is a turn's reason when its workspace's copy is no longer on its
 // machine (#197). The turn did not start, and no copy was made in its place.
 // A turn's changes are read from control, never from the copy, so a turn not
-// yet applied can still be applied. A close finishes with the copy gone, and
-// the workspace's next turn makes a fresh copy (queue.Workspace.CopyClosed).
+// yet applied can still be applied. Copy is retired (0.7.7), so no turn makes
+// a fresh copy after a close either (queue.CopyRetired).
 const copyGone = "this workspace's copy is gone from its machine, so the turn did not start. " +
 	"No new copy was made, because it would undo work already applied to your folder. " +
 	"Earlier turns not yet applied can still be applied. " +
-	"To go on, apply what you want to keep, then close the workspace: its next turn starts from a fresh copy of your folder. " +
-	"Closing drops the turns not yet applied."
+	"To go on, apply what you want to keep, then start a new session: it works in a scratch of its own, or in the folder when you name it."
 
 // copyUnread is a turn's reason when its workspace's copy is on its machine
 // but its record cannot be read. The copy may hold work, so nothing is made
@@ -2246,7 +2245,7 @@ const copyUnread = "this workspace's copy is on its machine but its record canno
 	"Nothing was changed: the copy is kept on disk where it was, and it may still hold work. " +
 	"The runner's log names where the record is. " +
 	"Fix the record by hand and send the turn again. " +
-	"Or move the record away and close the workspace: the close removes the copy, and the next turn starts from a fresh copy of your folder."
+	"Or move the record away and close the workspace, which removes the copy, and start a new session."
 
 // closeUnread is a close's or put-away's reason when the workspace's copy is
 // on its machine but its record cannot be read. Nothing is removed and the
@@ -2282,11 +2281,11 @@ func (r *Runner) logGone(id, job string) {
 	}
 }
 
-// prepare finds or makes the job's workspace and records where its turn
-// starts. A session's first job in a folder with Isolate gets an isolated
-// copy (package isolation), made the way isolation.Pick chooses. A folder
-// without Isolate is used as it is. A later job runs in its session's
-// workspace. It answers why the job cannot run, or nil.
+// prepare finds the job's workspace and records where its turn starts. A
+// job with Isolate runs in its workspace's copy when one exists on this
+// runner; Copy is retired (0.7.7), so with none it is refused (isolate) and no
+// copy is made. A folder without Isolate is used as it is. A later job runs in
+// its session's workspace. It answers why the job cannot run, or nil.
 func (r *Runner) prepare(ctx context.Context, at *attempt) *queue.Result {
 	sp := at.job.Spec
 	// A session with no folder has no workspace, and nothing below is about it.
@@ -2298,12 +2297,12 @@ func (r *Runner) prepare(ctx context.Context, at *attempt) *queue.Result {
 	// needs no source folder, so a continuation whose folder was removed or
 	// moved still runs (P2 #1). A copy whose record cannot be read is never
 	// taken as gone: it may hold work, so the turn fails and nothing is made in
-	// its place. A missing copy is made again only when a close or put-away
-	// removed it (CopyClosed). Otherwise the turn fails, and no copy is made in
-	// its place: a new copy under the same id would start from the folder, and
-	// its first diff would carry the folder's differences from the old copy as
-	// this turn's work, so an apply would undo what earlier turns applied
-	// (#197). Only isolate makes a copy.
+	// its place. A copy a close or put-away removed (CopyClosed) goes on to
+	// isolate, which finds none and refuses the turn: Copy is retired. Any
+	// other missing copy fails the turn with copyGone: a new copy under the
+	// same id would start from the folder, and its first diff would carry the
+	// folder's differences from the old copy as this turn's work, so an apply
+	// would undo what earlier turns applied (#197).
 	//
 	// A git worktree, a method retired in 0.6.12, takes no turn, with a record
 	// or without, and nothing below runs for it: a folder branch would make a
@@ -2327,15 +2326,11 @@ func (r *Runner) prepare(ctx context.Context, at *attempt) *queue.Result {
 		}
 	}
 	// A fork once made never needs its source again (2026-12-09). When its own
-	// copy was made and later removed (a put-away or a close, CopyClosed), its
-	// next turn makes it again from the source's checkpoint while the source's
-	// copy on this runner still holds it. When that copy is gone, or holds the
-	// checkpoint no more (a discard pruned it, or the copy was made again
-	// under its id), it makes a fresh copy of its folders, as any copy
-	// workspace's next turn does after a close: the source went only once its
-	// work was applied or discarded, or by the person. A source whose record
-	// or checkpoints cannot be read is not taken as gone, and its fork's turn
-	// is refused below as before. A fork never made still needs its source.
+	// copy was removed (a put-away or a close, CopyClosed), and the source's
+	// copy holds the checkpoint no more, it is a copy workspace like any after
+	// a close. Either way isolate makes no copy (Copy is retired): the turn is
+	// refused. A source whose record or checkpoints cannot be read is not
+	// taken as gone, and its fork's turn is refused below as before.
 	if sp.Fork != nil {
 		if w := at.job.Workspace; w != nil && w.CopyClosed && !r.sourceHolds(*sp.Fork) {
 			sp.Fork = nil
@@ -2350,9 +2345,9 @@ func (r *Runner) prepare(ctx context.Context, at *attempt) *queue.Result {
 		// in 0.6.12. Only a job stored before then can still name one.
 		return &queue.Result{Refused: worktreeRetired, Status: http.StatusBadRequest}
 	case sp.Fork != nil:
-		// A workspace made from another workspace's copy: the first turn makes
-		// it from the source's copy on this runner, as it was at the checkpoint
-		// (isolation, fork.go). The source's own folders are never read.
+		// A workspace made from another workspace's copy: its first turn
+		// loaded a copy made from the source's (isolation, fork.go); none is
+		// made now (isolate). The source's own folders are never read.
 		if !sp.Isolate {
 			return &queue.Result{Refused: "a workspace made from another workspace's copy runs in a copy", Status: http.StatusBadRequest}
 		}
@@ -2366,11 +2361,10 @@ func (r *Runner) prepare(ctx context.Context, at *attempt) *queue.Result {
 			return &queue.Result{Refused: forkNoSource, Status: http.StatusConflict}
 		}
 		at.ref = sp.FolderRef
-		b, _ := isolation.Get(isolation.Copy)
-		return r.isolate(ctx, at, b, isolation.Request{From: src, FromCheckpoint: sp.Fork.Checkpoint, Ref: sp.FolderRef})
+		return r.isolate(at, isolation.Request{From: src, FromCheckpoint: sp.Fork.Checkpoint, Ref: sp.FolderRef})
 	case len(sp.Folders) > 0:
-		// A workspace with several folders: one copy holds each side by side,
-		// made by the copy backend (only it copies several folders).
+		// A workspace with several folders: one copy holds each side by side.
+		// One that exists is loaded; none is made now (isolate).
 		if !sp.Isolate {
 			return &queue.Result{Refused: "a workspace with several folders runs in a copy; it cannot work in its folders directly", Status: http.StatusBadRequest}
 		}
@@ -2385,11 +2379,10 @@ func (r *Runner) prepare(ctx context.Context, at *attempt) *queue.Result {
 			}
 			places[i] = isolation.Place{Name: string(p.Name), Folder: folder, Ref: p.Ref}
 		}
-		b, _ := isolation.Get(isolation.Copy)
-		return r.isolate(ctx, at, b, isolation.Request{Places: places})
+		return r.isolate(at, isolation.Request{Places: places})
 	case sp.Folder != "" || sp.FolderRef != "":
-		// A first turn: its workspace has no copy yet, so it makes one from
-		// the folder.
+		// A first turn: its workspace has no copy recorded. One there is
+		// loaded; none is made now (isolate).
 		// A session runs on the machine that holds its folder: this one.
 		folder, ok := r.folderPath(sp.Folder, sp.FolderRef, sp.Machine)
 		if !ok {
@@ -2407,8 +2400,8 @@ func (r *Runner) prepare(ctx context.Context, at *attempt) *queue.Result {
 			return nil // the engine refuses it, in its own words
 		}
 		if sp.Isolate {
-			// A policy the turn cannot use refuses it here, before a copy is
-			// made for a turn the engine would refuse.
+			// A policy the turn cannot use refuses it here, as before a copy
+			// is loaded for a turn the engine would refuse.
 			_, err := r.policyOf(at)
 			var se *settings.Error
 			switch {
@@ -2418,9 +2411,7 @@ func (r *Runner) prepare(ctx context.Context, at *attempt) *queue.Result {
 			case err != nil:
 				return &queue.Result{Refused: "the permissions cannot be read, so the turn did not start; fix them and send the turn again"}
 			}
-			// The workspace's sandbox is the one switch for copy-or-folder;
-			// AgentBus picks how the copy is made.
-			return r.isolate(ctx, at, pick(), isolation.Request{Folder: folder, Ref: at.ref})
+			return r.isolate(at, isolation.Request{Folder: folder, Ref: at.ref})
 		}
 		at.folder = folder
 		at.ws = &queue.Workspace{Kind: queue.WorkspaceFolder, FolderRef: at.ref}
@@ -2815,9 +2806,15 @@ func (r *Runner) updateWork(ctx context.Context, at *attempt) queue.Finish {
 // undone (isolation, mergeFolder).
 const finishedLater = "Update again or send a turn, which finishes and records it: nothing can be applied before that"
 
-// isolate opens a session's first job's copy with b, and its turn starts
-// from the copy's first checkpoint. The copy stops being made when ctx ends.
-func (r *Runner) isolate(ctx context.Context, at *attempt, b isolation.Backend, req isolation.Request) *queue.Result {
+// isolate finds the copy of a session's job that has none recorded: one made
+// before control recorded it (a first turn's runner was lost after making it,
+// or the copy was made by a release before Copy was retired). Its turn starts
+// from the copy's first checkpoint. This is the one place a runner made a new
+// copy, for every path (a first turn, a turn after a put-away or a close, a
+// fork, an ask, an automation's step, a workspace made through the API), and
+// Copy is retired (0.7.7): with no copy there, no new one is made, and the
+// turn is refused with queue.CopyRetired. The folder is never read for it.
+func (r *Runner) isolate(at *attempt, req isolation.Request) *queue.Result {
 	if r.cfg.Workdir == "" {
 		return &queue.Result{Refused: "this runner has no workdir for isolated copies"}
 	}
@@ -2829,22 +2826,15 @@ func (r *Runner) isolate(ctx context.Context, at *attempt, b isolation.Backend, 
 	if req.ID == "" {
 		req.ID = req.Key.String()
 	}
-	req.Workdir, req.Ctx, req.HoldCopy = r.cfg.Workdir, ctx, r.cfg.HoldCopy
-	// One copy per workspace, made once: two first turns of one workspace (a
-	// caller started two of its sessions at once) would otherwise both find no
-	// copy and both open <workdir>/<req.ID>, racing in the copy backend. The
-	// per-workspace lock lets the first make it and the rest load it.
+	// Two first turns of one workspace load the copy one at a time.
 	mu, _ := r.openMu.LoadOrStore(req.ID, &sync.Mutex{})
 	lk := mu.(*sync.Mutex)
 	lk.Lock()
 	defer lk.Unlock()
-	// A turn whose workspace already has a copy on this runner loads it rather
-	// than making a second, so one workspace is one copy: an asked turn edits the
-	// asker's copy, and a retake after a restart finds the same one (his
-	// decision, 2026-11-21). The copy is keyed by the workspace id (req.ID).
-	// Here the record names no open copy (prepare refuses a turn whose recorded
-	// copy is gone): one found is what a first turn made before control recorded
-	// it.
+	// A turn whose workspace already has a copy on this runner loads it, so one
+	// workspace is one copy: an asked turn edits the asker's copy, and a retake
+	// after a restart finds the same one (his decision, 2026-11-21). The copy
+	// is keyed by the workspace id (req.ID).
 	res, err := r.loadCopy(at, queue.Workspace{Space: req.ID})
 	switch {
 	case err == nil:
@@ -2855,55 +2845,7 @@ func (r *Runner) isolate(ctx context.Context, at *attempt, b isolation.Backend, 
 		r.logUnread(req.ID, "the turn of job "+at.job.ID)
 		return &queue.Result{Refused: copyUnread, Status: http.StatusInternalServerError}
 	}
-	s, err := b.Open(req)
-	var rf *isolation.Refusal
-	switch {
-	case errors.As(err, &rf):
-		return &queue.Result{Refused: rf.Msg, Status: http.StatusBadRequest}
-	case err != nil:
-		// The backend's own words go to the service log only: they can name
-		// paths on this runner.
-		r.cfg.Logf("the %s for job %s could not be made: %s", b.Name(), at.job.ID, err)
-		return &queue.Result{Refused: "the copy of the folder could not be made"}
-	}
-	if s.Fallback != "" {
-		// Not an error: the session runs, in a copy made another way.
-		r.cfg.Logf("job %s: %s", at.job.ID, s.Fallback)
-	}
-	kind := queue.WorkspaceCopy
-	r.equip(s)
-	at.space, at.folder = s, s.Dir
-	at.ws = &queue.Workspace{Kind: kind, Space: s.ID}
-	// The session's snapshot id: the copy as it was made.
-	if base, err := b.Checkpoint(s, isolation.Base); err == nil {
-		at.ws.Snapshot = base.Root
-	}
-	if res := r.checkpointStart(at); res != nil {
-		// A turn never removes the copy, even one it just made: the copy belongs
-		// to the workspace and removal is a workspace event, not a turn's
-		// teardown (his rule, 2026-11-21). The attempt only lets go of it.
-		at.space, at.ws = nil, nil
-		return res
-	}
-	ready := map[string]any{"kind": kind, "space": s.ID}
-	if at.ws.Snapshot != "" {
-		ready["snapshot"] = at.ws.Snapshot
-	}
-	if s.Ref != "" {
-		ready["folder_ref"] = s.Ref
-	}
-	if s.Method != "" {
-		ready["method"] = s.Method
-	}
-	if s.Fallback != "" {
-		ready["fallback"] = s.Fallback
-	}
-	if s.From != "" {
-		ready["from"] = s.From
-		ready["from_checkpoint"] = s.FromCheckpoint
-	}
-	at.event("workspace.ready", ready)
-	return nil
+	return &queue.Result{Refused: queue.CopyRetired, Status: http.StatusGone}
 }
 
 // copyOldGit: the copy was made before 0.6.11, and may hold a .git below its
@@ -3320,8 +3262,3 @@ func askFailed(err error) string {
 	}
 	return "control could not be asked"
 }
-
-// pick is isolation.Pick: how a new copy of a folder is made. A test that
-// needs what only the copy backend does (a discard, an update) on every
-// platform sets it to that backend (pinCopy).
-var pick = isolation.Pick

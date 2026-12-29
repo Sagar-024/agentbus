@@ -62,8 +62,9 @@ folder of yours, and nothing else. What the agent may do in AgentBus is up to
 the lines on its key. You choose the mode when you make the agent, and you can
 change it later. The New agent dialog starts on Direct. There is no default:
 `POST /api/v0/agents` without `mode` is refused with 400. When you start a
-session on a folder, a Copy agent works in a copy and a Direct agent in the
-folder itself.
+session on a folder, a Direct agent works in the folder itself. Copy is retired
+(0.7.7): a new session of an agent still saved in Copy mode on a folder is
+refused with 410, and nothing is made.
 
 An agent can start from a package: a ready-made agent with a name, a role and a mode.
 `claude`, `codex`, `agy` and `opencode` are general ones, with no role. A tool's name alone runs
@@ -102,28 +103,33 @@ limits below), so they do not get the role either.
   of the above. The change holds from its next turn. Leave `except` out and it
   may not run without a wall either: if it asks for none, its turns then end
   failed.
-- **Copy.** The agent works in its own copy, and Apply brings its changes into your
-  folder. Several sessions can work on the same code at once. The box guards the
-  folder from its writes, with the gaps in [SECURITY.md](../SECURITY.md#limits-of-the-wall).
-  Copy and Apply are planned to leave in 0.7.7. No agent AgentBus ships is a Copy agent any more;
-  one you saved as Copy works as before. A new Copy agent's key gets two lines: `forbid permissions` and `forbid applyWorkspace`. So
-  it cannot change saved agents, keys, secrets or machines, and it cannot apply. The reply to
-  `POST /api/v0/agents` shows them in `policy`. Send your own `policy`, or use a package that has one,
-  and the key gets only that. A Copy agent can read, stop and rename other sessions, unless its key
-  says no. It opens sessions in, updates, discards and closes only its own copy and the copies its
-  session made.
-- **Changing the mode.** From Direct to Copy, the key gets the two lines if it does not have them.
-  Agents and keys made below that key lose the same. From Copy to Direct, the key keeps every line.
-  Take them off with `PATCH /api/v0/keys/{id}`. The reply says so.
+- **Copy is retired (0.7.7).** No new copy of a folder is made, by any path, and
+  making an agent or changing one to mode copy is refused with 400. A copy made
+  before goes on working: its turns, Apply, Update, Discard, checkpoints and its
+  changes. A turn that would need a new copy (a session's first on a folder, the
+  next after a close or a put-away, a fork from a checkpoint) ends failed with
+  the words below, and the folder is unchanged. An agent still saved in Copy
+  mode works with no folder in a scratch of its own, and in a copy that exists
+  when one asks it from there. On a folder it is refused until you set it to
+  Direct; it is never set to Direct for you, since Direct edits your folder at
+  once. Its key keeps its two lines, `forbid permissions` and
+  `forbid applyWorkspace`. From Copy to Direct the key keeps every line: take
+  them off with `PATCH /api/v0/keys/{id}`. The reply says so. When control
+  starts it lists, in its output and its log, the copies that hold work not yet
+  applied and the agents still saved in Copy mode. Nothing is deleted.
+- **A command** (`shell`) has no mode. On a folder it ran in a new copy; it is
+  now refused there with 410. Make a workspace of mode direct on the folder and
+  run the command in a session there, or send no folder for a scratch.
 
 No tool call waits for you, in either mode, and AgentBus reads no command to allow or refuse it. The
 box limits what a turn's commands can write. The lines on an agent's key limit what it does in
 AgentBus and with your integrations. An agent saved as Sandbox by an older release is a Copy agent.
 
-Copy keeps the agent's writes to its own copy. It does not hide your secrets: see
-[Known limits](../README.md#known-limits).
+A refused turn says: "Copy is retired, so no new copy was made. Your folder is
+unchanged and nothing was lost. Start a new session: it works in a scratch of its
+own, or in the folder when you name it."
 
-| | Direct | Copy |
+| | Direct | Copy (a copy made before 0.7.7) |
 |---|---|---|
 | Works in | your folder | its own copy |
 | Wall around the agent | srt; none for an agent with `box: none` | srt |
@@ -203,8 +209,8 @@ also bwrap, socat and ripgrep), until it fetches the tools itself.
 
 ## Review, apply, discard
 
-A Copy session's **workspace** holds its copy, and its file changes are held for
-you. Open the session, read what each turn changed, and ask another model to
+A session in a copy made before 0.7.7 has a **workspace** that holds its copy,
+and its file changes are held for you. Open the session, read what each turn changed, and ask another model to
 check it with **Review**, right next to Apply. Then **Apply** writes the changes
 into your folder, or **Discard** drops them. What a turn's commands did outside
 the copy is shown in the turn view; it is not undone.

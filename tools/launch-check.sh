@@ -33,14 +33,15 @@
 # The steps, each needing the one before:
 #   install   AgentBus is installed and prints its version (AGENTBUS_VERSION's, when set)
 #   up        agentbus up answers on its own port and data folder
-#   agents    two saved agents: an author and a reviewer
-#   session   a Copy workspace of the project and a first session in it
-#   copy      a Copy turn writes copy.txt in its copy, not in the project
-#   review    the reviewer reviews the Copy turn and finishes
-#   apply     Apply writes copy.txt into the project
+#   agents    two saved Direct agents: an author and a reviewer
+#   session   a Direct workspace of the project and a first session in it
+#   write     the author's turn writes direct.txt in the project itself
+#   review    the reviewer reviews that turn and finishes
+#   retired   Copy is retired (0.7.7): a Copy workspace of the project is
+#             refused with 410, and the project holds only what the turn wrote
 #   stop      up and its runner stop, and nothing of this check still runs
 #
-# --remote-runner adds these steps, after apply. They check a runner on
+# --remote-runner adds these steps, after retired. They check a runner on
 # another machine joining a control, as AGENTS.md asks before each release.
 # The VM gets the same version this machine got: the same install.sh, the
 # same AGENTBUS_VERSION, and for a file:// AGENTBUS_RELEASE_URL the release's
@@ -318,7 +319,7 @@ case "$prompt" in
       '{"jsonrpc":"2.0","id":1,"result":{"content":['*'}]'*'}}') ;;
       *) echo "call_api GET /api/v0/turns/$t/diff failed: the reply is not a JSON-RPC result" >&2; exit 1 ;;
     esac
-    result "reviewed $t: safe to apply" ;;
+    result "reviewed $t: safe to keep" ;;
   *) result "nothing to do" ;;
 esac
 FAKE
@@ -420,12 +421,12 @@ step_agents() {
     claude_logged_in || return 1
     access=subscription
   fi
-  api POST /api/v0/agents "{\"mode\":\"copy\",\"name\":\"Launch author\",\"harness\":\"claude\",\"access\":\"$access\"}"
+  api POST /api/v0/agents "{\"mode\":\"direct\",\"name\":\"Launch author\",\"harness\":\"claude\",\"access\":\"$access\"}"
   author=$(field id)
   [ "$code" = 201 ] && [ -n "$author" ] || { why="saving the author answered $code: $resp"; return 1; }
   model=
   [ "$real" = no ] || model=',"model":"haiku"'
-  api POST /api/v0/agents "{\"mode\":\"copy\",\"name\":\"Launch reviewer\",\"harness\":\"claude\",\"access\":\"$access\"$model}"
+  api POST /api/v0/agents "{\"mode\":\"direct\",\"name\":\"Launch reviewer\",\"harness\":\"claude\",\"access\":\"$access\"$model}"
   reviewer=$(field id)
   [ "$code" = 201 ] && [ -n "$reviewer" ] || { why="saving the reviewer answered $code: $resp"; return 1; }
 }
@@ -438,49 +439,41 @@ claude_logged_in() {
 
 step_session() {
   echo "the project of the launch check" > "$proj/README.md"
-  new_session copy || return 1
-  copy_ws=$ws
-  copy_session=$session
+  new_session direct || return 1
+  direct_ws=$ws
+  direct_session=$session
 }
 
-step_copy() {
-  session=$copy_session
-  run_turn "$author" "launch-check write copy.txt" || return 1
-  copy_turn=$turn
-  api GET "/api/v0/turns/$copy_turn/changes"
-  case "$resp" in *'"copy.txt"'*) ;; *) why="turn $copy_turn changed no copy.txt: $resp"; return 1 ;; esac
-  [ ! -e "$proj/copy.txt" ] || { why="copy.txt reached the project before Apply"; return 1; }
+step_write() {
+  session=$direct_session
+  run_turn "$author" "launch-check write direct.txt" || return 1
+  direct_turn=$turn
+  [ -f "$proj/direct.txt" ] || { why="turn $direct_turn wrote no direct.txt in the project"; return 1; }
+  if [ "$real" = no ]; then
+    [ "$(cat "$proj/direct.txt")" = "written by the launch check" ] || { why="direct.txt in the project does not hold what the turn wrote"; return 1; }
+  fi
 }
 
 step_review() {
   # A review is a turn on the reviewer that names what to review: a
   # session in the workspace, then a turn with the review prompt.
-  api POST /api/v0/sessions "{\"workspace\":\"$copy_ws\"}"
+  api POST /api/v0/sessions "{\"workspace\":\"$direct_ws\"}"
   session=$(field session)
   [ "$code" = 201 ] && [ -n "$session" ] || { why="POST /api/v0/sessions answered $code: $resp"; return 1; }
-  run_turn "$reviewer" "Review a change another agent made in turn $copy_turn. Read the turn at GET /api/v0/turns/$copy_turn and its diff at GET /api/v0/turns/$copy_turn/diff with your call_api tool (a large diff is cut: read its files one by one at GET /api/v0/turns/$copy_turn/changes). Reply with your findings, most serious first, and say plainly whether the change is safe to apply." || return 1
+  run_turn "$reviewer" "Review a change another agent made in turn $direct_turn: it wrote direct.txt in this folder. Read the turn at GET /api/v0/turns/$direct_turn and its diff at GET /api/v0/turns/$direct_turn/diff with your call_api tool, and read direct.txt. Reply with your findings, most serious first, and say plainly whether the change is safe to keep." || return 1
   if [ "$real" = yes ]; then
     case "$resp" in *'"reply":"'?*) ;; *) why="review turn $turn has no reply"; return 1 ;; esac
   fi
 }
 
-step_apply() {
-  api POST "/api/v0/workspaces/$copy_ws/apply" "{\"turn\":\"$copy_turn\"}"
-  ev=$(field event)
-  [ "$code" = 202 ] && [ -n "$ev" ] || { why="apply answered $code: $resp"; return 1; }
-  n=0
-  while [ "$n" -lt 60 ]; do
-    api GET "/api/v0/workspaces/$copy_ws/outcome?event=$ev"
-    [ "$code" = 200 ] && break
-    sleep 1
-    n=$((n + 1))
-  done
-  [ "$code" = 200 ] || { why="no apply outcome in 60s"; return 1; }
-  [ "$(field kind)" = workspace.applied ] && [ "$(field result)" = applied ] || { why="the apply did not apply: $resp"; return 1; }
-  [ -f "$proj/copy.txt" ] || { why="the apply ran, and the project has no copy.txt"; return 1; }
-  if [ "$real" = no ]; then
-    [ "$(cat "$proj/copy.txt")" = "written by the launch check" ] || { why="copy.txt in the project does not hold what the turn wrote"; return 1; }
-  fi
+step_retired() {
+  # Copy is retired (0.7.7): a workspace of mode copy is refused, and nothing
+  # is made. The project holds README.md and what the author wrote, no more.
+  api POST /api/v0/workspaces "{\"folder\":\"$proj\",\"mode\":\"copy\"}"
+  [ "$code" = 410 ] || { why="a Copy workspace answered $code, want 410: $resp"; return 1; }
+  case "$resp" in *"Copy is retired"*) ;; *) why="the refusal does not say Copy is retired: $resp"; return 1 ;; esac
+  left=$(ls -A "$proj" | sort | tr '\n' ' ')
+  [ "$left" = "README.md direct.txt " ] || { why="the project holds $left after the refusal"; return 1; }
 }
 
 # ours prints the pids of this check's agentbus processes that still run:
@@ -767,7 +760,7 @@ turn_wait=120
 trap 'vm_stop >/dev/null 2>&1; step_stop >/dev/null 2>&1' EXIT
 trap 'exit 130' INT TERM
 
-steps="install up agents session copy review apply"
+steps="install up agents session write review retired"
 [ -z "$rvm" ] || steps="$steps vm-install vm-join vm-runner vm-action vm-workspace vm-turn"
 failed=
 for s in $steps; do

@@ -101,7 +101,8 @@ func TestRetiredWorktreeWorkspace(t *testing.T) {
 	fork := &attempt{settings: control, job: queue.Job{ID: "j2", Kind: queue.KindTurn,
 		Spec: queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Prompt: "hi", Workspace: "ws_00000000000000f1", Isolate: true,
 			Fork: &queue.Fork{Workspace: ids.WorkspaceID(ws), Checkpoint: isolation.Base}}}}
-	if res := r.prepare(context.Background(), fork); res == nil || !strings.Contains(res.Refused, "git worktree") {
+	// Copy is retired (0.7.7): no fork is made, of a worktree or a copy.
+	if res := r.prepare(context.Background(), fork); res == nil || res.Refused != queue.CopyRetired {
 		t.Fatalf("a fork of it: %+v, want it refused", res)
 	}
 	if _, err := os.Stat(filepath.Join(workdir, "ws_00000000000000f1")); !errors.Is(err, os.ErrNotExist) {

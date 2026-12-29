@@ -146,7 +146,7 @@ func TestTurnRefusalsComeFromTheJob(t *testing.T) {
 	// A valid turn the engine refuses: the runner's setup fails with ErrNotFound,
 	// and the turn reads failed with the engine's own words.
 	for i := range 2 {
-		s := e.newSession(t, t.TempDir(), true)
+		s := e.newSession(t, t.TempDir(), false)
 		resp, out := do(t, e.req(t, "POST", "/api/v0/turns", strings.NewReader(`{"session":"`+s+`","agent":"claude","prompt":"x"}`)))
 		var st Started
 		if resp.StatusCode != 202 || json.Unmarshal([]byte(out), &st) != nil || st.State != "submitted" || st.Turn == "" {

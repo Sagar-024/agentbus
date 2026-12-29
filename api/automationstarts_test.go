@@ -254,7 +254,7 @@ func startedBy(file, when string) string {
 func TestTheThreeAutomationsRunOnASchedule(t *testing.T) {
 	t.Parallel()
 	x, _ := newSideEnv(t)
-	saveAgent(t, x.env, "POST", "/api/v0/agents", `{"name":"Reviewer","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveCopyAgent(t, x.env, `{"name":"Reviewer","harness":"claude","access":"subscription","mode":"copy"}`)
 	to := x.adder(t)
 	bearer := "tok_" + to.Turn
 	scout, writer, steward := x.opened(t, bearer, "Scout"), x.opened(t, bearer, "Writer"), x.opened(t, bearer, "Steward")
@@ -1089,7 +1089,7 @@ func TestAStoredRefusalNamesNoKey(t *testing.T) {
 	t.Parallel()
 	x := newAutoEnv(t)
 	parent := makeKeyAs(t, x.env, token, "parent")
-	if code, raw := with(t, x.env, parent.Key, "POST", "/api/v0/agents", `{"name":"Below","harness":"claude","access":"subscription","mode":"copy"}`); code != http.StatusCreated {
+	if code, raw := with(t, x.env, parent.Key, "POST", "/api/v0/agents", `{"name":"Below","harness":"claude","access":"subscription","mode":"direct"}`); code != http.StatusCreated {
 		t.Fatalf("save an agent: %d %s", code, raw)
 	}
 	x.finish(t, turnJob(t, x.env, x.session(t, "Writer").Turn), "ready", "") // the runner is there
@@ -1127,7 +1127,7 @@ func TestAnEndedKeyIsNamedToWhoMayReadIt(t *testing.T) {
 	t.Parallel()
 	x := newAutoEnv(t)
 	parent := makeKeyAs(t, x.env, token, "parent")
-	if code, raw := with(t, x.env, parent.Key, "POST", "/api/v0/agents", `{"name":"Below","harness":"claude","access":"subscription","mode":"copy"}`); code != http.StatusCreated {
+	if code, raw := with(t, x.env, parent.Key, "POST", "/api/v0/agents", `{"name":"Below","harness":"claude","access":"subscription","mode":"direct"}`); code != http.StatusCreated {
 		t.Fatalf("save an agent: %d %s", code, raw)
 	}
 	blind, reader := madeWith(t, x, `{"forbid":[{"action":"getKey"}]}`), madeWith(t, x, `{"forbid":[{"action":"removeOn"}]}`)

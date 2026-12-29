@@ -427,9 +427,9 @@ func TestNewSessionIsolated(t *testing.T) {
 			isolate any
 			want    func(session string) string
 		}{
-			{"repo subfolder", filepath.Join(repo, "sub"), nil, copied},
+			{"repo subfolder", filepath.Join(repo, "sub"), true, copied},
 			{"isolate false", filepath.Join(repo, "sub"), false, mine(filepath.Join(repo, "sub"))},
-			{"not a repo", plain, nil, copied},
+			{"not a repo", plain, true, copied},
 		} {
 			name := tc.name
 			report := filepath.Join(t.TempDir(), "report")

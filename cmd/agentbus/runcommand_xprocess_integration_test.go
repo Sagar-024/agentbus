@@ -48,13 +48,10 @@ func TestXProcRunCommandRunsInItsCallersCopy(t *testing.T) {
 		"ABTEST_FAKE_WRITE_FIRST=a.txt=at the call\n", "ABTEST_FAKE_WRITE=a.txt=after the call\n")
 	x.addRunner("far", folder)
 	f := x.folders()[0]
-	code, raw = x.post("/api/v0/workspaces", map[string]any{"machine": f.Machine, "folder_ref": f.Ref})
 	var ws struct {
 		Workspace string `json:"workspace"`
 	}
-	if code != 201 || json.Unmarshal(raw, &ws) != nil {
-		t.Fatalf("workspace: %d %s", code, raw)
-	}
+	ws.Workspace = x.copyWorkspaceOf(f.Ref, f.Machine) // a copy made before Copy was retired
 	code, raw = x.post("/api/v0/sessions", map[string]any{"workspace": ws.Workspace})
 	var sess struct {
 		Session string `json:"session"`

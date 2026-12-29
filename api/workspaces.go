@@ -128,7 +128,7 @@ type WorkspaceRequest struct {
 	// Agent: the saved agent the workspace is for, whose mode is the
 	// default mode.
 	Agent ids.AgentID `json:"agent,omitempty" doc:"Optional: the saved agent the workspace is made for (its id, from GET /api/v0/agents). With no mode, the workspace takes that agent's mode; for an agent's turn token, narrowed to its own when the agent's is wider (a turn in a copy that starts a direct agent gets a copy). With mode, the mode must give the agent no more room than its own: 409 otherwise, and nothing is made. start_agent sends it."`
-	Mode  string      `json:"mode,omitempty" doc:"The workspace's mode: direct or copy (the default). direct: turns run in the folder as it is, in the box unless their agent asks for none and its key allows it. copy: turns run in a copy of the folder behind a wall, and their changes are applied on request; it protects your code. Another word is refused with 400."`
+	Mode  string      `json:"mode,omitempty" doc:"The workspace's mode: direct. Turns run in the folder as it is, in the box unless their agent asks for none and its key allows it. Copy is retired (0.7.7): absent, which meant copy, and copy are refused with 410 and nothing is made; folders and from, which made copies, are refused too. A copy workspace made before reads as copy, and its turns run in its copy, whose changes are applied on request. Another word is refused with 400."`
 	// sentHash: the hash of a request that names an agent, over its fields
 	// as sent (agentKeyFirst). Its key is looked up before the agent's
 	// mode, which can change, fills a field in, and every path that makes
@@ -157,7 +157,7 @@ const MaxWorkspaceFolders = 8
 type SessionRequest struct {
 	Workspace      *string     `json:"workspace,omitempty" doc:"The workspace the session's turns run in (ws_ and 16 hex digits), from POST /api/v0/workspaces. Leave it out and send agent with folder or folder_ref to have AgentBus pick it from the agent's mode. Without either, with agent, a turn token that works in a copy opens the session in that copy, and one that works in a folder or a scratch, and an API key, open one with no folder, in a scratch of its own (scratch). With no agent, a turn token opens it where its own session works. Sent empty, it answers 400 for every token. A workspace named here that gives agent more room than its mode is refused with 409."`
 	Folder         string      `json:"folder,omitempty" doc:"In place of workspace, with agent: the folder the session works on, an absolute path or one starting with ~/ on the machine named by machine. Its machine's runner checks it first, so it needs idempotency_key: the answer is 202 with the folder check until the folder is registered, and the same request sent again then makes the session (201), or answers the check's refusal (400). AgentBus picks the workspace from the agent's mode, as for folder_ref."`
-	FolderRef      string      `json:"folder_ref,omitempty" doc:"In place of workspace, with agent: the folder's reference (fld_ and 16 hex digits), from GET /api/v0/folders. AgentBus picks the workspace from the agent's mode: a copy agent gets a new copy of the folder, and a direct agent the folder itself, in the folder's oldest direct workspace (made the first time). The workspace records which it is (mode), and the reply names it."`
+	FolderRef      string      `json:"folder_ref,omitempty" doc:"In place of workspace, with agent: the folder's reference (fld_ and 16 hex digits), from GET /api/v0/folders. AgentBus picks the workspace from the agent's mode: a direct agent gets the folder itself, and an agent saved in Copy mode, or a command, is refused with 410 (Copy is retired, 0.7.7). A direct agent works in the folder's oldest direct workspace (made the first time). The workspace records which it is (mode), and the reply names it."`
 	Machine        string      `json:"machine,omitempty" doc:"With folder or folder_ref: the machine that holds the folder (con_ and 16 hex digits), as POST /api/v0/workspaces reads it. With scratch own: the machine its scratch opens on, one GET /api/v0/runners lists (400 for any other)."`
 	Scratch        string      `json:"scratch,omitempty" doc:"For a new session that names no workspace and no folder: where it works. own: a new, empty scratch folder of its own, with agent (400 without). Opened by a turn token, it is on the asking turn's machine, recorded as the session is made, so a path the asker names means the same there; with machine, on that machine instead (a turn that works in a copy may name only its own, 403). Only that machine runs its turns: while it is offline or busy they wait, and when it cannot run the agent (its tool is not installed or not signed in there, or it lacks the wall) the turn ends failed with what is missing. Opened by an API key with no machine, it is on the machine that takes its first turn, as without scratch. When its first agent runs in the box, that scratch is boxed for good: everything that runs in it runs in the box, a person's command too, and git works there as in any folder (clone, config, hooks, commit). An agent of box: none, or one changed to it, is then refused there: its turn ends failed and says to ask it with scratch own, for a scratch of its own. asker: the asking turn's own scratch, 409 when the asking turn works in a folder, and 400 for an API key, which has no asker. Absent, with agent: own for a turn token that works in a folder or a scratch and for an API key, and the asker's copy for a turn token in a copy. Sent with workspace, folder or folder_ref it is 400; machine goes with own only. ask_agent sends it."`
 	Title          string      `json:"title,omitempty" doc:"An optional name for the session, at most 120 characters. GET /api/v0/sessions shows it until a later rename or, without a title, the first message replaces it."`
@@ -201,6 +201,7 @@ func (a *API) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, agentWithFrom)
 		return
 	}
+	sentMode := body.Mode
 	if body.Agent != "" {
 		// The key first: a retry gets what its key made, whatever the
 		// agent's mode is now (agentKeyFirst).
@@ -210,6 +211,9 @@ func (a *API) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		if !a.agentMode(w, r, &body) {
 			return
 		}
+	}
+	if (body.From != nil || body.mode() == store.ModeCopy) && !a.copyWorkspaceKeyed(w, body, sentMode) {
+		return
 	}
 	if body.FoldersOf != nil && !a.foldersOf(w, r, &body) {
 		return
@@ -298,6 +302,44 @@ func (a *API) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		func(wsID string) { a.replyWorkspace(w, wsID) })
 }
 
+// copyWorkspaceKeyed answers a request for a workspace of mode copy, or one
+// made from another's copy (from). Copy is retired (0.7.7), so none is made,
+// and nothing is: the request is refused with 410 before any folder check or
+// write, and its key stays unused. A key that already made its workspace, or
+// whose folder check is still running, is a retry, and true lets it get what
+// its key made, as before (P29). sentMode is the mode as sent: with none, the
+// agent's own mode made it a copy when the agent is saved in Copy mode, and the
+// words say how that agent goes on. false once it has answered.
+func (a *API) copyWorkspaceKeyed(w http.ResponseWriter, body WorkspaceRequest, sentMode string) bool {
+	if key := body.IdempotencyKey; key != "" && body.Agent == "" {
+		// An agent's request has had its key looked up (agentKeyFirst).
+		_, _, found, err := a.cfg.Store.CreatedByKey(event.WorkspaceCreated, "$.workspace", key)
+		if err == nil && !found && a.cfg.Queue != nil {
+			_, err = a.cfg.Queue.ByKey(queue.DefaultTeam, queue.FolderKeyPrefix+key)
+			if found = err == nil; errors.Is(err, queue.ErrNotFound) {
+				err = nil
+			}
+		}
+		if err != nil {
+			a.internal(w)
+			return false
+		}
+		if found {
+			return true
+		}
+	}
+	why := queue.CopyWorkspaceRetired
+	if body.Agent != "" && sentMode == "" && body.From == nil {
+		// The mode came from the agent: its own, when it is saved in Copy
+		// mode, or the caller's, narrower than a direct agent's (agentMode).
+		if ag, err := a.resolveAgent(body.Agent); err == nil && ag.Mode == settings.ModeCopy {
+			why = queue.CopyAgentRetired(strconv.Quote(ag.Name))
+		}
+	}
+	writeError(w, http.StatusGone, why)
+	return false
+}
+
 // machineOfRef is the machine whose report holds the folder ref, when exactly
 // one does; else msg says why not ("internal" for a read that failed).
 func (a *API) machineOfRef(ref string) (machine, msg string) {
@@ -368,7 +410,9 @@ const (
 // must be one of its own; a path is refused before any runner reads it, so a
 // walled agent cannot probe the machine's disk. A workspace a copy makes is a
 // copy whose folders are within its maker's, so a chain of makes never goes
-// further than the first. It goes with the modes, in 0.7.9.
+// further than the first. Since 0.7.7 no new copy is made, so only a copy left
+// from before reaches it. It goes with the modes, when the rest of Copy is
+// removed.
 func (a *API) workspaceAuthority(w http.ResponseWriter, g run.Grant, body *WorkspaceRequest) bool {
 	refuse := func(msg string) bool {
 		writeError(w, http.StatusForbidden, msg)
@@ -1194,6 +1238,11 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 			return event.Event{}, false
 		}
 		if fromFolder {
+			// An agent saved in Copy mode is refused here, before its folder
+			// is checked or anything is made (copyAgentRefused).
+			if a.copyAgentRefused(w, own) {
+				return event.Event{}, false
+			}
 			p, ok := a.folderPlace(w, r, c, body)
 			if !ok {
 				return event.Event{}, false
@@ -1371,20 +1420,16 @@ type sessionPlace struct {
 // never has more room than its mode (queue.ModeRefusal).
 //
 // From an asker's workspace: that workspace, when it gives the agent no
-// more room than its mode. Else, a copy agent asked from the folders as they
-// are, a new copy of them, marked asked: they hold the asker's work.
+// more room than its mode, an asker's copy that exists too. From a folder: a
+// direct agent gets the folder itself (folderDirectWorkspace).
 //
-// From a folder: a copy agent gets a new workspace of its mode,
-// a copy of the folder; a direct agent gets the folder itself
-// (folderDirectWorkspace). An agent with no mode (no saved agents) gets the
-// default mode, a copy.
-//
-// What the caller may make is decided by workspaceAuthority, the one rule
-// for every workspace a turn makes. A new workspace's id is id
-// (askedWorkspaceID), stored once, so a call that gets here again with the
-// same key finds it rather than making a second. An agent whose mode
-// AgentBus does not know is refused with 409 before anything is made. false
-// once it has answered why not.
+// Copy is retired (0.7.7): an agent saved in Copy mode that would need a new
+// copy (from a folder, or from an asker whose folders are as they are), and a
+// command, which has no mode, from a folder, are refused with 410, and
+// nothing is made (copyAgentRefused). Neither is switched to direct for it. A
+// command from an asker opens in the asker's workspace, as before. An agent
+// whose mode AgentBus does not know is refused with 409 before anything is
+// made. false once it has answered why not.
 func (a *API) agentWorkspace(w http.ResponseWriter, c *caller, ag agents.Agent, p sessionPlace, id string) (string, bool) {
 	mode := ag.Mode
 	if ws := p.asker; ws != nil {
@@ -1397,56 +1442,36 @@ func (a *API) agentWorkspace(w http.ResponseWriter, c *caller, ag agents.Agent, 
 			writeError(w, http.StatusConflict, why)
 			return "", false
 		}
-	} else {
-		if mode == "" {
-			mode = agents.DefaultMode
-		}
-		switch mode {
-		case settings.ModeDirect:
-			return a.folderDirectWorkspace(w, c, p)
-		case settings.ModeCopy:
-		default:
-			writeError(w, http.StatusConflict, queue.ModeRefusal(queue.KindTurn, queue.Spec{AgentID: ag.ID, AgentMode: mode}))
-			return "", false
-		}
-	}
-	if made, found, err := a.cfg.Store.Workspace(ids.WorkspaceID(id)); err != nil {
-		a.internal(w)
-		return "", false
-	} else if found {
-		p.plan.workspace = made
-		return made.ID, true
-	}
-	sb := true
-	body := WorkspaceRequest{Mode: mode, Machine: p.machine, FolderRef: p.folderRef}
-	ws := p.asker
-	if ws != nil {
-		body.Machine, body.FolderRef = ws.Machine, ""
-		if len(ws.Folders) > 1 {
-			for _, f := range ws.Folders {
-				body.Folders = append(body.Folders, WorkspaceFolderRequest{Folder: f.Folder, FolderRef: f.FolderRef})
-			}
-		} else {
-			body.Folder, body.FolderRef = ws.Folder, ws.FolderRef
-		}
-	}
-	if !c.limits.makes(a, w, &body) {
+		a.copyAgentRefused(w, ag)
 		return "", false
 	}
-	e := event.Event{ID: "wc_" + id, Kind: event.WorkspaceCreated, Time: a.cfg.Now().UTC(),
-		Workspace: id, Machine: body.Machine, Sandbox: &sb, Mode: mode, Origin: c.origin(), Asked: ws != nil}
-	switch {
-	case ws == nil:
-		e.FolderRef = body.FolderRef
-	case len(ws.Folders) > 1:
-		for _, f := range ws.Folders {
-			e.Folders = append(e.Folders, event.WorkspaceFolderEntry{Name: string(f.Name), Folder: f.Folder, FolderRef: f.FolderRef})
-		}
+	switch mode {
+	case settings.ModeDirect:
+		return a.folderDirectWorkspace(w, c, p)
+	case settings.ModeCopy, "":
+		a.copyAgentRefused(w, ag)
+		return "", false
+	}
+	writeError(w, http.StatusConflict, queue.ModeRefusal(queue.KindTurn, queue.Spec{AgentID: ag.ID, AgentMode: mode}))
+	return "", false
+}
+
+// copyAgentRefused refuses a new session of ag on a folder of its own when
+// ag is saved in Copy mode (queue.CopyAgentRetired), or is a command, which
+// has no mode and ran in a new copy there (queue.CommandNoMode), and says
+// how to go on. Copy is retired, and neither is put in the folder as it is
+// for it: that edits the person's folder at once, and nobody chose that.
+// true once it has answered.
+func (a *API) copyAgentRefused(w http.ResponseWriter, ag agents.Agent) bool {
+	switch ag.Mode {
+	case "":
+		writeError(w, http.StatusGone, queue.CommandNoMode)
+	case settings.ModeCopy:
+		writeError(w, http.StatusGone, queue.CopyAgentRetired(strconv.Quote(ag.Name)))
 	default:
-		e.Folder, e.FolderRef = ws.Folder, ws.FolderRef
+		return false
 	}
-	p.plan.planWorkspace(e)
-	return id, true
+	return true
 }
 
 // folderDirectWorkspace is the workspace of a direct agent's session made

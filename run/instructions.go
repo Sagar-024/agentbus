@@ -49,7 +49,8 @@ func turnText(session, place string, tools bool) string {
 // placeText is where the turn works: folder, its working folder, and runner,
 // the name of the runner that holds it ("" when the service has none). A turn
 // with no working folder has "" for folder: it runs in its session's scratch.
-// A turn in a copy is told so, until copies leave (0.7.9): it is the
+// A turn in a copy made before 0.7.7 is told so, until the rest of Copy is
+// removed: it is the
 // workspace's mode, not the agent's, as a Direct agent asked from a Copy
 // session runs in the asker's copy. Whether the turn may apply is not said
 // here; the guide says it.

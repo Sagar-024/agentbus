@@ -25,7 +25,7 @@ func scratchEnv(t *testing.T) (e *env, grants map[string]run.Grant) {
 	withAgents(t, e)
 	grants = map[string]run.Grant{}
 	e.api.cfg.RunnerTokens = fakeTurns(e.store, grants)
-	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveCopyAgent(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`)
 	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Open","harness":"claude","access":"subscription","mode":"direct","box":"none"}`)
 	held, m := e.folderRef(t, namedDir(t, "held"))
 	s := e.makeSession(t, e.makeWorkspace(t, held, m, true))

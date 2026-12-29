@@ -33,7 +33,7 @@ func (a *API) createMultiWorkspace(w http.ResponseWriter, r *http.Request, body 
 	// Direct works in the person's folders as they are, with no copy and no
 	// wall, so several folders add nothing there (his call, 2026-11-23).
 	if body.mode() == store.ModeDirect {
-		writeError(w, http.StatusBadRequest, "a workspace with several folders needs mode copy; a direct workspace has one folder")
+		writeError(w, http.StatusBadRequest, "a workspace with several folders was a copy, and Copy is retired: a direct workspace has one folder, so make one for each folder")
 		return
 	}
 	if body.Machine != "" && !queue.ConnectorShape.MatchString(body.Machine) {

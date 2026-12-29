@@ -3,17 +3,16 @@
 package main
 
 import (
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/staysup/agentbus/event"
+	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/testwait"
 )
 
@@ -22,19 +21,14 @@ const contextOpen = "[AgentBus notice: context, from AgentBus]\n\n"
 
 // Seen live 2026-12-23: a session made a file in its copy, was archived, and
 // a message brought it back in a new copy; the agent, not told, said the file
-// was still there. With control and a runner of its own: the first turn in the
-// new copy is told, in its model call and in the record, and the turn after it
-// is not. A close of the workspace is told the same way.
+// was still there. Copy is retired (0.7.7): with control and a runner of its
+// own, a turn after the archive, or after a close of the workspace, makes no
+// new copy. It ends failed with the words, and the person's folder is as it
+// was. A turn in the same copy runs as before.
 func TestXProcTurnInANewCopyIsTold(t *testing.T) {
 	t.Parallel()
-	const said = "Your working folder is a new copy, made from the person's folder."
-	var mu sync.Mutex
-	var bodies []string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		mu.Lock()
-		bodies = append(bodies, string(b))
-		mu.Unlock()
+		io.ReadAll(r.Body)
 		w.Header().Set("Content-Type", "text/event-stream")
 		io.WriteString(w, streamedReply)
 	}))
@@ -54,94 +48,39 @@ func TestXProcTurnInANewCopyIsTold(t *testing.T) {
 	if _, err := os.Stat(r.reach(t, note)); err != nil {
 		t.Fatalf("turn one's file in its copy: %v", err)
 	}
-
-	// turn runs prompt and says how often its own call carries the text, and
-	// how many notes the record says it was given. A later turn's history
-	// holds an earlier turn's note, so its call carries that one again.
-	last := ""
-	turn := func(prompt string) (carried, given int) {
-		t.Helper()
-		mu.Lock()
-		before := len(bodies)
-		mu.Unlock()
-		st := lifeTurn(t, x, one.Session, "claude", prompt)
-		x.waitTurnEnd(st.Turn, "completed")
-		mu.Lock()
-		defer mu.Unlock()
-		if len(bodies) != before+1 {
-			t.Fatalf("turn %s made %d calls, want 1", prompt, len(bodies)-before)
-		}
-		for _, e := range ofKind(lifeEvents(t, x, one.Session), event.ContextAdded) {
-			for _, a := range e.Added {
-				if e.Turn == st.Turn && a.Kind == event.AddedNote && strings.HasPrefix(a.Text, contextOpen+said) {
-					given++
-				}
-			}
-		}
-		last = bodies[before]
-		return strings.Count(last, said), given
-	}
-	want := func(prompt string, carried, given int) {
-		t.Helper()
-		if c, g := turn(prompt); c != carried || g != given {
-			t.Errorf("turn %s: its call carries the text %d times and its record says %d, want %d and %d:\n%s", prompt, c, g, carried, given, last)
-		}
-	}
-
-	want("same copy", 0, 0)
+	x.waitTurnEnd(lifeTurn(t, x, one.Session, "claude", "same copy").Turn, "completed")
 	lifeArchive(t, x, one.Session, true)
 	waitFor(t, "the machine to say what it removed", func() bool {
 		return len(ofKind(lifeEvents(t, x, one.Session), event.FilesRemoved)) == 1
 	})
-	want("after the archive", 1, 1)
-	if _, err := os.Lstat(r.reach(t, note)); !os.IsNotExist(err) {
-		t.Errorf("turn one's file in the new copy: %v, want it gone", err)
+	noNewCopy(t, x, one.Session, "after the archive")
+	if _, err := os.Lstat(r.reach(t, filepath.Dir(note))); !os.IsNotExist(err) {
+		t.Errorf("a copy after the archive: %v, want none", err)
 	}
-	want("the turn after", 1, 0)
-	if e := x.act(ws, "close", map[string]any{}); e.Kind != event.WorkspaceClosed {
-		t.Fatalf("close: %+v", e)
+	if _, err := os.Stat(filepath.Join(r.folder, "note.txt")); !os.IsNotExist(err) {
+		t.Errorf("the person's folder holds the copy's file: %v", err)
 	}
-	want("after the close", 2, 1)
-	want("the last turn", 2, 0)
+}
+
+// noNewCopy runs a turn of session, whose copy is gone, and checks it ended
+// failed with queue.CopyRetired: Copy is retired, so no new copy was made.
+func noNewCopy(t *testing.T, x *xproc, session, prompt string) {
+	t.Helper()
+	st := lifeTurn(t, x, session, "claude", prompt)
+	x.waitTurnEnd(st.Turn, "failed")
+	if _, why := x.turnOf(st.Turn); !strings.Contains(why, queue.CopyRetired) {
+		t.Errorf("%s: the turn ended failed with %q, want %q", prompt, why, queue.CopyRetired)
+	}
 }
 
 // A session whose only turn before the close ran a command: its first agent
-// turn, in the new copy, is told so where it is shown that command.
+// turn after the close makes no new copy (Copy is retired).
 func TestXProcFirstAgentTurnAfterACommandIsTold(t *testing.T) {
 	t.Parallel()
-	bodies := make(chan string, 8)
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		bodies <- string(b)
-		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, streamedReply)
-	}))
-	t.Cleanup(upstream.Close)
-	x := startServerEnv(t, []string{"AGENTBUS_TEST_UPSTREAM=" + upstream.URL}, "claude")
-	x.setAgentEnv("ABTEST_FAKE_BODY=" + noteXCases()[0].first)
-	r := addLifeRunner(t, x, "far")
-	r.start()
-	code, raw := x.postWorkspace(map[string]any{"folder": r.folder, "mode": "copy"})
-	var ws struct{ Workspace string }
-	if code/100 != 2 || json.Unmarshal(raw, &ws) != nil || ws.Workspace == "" {
-		t.Fatalf("the workspace: %d %s", code, raw)
-	}
-	code, raw = x.post("/api/v0/sessions", map[string]any{"workspace": ws.Workspace})
-	var s struct{ Session string }
-	if code/100 != 2 || json.Unmarshal(raw, &s) != nil || s.Session == "" {
-		t.Fatalf("the session: %d %s", code, raw)
-	}
-	line := lifeTurn(t, x, s.Session, "shell", "echo made > out.txt")
-	x.waitTurnEnd(line.Turn, "completed")
-	if e := x.act(ws.Workspace, "close", map[string]any{}); e.Kind != event.WorkspaceClosed {
-		t.Fatalf("close: %+v", e)
-	}
-	st := lifeTurn(t, x, s.Session, "claude", "what is in out.txt")
-	x.waitTurnEnd(st.Turn, "completed")
-	got := testwait.Recv(t, "the agent's call", bodies)
-	if !strings.Contains(got, "echo made") || !strings.Contains(got, "Your working folder is a new copy") || strings.Contains(got, "in your current folder") {
-		t.Errorf("the first agent turn's call:\n%s", got)
-	}
+	c := startCopyTold(t, "ABTEST_FAKE_BODY="+noteXCases()[0].first)
+	c.command("echo made > out.txt")
+	c.action("close", event.WorkspaceClosed)
+	noNewCopy(t, c.xproc, c.session, "what is in out.txt")
 }
 
 // copyTold is control and one runner of its own, with a Copy session whose
@@ -223,7 +162,7 @@ func (c *copyTold) action(name string, want event.Kind) {
 // it reads one text that says both.
 func TestXProcTurnAfterADiscardIsTold(t *testing.T) {
 	t.Parallel()
-	const wasReset, isNew, both = "Your working folder was reset", "Your working folder is a new copy", "The new copy was then reset too"
+	const wasReset, isNew = "Your working folder was reset", "Your working folder is a new copy"
 	c := startCopyTold(t, "ABTEST_FAKE_BODY="+noteXCases()[0].first)
 	c.action("discard", event.WorkspaceDiscarded)
 	if c.has("note.txt") {
@@ -237,16 +176,10 @@ func TestXProcTurnAfterADiscardIsTold(t *testing.T) {
 		t.Errorf("the turn after is told again: %q", notes)
 	}
 
+	// After a close no new copy is made (Copy is retired), so no turn is told
+	// of one.
 	c.action("close", event.WorkspaceClosed)
-	c.command("echo two > two.txt")
-	c.action("discard", event.WorkspaceDiscarded)
-	_, notes = c.turn("after both")
-	if len(notes) != 1 || !strings.HasPrefix(notes[0], contextOpen+isNew) || !strings.Contains(notes[0], both) {
-		t.Errorf("after a close and a discard: notes %q, want one that says both", notes)
-	}
-	if _, notes = c.turn("the last turn"); len(notes) != 0 {
-		t.Errorf("the last turn is told again: %q", notes)
-	}
+	noNewCopy(t, c.xproc, c.session, "after the close")
 }
 
 // A session whose history always goes as text (its calls have no layout own
@@ -270,10 +203,10 @@ func TestXProcLaterTextOfARemovedCopy(t *testing.T) {
 		}
 	}
 	check("the same copy", here, isNew, wasReset)
-	c.action("close", event.WorkspaceClosed)
-	check("after the close", isNew, here)
-	check("the turn after the close", after("2"), here, isNew)
 	c.action("discard", event.WorkspaceDiscarded)
 	check("after the discard", wasReset, here, isNew)
-	check("the turn after the discard", after("4"), here, isNew, wasReset)
+	check("the turn after the discard", after("2"), here, isNew, wasReset)
+	// After a close no new copy is made (Copy is retired).
+	c.action("close", event.WorkspaceClosed)
+	noNewCopy(t, c.xproc, c.session, "after the close")
 }

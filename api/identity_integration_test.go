@@ -21,14 +21,11 @@ func TestPersonAskAndReviewEventIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Saved in Copy mode before Copy was retired; their asks open in the
+	// root's copy, which exists (copyWorkspace).
 	save := func(name, harness string) string {
 		t.Helper()
-		code, raw := as(t, e, token, "POST", "/api/v0/agents", fmt.Sprintf(`{"name":%q,"harness":%q,"access":"subscription","mode":"copy"}`, name, harness))
-		var a struct{ ID string }
-		if code != 201 || json.Unmarshal([]byte(raw), &a) != nil || a.ID == "" {
-			t.Fatalf("save agent: %d %s", code, raw)
-		}
-		return a.ID
+		return string(saveCopyAgent(t, e, fmt.Sprintf(`{"name":%q,"harness":%q,"access":"subscription","mode":"copy"}`, name, harness)).ID)
 	}
 	caller, worker, reviewer := save("caller", "claude"), save("worker", "claude"), save("reviewer", "codex")
 	root := e.firstTurn(t, t.TempDir(), caller, "root", true)

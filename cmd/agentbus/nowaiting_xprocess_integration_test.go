@@ -37,13 +37,19 @@ func TestXProcNoCommandIsReadAndNoCallWaits(t *testing.T) {
 
 	in := func(mode string) (workspace, session string) {
 		t.Helper()
-		code, raw := x.post("/api/v0/workspaces", map[string]any{"folder_ref": folders.Ref(folder), "machine": fs[0].Machine, "mode": mode})
-		var ws, sc map[string]any
-		if code != 201 || json.Unmarshal(raw, &ws) != nil {
-			t.Fatalf("a %s workspace: %d %s", mode, code, raw)
+		var sc map[string]any
+		if mode == "copy" {
+			// A copy left by a release before 0.7.7: Copy is retired.
+			workspace = x.copyWorkspaceOf(folders.Ref(folder), fs[0].Machine)
+		} else {
+			code, raw := x.post("/api/v0/workspaces", map[string]any{"folder_ref": folders.Ref(folder), "machine": fs[0].Machine, "mode": mode})
+			var ws map[string]any
+			if code != 201 || json.Unmarshal(raw, &ws) != nil {
+				t.Fatalf("a %s workspace: %d %s", mode, code, raw)
+			}
+			workspace = ws["workspace"].(string)
 		}
-		workspace = ws["workspace"].(string)
-		if code, raw = x.post("/api/v0/sessions", map[string]any{"workspace": workspace}); code != 201 || json.Unmarshal(raw, &sc) != nil {
+		if code, raw := x.post("/api/v0/sessions", map[string]any{"workspace": workspace}); code != 201 || json.Unmarshal(raw, &sc) != nil {
 			t.Fatalf("a session in the %s workspace: %d %s", mode, code, raw)
 		}
 		return workspace, sc["session"].(string)

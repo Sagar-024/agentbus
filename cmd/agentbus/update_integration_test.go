@@ -52,12 +52,15 @@ func TestUpdateFromFolderCleanThenApply(t *testing.T) {
 	t.Parallel()
 	bin, bins := built(t), standInDir(t)
 	home := t.TempDir()
+	// A copy of the folder left by a release before 0.7.7 (Copy is
+	// retired: no new one is made).
+	folder := personFolder(t)
+	left := upLeftCopy(t, home, folder)
 	p := startProc(t, bin, home, bins, "up", "-listen", anyPort, "-replay=false")
 	c := waitService(t, p, home)
-	folder := personFolder(t)
 
 	// The session's unapplied work: a.txt gains a line, new.txt is created.
-	t1 := c.turn(map[string]any{"folder": folder, "agent": "claude", "prompt": "p1"})
+	t1 := c.turn(map[string]any{"session": c.sessionIn(left), "agent": "claude", "prompt": "p1"})
 	ws := c.ws[t1.Session]
 	if ws == "" {
 		t.Fatal("no workspace for the session")
@@ -103,11 +106,14 @@ func TestUpdateFromFolderConflictChangesNothing(t *testing.T) {
 	t.Parallel()
 	bin, bins := built(t), standInDir(t)
 	home := t.TempDir()
+	// A copy of the folder left by a release before 0.7.7 (Copy is
+	// retired: no new one is made).
+	folder := personFolder(t)
+	left := upLeftCopy(t, home, folder)
 	p := startProc(t, bin, home, bins, "up", "-listen", anyPort, "-replay=false")
 	c := waitService(t, p, home)
-	folder := personFolder(t)
 
-	t1 := c.turn(map[string]any{"folder": folder, "agent": "claude", "prompt": "p1"})
+	t1 := c.turn(map[string]any{"session": c.sessionIn(left), "agent": "claude", "prompt": "p1"})
 	ws := c.ws[t1.Session]
 
 	// The person appends a conflicting line in the same region as the session's.
@@ -161,11 +167,14 @@ func TestMergeLeavesMarkersThenApply(t *testing.T) {
 	t.Parallel()
 	bin, bins := built(t), standInDir(t)
 	home := t.TempDir()
+	// A copy of the folder left by a release before 0.7.7 (Copy is
+	// retired: no new one is made).
+	folder := personFolder(t)
+	left := upLeftCopy(t, home, folder)
 	p := startProc(t, bin, home, bins, "up", "-listen", anyPort, "-replay=false")
 	c := waitService(t, p, home)
-	folder := personFolder(t)
 
-	t1 := c.turn(map[string]any{"folder": folder, "agent": "claude", "prompt": "p1"})
+	t1 := c.turn(map[string]any{"session": c.sessionIn(left), "agent": "claude", "prompt": "p1"})
 	ws := c.ws[t1.Session]
 	if err := os.WriteFile(filepath.Join(folder, "a.txt"), []byte("one\nHUMAN\n"), 0o644); err != nil {
 		t.Fatal(err)

@@ -21,7 +21,7 @@ func TestTurnTokenReadsWhatItsKeyMay(t *testing.T) {
 		}
 	}()
 	f1, f2, f3 := t.TempDir(), t.TempDir(), t.TempDir()
-	ref2, _ := e.folderRef(t, f2)
+	ref2, m2 := e.folderRef(t, f2)
 
 	reads := func(who, tok, method, path string) {
 		t.Helper()
@@ -62,20 +62,12 @@ func TestTurnTokenReadsWhatItsKeyMay(t *testing.T) {
 		t.Errorf("direct coordinator stops a turn on its machine: %d %s", code, out)
 	}
 
-	// Case 2: the coordinator makes a Copy workspace, runs a builder there,
-	// then asks a reviewer, whose session opens in the coordinator's own
-	// workspace (as ask_agent does). The reviewer reads the builder's turn.
-	code, out := as(t, e, coord, "POST", "/api/v0/workspaces", `{"folder_ref":"`+ref2+`"}`)
-	if code != 201 {
-		t.Fatalf("make the copy: %d %s", code, out)
-	}
-	var ws struct {
-		ID string `json:"workspace"`
-	}
-	if err := json.Unmarshal([]byte(out), &ws); err != nil {
-		t.Fatal(err)
-	}
-	code, out = as(t, e, coord, "POST", "/api/v0/sessions", `{"workspace":"`+ws.ID+`"}`)
+	// Case 2: the coordinator runs a builder in a Copy workspace, one made
+	// before Copy was retired (it makes none now), then asks a reviewer,
+	// whose session opens in the coordinator's own workspace (as ask_agent
+	// does). The reviewer reads the builder's turn.
+	ws := struct{ ID string }{e.copyWorkspace(t, ref2, m2)}
+	code, out := as(t, e, coord, "POST", "/api/v0/sessions", `{"workspace":"`+ws.ID+`"}`)
 	if code != 201 {
 		t.Fatalf("session in the copy: %d %s", code, out)
 	}

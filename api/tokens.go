@@ -108,7 +108,8 @@ func (a *API) worksInSession(g run.Grant, session string) (bool, error) {
 // and an API key, work anywhere. One that works in a copy works in its own
 // workspace and those its session made (ownWorkspace): that its edits land
 // there is what its mode says, and no line says "my own"
-// (DESIGN_one_permission_system.md, section 9). It goes with the modes, in 0.7.9.
+// (DESIGN_one_permission_system.md, section 9). It goes with the modes, when the
+// rest of Copy is removed: since 0.7.7 no new copy is made.
 func (a *API) worksIn(g run.Grant, ws ids.WorkspaceID) (bool, error) {
 	if g.Direct() {
 		return true, nil

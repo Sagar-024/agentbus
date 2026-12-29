@@ -32,13 +32,10 @@ func TestXProcWorkspaceActionsAnswerAtOnce(t *testing.T) {
 		`ABTEST_FAKE_STDOUT={"type":"result","session_id":"actions","result":"done"}`)
 	rn := x.startCopyRunner(t, "far", folder)
 	f := x.folders()[0]
-	code, raw := x.post("/api/v0/workspaces", map[string]any{"machine": f.Machine, "folder_ref": f.Ref})
-	var ws struct {
-		Workspace string `json:"workspace"`
-	}
-	if code != 201 || json.Unmarshal(raw, &ws) != nil {
-		t.Fatalf("workspace: %d %s", code, raw)
-	}
+	var ws struct{ Workspace string }
+	ws.Workspace = x.copyWorkspaceOf(f.Ref, f.Machine) // a copy made before Copy was retired
+	var code int
+	var raw []byte
 	code, raw = x.post("/api/v0/sessions", map[string]any{"workspace": ws.Workspace})
 	var session struct {
 		Session string `json:"session"`

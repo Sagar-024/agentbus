@@ -61,8 +61,8 @@ func turnTokens(t *testing.T) (e *env, held, copySess string) {
 	withAgents(t, e)
 	grants := map[string]run.Grant{}
 	e.api.cfg.RunnerTokens = fakeTurns(e.store, grants)
-	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"copy"}`)
-	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Other","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"direct"}`)
+	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Other","harness":"claude","access":"subscription","mode":"direct"}`)
 	held, m := e.folderRef(t, namedDir(t, "held"))
 	copySess = e.makeSession(t, e.makeWorkspace(t, held, m, true))
 	grants["tok_copy"] = run.Grant{Session: copySess, Turn: "t_copy", Root: copySess}
@@ -84,7 +84,7 @@ func TestOneCallFirstTurnShellRefusalLeavesNothing(t *testing.T) {
 		t.Fatalf("a shell line the turn may not send: %d %s", code, raw)
 	}
 	leftNothingAs(t, e, "shell", before, tokenKey(cs, "k-shell"))
-	code, raw = callAs(t, e, "tok_copy", "POST", "/api/v0/turns", `{"agent":"Copier","folder":"held","prompt":"hi","idempotency_key":"k-shell"}`)
+	code, raw = callAs(t, e, "tok_copy", "POST", "/api/v0/turns", `{"agent":"Copier","prompt":"hi","idempotency_key":"k-shell"}`)
 	if code != http.StatusAccepted {
 		t.Fatalf("the key again, with other fields: %d %s", code, raw)
 	}
@@ -97,8 +97,8 @@ func TestOneCallFirstTurnRevokedKeyLeavesNothing(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"copy"}`)
-	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Other","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"direct"}`)
+	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Other","harness":"claude","access":"subscription","mode":"direct"}`)
 	e.folderRef(t, namedDir(t, "solo"))
 	gone := makeKeyAs(t, e, token, "gone")
 	before := leftNow(t, e)
@@ -122,7 +122,7 @@ func TestOneCallFirstTurnKeyUsedLeavesNothing(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	ag := saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"copy"}`)
+	ag := saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"direct"}`)
 	ref, m := e.folderRef(t, namedDir(t, "solo"))
 	s := e.makeSession(t, e.makeWorkspace(t, ref, m, true))
 	first := fmt.Sprintf(`{"session":%q,"agent":%q,"prompt":"a","idempotency_key":"k-used"}`, s, ag.ID)
@@ -151,7 +151,7 @@ func TestOneCallFirstTurnFullQueueLeavesNothing(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"direct"}`)
 	e.folderRef(t, namedDir(t, "solo"))
 	for i := 0; ; i++ {
 		_, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "fill"}, queue.Links{})
@@ -180,7 +180,7 @@ func TestOneCallFirstTurnRemovedMachineLeavesNothing(t *testing.T) {
 	at.Store(time.Now().UnixNano())
 	e := newJobsEnvAt(t, func() time.Time { return time.Unix(0, at.Load()) })
 	withAgents(t, e)
-	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"direct"}`)
 	otherMachine(t, e, "attic", "con_00000000000000a7", queue.FolderInfo{Ref: "fld_00000000000000a7", Name: "away"})
 	at.Add(int64(2 * queue.RunnerFresh)) // it went offline, so it may be removed
 	if err := e.q.RemoveRunner(queue.DefaultTeam, "con_00000000000000a7"); err != nil {
@@ -210,7 +210,9 @@ func TestOneCallFirstTurnFaultLeavesAHarmlessSession(t *testing.T) {
 		}
 		return nil
 	}
-	const body = `{"agent":"Copier","folder":"held","prompt":"hi","idempotency_key":"k-fault"}`
+	// In the asker's copy, as an ask from a copy opens (no new copy: Copy is
+	// retired).
+	const body = `{"agent":"Copier","prompt":"hi","idempotency_key":"k-fault"}`
 	before := leftNow(t, e)
 	code, raw := callAs(t, e, "tok_copy", "POST", "/api/v0/turns", body)
 	if code != http.StatusInternalServerError {
@@ -236,8 +238,8 @@ func TestOneCallFirstTurnFaultLeavesAHarmlessSession(t *testing.T) {
 	if code != http.StatusAccepted || decodeInto(raw, &st) != nil || st.Session != session || st.Existing {
 		t.Fatalf("the request again: %d %s, want its turn in session %s", code, raw, session)
 	}
-	if now := leftNow(t, e); now.sessions != before.sessions+1 || now.workspaces != before.workspaces+1 || now.ons != before.ons+1 {
-		t.Fatalf("after the retry: %+v from %+v, want one session, one workspace and one on", now, before)
+	if now := leftNow(t, e); now.sessions != before.sessions+1 || now.workspaces != before.workspaces || now.ons != before.ons+1 {
+		t.Fatalf("after the retry: %+v from %+v, want one session in the asker's workspace and one on", now, before)
 	}
 }
 
@@ -248,7 +250,7 @@ func TestOneCallFirstTurnRetryAfterModeChangeGetsItsTurn(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	ag := saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"copy"}`)
+	ag := saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"direct"}`)
 	e.folderRef(t, namedDir(t, "solo"))
 	const body = `{"agent":"Copier","folder":"solo","prompt":"hi","idempotency_key":"k-mode"}`
 	code, first, raw := postTurnBody(t, e, body)
@@ -294,7 +296,7 @@ func TestOneCallFirstTurnRetryAfterFolderRemovedGetsItsTurn(t *testing.T) {
 	at.Store(time.Now().UnixNano())
 	e := newJobsEnvAt(t, func() time.Time { return time.Unix(0, at.Load()) })
 	withAgents(t, e)
-	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"direct"}`)
 	otherMachine(t, e, "attic", "con_00000000000000a7", queue.FolderInfo{Ref: "fld_00000000000000a7", Name: "away"})
 	retryGetsItsTurn(t, e, "folder removed", `{"agent":"Copier","folder":"away","prompt":"hi","idempotency_key":"k-away"}`, func() {
 		at.Add(int64(2 * queue.RunnerFresh))
@@ -314,7 +316,7 @@ func TestOneCallFirstTurnRetryAfterAgentDeletedGetsItsTurn(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	ag := saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"copy"}`)
+	ag := saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"direct"}`)
 	e.folderRef(t, namedDir(t, "solo"))
 	retryGetsItsTurn(t, e, "agent deleted", `{"agent":"Copier","folder":"solo","prompt":"hi","idempotency_key":"k-gone-agent"}`, func() {
 		if code, raw := callAs(t, e, token, "DELETE", "/api/v0/agents/"+string(ag.ID), ""); code != http.StatusNoContent && code != http.StatusOK {

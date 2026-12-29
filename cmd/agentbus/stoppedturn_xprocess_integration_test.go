@@ -35,7 +35,8 @@ func TestXProcATurnOfAnEndedKeySendsNothingAndCompletes(t *testing.T) {
 }
 
 // A's turn asks B, and B's asks C. A's agent is removed: B's turn and C's send nothing
-// more, and complete. With B's removed it is C's alone, and A's goes on.
+// more, and complete. With B's removed it is C's alone, and A's goes on. Each works
+// in a scratch of its own, as an asked agent does.
 func TestXProcAnEndedKeyReachesAllBelowItInAChain(t *testing.T) {
 	t.Parallel()
 	for _, ends := range []string{"A", "B"} {
@@ -50,7 +51,7 @@ func TestXProcAnEndedKeyReachesAllBelowItInAChain(t *testing.T) {
 // chain, or, for "", stops a turn.
 func turnSendsNothing(t *testing.T, ends string) {
 	t.Helper()
-	keyEnds := ends != ""
+	keyEnds, chain := ends != "", ends == "A" || ends == "B"
 	const reqBody = `{"model":"anthropic/claude-haiku-5-5","messages":[{"role":"user","content":"fake turn"}]}`
 	var model atomic.Int64
 	vendor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -70,13 +71,8 @@ func turnSendsNothing(t *testing.T, ends string) {
 	x.setModelKey("openrouter", "sk-or-v1-CONTROL-KEY-FAKE-STOP-0123456789")
 	agents := map[string]string{}
 	for _, name := range []string{"OR", "A", "B", "C"} {
-		code, raw := x.post("/api/v0/agents", map[string]any{"mode": "copy", "name": name, "harness": "claude",
+		agents[name] = x.saveCopyAgent(map[string]any{"mode": "copy", "name": name, "harness": "claude",
 			"access": "openrouter", "model": "anthropic/claude-haiku-5-5", "key_env": "AB_TEST_OR_KEY"})
-		var ag struct{ ID string }
-		if code != http.StatusCreated || json.Unmarshal(raw, &ag) != nil {
-			t.Fatalf("save the agent: %d %s", code, raw)
-		}
-		agents[name] = ag.ID
 	}
 	type caller struct {
 		st           turnStart
@@ -86,7 +82,13 @@ func turnSendsNothing(t *testing.T, ends string) {
 	start := func(agent, asks string) caller {
 		x.tok = asks
 		defer func() { x.tok = first }()
-		st, rep := f.turnOf(t, agents[agent], "copy")
+		var st turnStart
+		var rep fakeReport
+		if chain {
+			st, rep = f.started(t, map[string]any{"agent": agents[agent], "scratch": "own", "prompt": "work"})
+		} else {
+			st, rep = f.turnOf(t, agents[agent], "copy")
+		}
 		c := caller{st, rep.ToolsToken, settingsEnvOf(t, f.report)["ANTHROPIC_AUTH_TOKEN"]}
 		if !strings.HasPrefix(c.standIn, jobs.StandInPrefix) {
 			t.Fatal("the agent holds no stand-in")
@@ -127,7 +129,7 @@ func turnSendsNothing(t *testing.T, ends string) {
 	// The turns that send nothing after it, the last in a chain first, and one that does.
 	var cut []caller
 	var beside caller
-	if ends == "A" || ends == "B" {
+	if chain {
 		a := start("A", first)
 		b := start("B", a.tok)
 		c := start("C", b.tok)
@@ -190,6 +192,9 @@ func turnSendsNothing(t *testing.T, ends string) {
 		}
 		if !ended || !refused {
 			t.Errorf("the record has the turn's end: %v, and its refused model call: %v", ended, refused)
+		}
+		if chain { // a scratch keeps no list of changes
+			continue
 		}
 		// Its changes reach the record as its job ends, after the run's own end.
 		testwait.Until(t, "the stopped turn's changes", func() bool {

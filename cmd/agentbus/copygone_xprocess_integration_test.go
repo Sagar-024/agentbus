@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 
 	"github.com/staysup/agentbus/event"
+	"github.com/staysup/agentbus/queue"
 )
 
 // #197, across processes: control, and a runner of its own holding the
@@ -135,17 +135,20 @@ func TestXProcTurnWhoseCopyIsGoneFails(t *testing.T) {
 		t.Fatalf("the apply of the kept turn wrote %v, want only kept.txt", got.Files)
 	}
 
-	// Closed, the workspace's next turn starts from a fresh copy.
+	// Closed, the workspace's next turn would need a fresh copy, and Copy is
+	// retired (0.7.7): it ends failed with the words, and the folder keeps
+	// what was applied.
 	if e := x.act(ws, "close", map[string]any{}); e.Kind != event.WorkspaceClosed {
 		t.Fatalf("close: %+v", e)
 	}
-	three := turn("three", "completed")
-	got := apply(three)
-	sort.Strings(got.Files)
-	if strings.Join(got.Files, ",") != "three.txt" {
-		t.Fatalf("the apply of turn three wrote %v, want only three.txt", got.Files)
+	three := turn("three", "failed")
+	if _, why := x.turnOf(three); !strings.Contains(why, queue.CopyRetired) {
+		t.Fatalf("turn three: %q, want %q", why, queue.CopyRetired)
 	}
-	for name, want := range map[string]string{"a.txt": "base\n", "new.txt": "new\n", "kept.txt": "kept\n", "three.txt": "three\n"} {
+	if _, err := os.Stat(filepath.Join(folder, "three.txt")); !os.IsNotExist(err) {
+		t.Fatalf("three.txt after the refused turn: %v", err)
+	}
+	for name, want := range map[string]string{"a.txt": "base\n", "new.txt": "new\n", "kept.txt": "kept\n"} {
 		if got := read(name); got != want {
 			t.Errorf("the folder's %s = %q, want %q", name, got, want)
 		}

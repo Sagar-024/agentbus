@@ -20,7 +20,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/staysup/agentbus/agents"
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/queue"
@@ -116,7 +115,10 @@ func (a *API) agentMode(w http.ResponseWriter, r *http.Request, body *WorkspaceR
 	}
 	mode := ag.Mode
 	if mode == "" {
-		mode = agents.DefaultMode
+		// A command has no mode: a workspace named for it was a copy, and
+		// Copy is retired. The words say the way that works.
+		writeError(w, http.StatusGone, queue.CommandNoMode)
+		return false
 	}
 	if !policy.Of(mode).Known() {
 		writeError(w, http.StatusConflict, "agent "+strconv.Quote(string(body.Agent))+" has a mode AgentBus does not know; set its mode to direct or copy")

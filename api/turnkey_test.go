@@ -57,8 +57,8 @@ func TestOneCallFirstTurnEachFieldChangedIsAConflict(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"copy"}`)
-	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Other","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"direct"}`)
+	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Other","harness":"claude","access":"subscription","mode":"direct"}`)
 	soloRef, m := e.folderRef(t, namedDir(t, "solo"))
 	otherRef, _ := e.folderRef(t, namedDir(t, "other"))
 	on := machineName(t, e, m)
@@ -116,10 +116,10 @@ func TestOneCallFirstTurnSiblingKeyIsAnotherKey(t *testing.T) {
 	withAgents(t, e)
 	grants := map[string]run.Grant{}
 	e.api.cfg.RunnerTokens = fakeTurns(e.store, grants)
-	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"direct"}`)
 	held, m := e.folderRef(t, namedDir(t, "held"))
-	a := e.makeSession(t, e.makeWorkspace(t, held, m, true))
-	b := e.makeSession(t, e.makeWorkspace(t, held, m, true))
+	a := e.makeSession(t, e.makeWorkspace(t, held, m, false))
+	b := e.makeSession(t, e.makeWorkspace(t, held, m, false))
 	grants["tok_a"] = run.Grant{Session: a, Turn: "t_a", Root: "s_root", Depth: 1}
 	grants["tok_b"] = run.Grant{Session: b, Turn: "t_b", Root: "s_root", Depth: 1}
 	const sent = `{"agent":"Copier","folder":"held","prompt":"hi","idempotency_key":"k-shared"}`
@@ -154,7 +154,7 @@ func tokenTree(t *testing.T) (e *env, grants map[string]run.Grant, childSess str
 	withAgents(t, e)
 	grants = map[string]run.Grant{}
 	e.api.cfg.RunnerTokens = fakeTurns(e.store, grants)
-	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"direct"}`)
 	held, m := e.folderRef(t, namedDir(t, "held"))
 	p := e.makeSession(t, e.makeWorkspace(t, held, m, true))
 	grants["tok_p"] = asTurn(t, e, run.Grant{Session: p, Root: p, Policy: policy.Of(policy.Direct)}, "Copier")

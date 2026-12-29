@@ -187,7 +187,9 @@ func TestXProcGitSilentServiceHoldsOneTurn(t *testing.T) {
 	f.gh.silent = nil
 	f.gh.mu.Unlock()
 	os.Remove(f.report)
-	st2, rep2 := f.turn(t, "copy")
+	// Direct: a second copy is left only while control is stopped
+	// (existingCopy), which would end the held requests itself.
+	st2, rep2 := f.turn(t, "direct")
 	if out, ok := edgeGit(t, t.TempDir(), "-c", "http.extraHeader=Authorization: Bearer "+rep2.ToolsToken, "ls-remote", url[:len(url)-1]); !ok {
 		t.Fatalf("another turn's git: %s", out)
 	}

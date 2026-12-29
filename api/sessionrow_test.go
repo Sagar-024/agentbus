@@ -111,7 +111,7 @@ func TestSessionMadeWithAgentHeldToItsMode(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	copyAgent := saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"copy"}`)
+	copyAgent := saveCopyAgent(t, e, `{"name":"Copier","harness":"claude","access":"subscription","mode":"copy"}`)
 	ref, machine := e.folderRef(t, t.TempDir())
 	direct := e.makeWorkspace(t, ref, machine, false)
 	before := countKindAPI(t, e, event.SessionCreated)

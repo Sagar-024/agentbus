@@ -45,6 +45,7 @@ func spawnWallRunner(t *testing.T, x *xproc, name, folder string, walled bool, l
 	if err != nil {
 		t.Fatal(err)
 	}
+	machineCopies.Store(string(fr.Machine()), newCopies(home))
 	return fr.Machine(), home
 }
 

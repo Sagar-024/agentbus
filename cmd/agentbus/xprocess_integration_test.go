@@ -37,6 +37,7 @@ import (
 	"testing"
 
 	"github.com/staysup/agentbus/event"
+	"github.com/staysup/agentbus/folders"
 	"github.com/staysup/agentbus/testchild"
 	"github.com/staysup/agentbus/testwait"
 
@@ -167,6 +168,12 @@ type xproc struct {
 	// control is the server process startServerEnv started, for
 	// whileStopped; nil for a server started some other way.
 	control *xControl
+	// copyRoots are runner folders of runners a test started on its own,
+	// where existingCopy looks for a folder's runner too.
+	copyRoots []string
+	// leftCopies are copy workspaces of each folder, by its path, that a test
+	// left before control started (leftCopiesBefore), for copyTurn to use.
+	leftCopies map[string][]string
 	// logMu guards logs: every stderr line of every process spawned, its
 	// log, for a test that sweeps it.
 	logMu sync.Mutex
@@ -185,6 +192,9 @@ type xControl struct {
 	env  []string
 	cmd  *exec.Cmd
 	done chan struct{} // closed once it and every child holding its stderr ended
+	// more are arguments it was started with beyond server -listen, which
+	// its restart takes too.
+	more []string
 }
 
 // startServer builds the binary, starts agentbus server in its own process and
@@ -233,11 +243,11 @@ func (x *xproc) whileStopped(fn func()) {
 	testwait.Recv2(t, fmt.Sprintf("control (pid %d) to stop on SIGTERM", c.cmd.Process.Pid), c.done)
 	fn()
 	want := strings.TrimPrefix(x.base, "http://")
-	addr, cmd, done := x.spawnProc(t, "server", []string{"server", "-listen", want}, c.env, reListening)
+	addr, cmd, done := x.spawnProc(t, "server", append([]string{"server", "-listen", want}, c.more...), c.env, reListening)
 	if addr != want {
 		t.Fatalf("control listens on %s after its restart, want %s", addr, want)
 	}
-	x.control = &xControl{env: c.env, cmd: cmd, done: done}
+	x.control = &xControl{env: c.env, cmd: cmd, done: done, more: c.more}
 }
 
 // startServerUpstream is startServer with control's model upstream pointed at a
@@ -251,7 +261,8 @@ func startServerUpstream(t *testing.T, upstream string, harnesses ...string) *xp
 	x := &xproc{t: t, bin: agentbusBinary(t), serverHome: shortHome(t),
 		agentEnv: append(fakeLoginVars(t), "AGENTBUS_TEST_UPSTREAM="+upstream)}
 	env := append(ownEnv(t).Environ(), usedHome(t, x.serverHome), "AGENTBUS_TEST_UPSTREAM="+upstream)
-	addr := x.spawn(t, "server", []string{"server", "-listen", "127.0.0.1:0"}, env, reListening)
+	addr, cmd, done := x.spawnProc(t, "server", []string{"server", "-listen", "127.0.0.1:0"}, env, reListening)
+	x.control = &xControl{env: env, cmd: cmd, done: done}
 	x.base = "http://" + addr
 	x.tok = readToken(t, x.serverHome)
 	return x
@@ -267,7 +278,8 @@ func startServerTwoUpstreams(t *testing.T, anthropic, chatgpt string, harnesses 
 		agentEnv: append(fakeLoginVars(t), "AGENTBUS_TEST_UPSTREAM="+anthropic, "AGENTBUS_TEST_CHATGPT_UPSTREAM="+chatgpt)}
 	env := append(ownEnv(t).Environ(), usedHome(t, x.serverHome),
 		"AGENTBUS_TEST_UPSTREAM="+anthropic, "AGENTBUS_TEST_CHATGPT_UPSTREAM="+chatgpt)
-	addr := x.spawn(t, "server", []string{"server", "-listen", "127.0.0.1:0"}, env, reListening)
+	addr, cmd, done := x.spawnProc(t, "server", []string{"server", "-listen", "127.0.0.1:0"}, env, reListening)
+	x.control = &xControl{env: env, cmd: cmd, done: done}
 	x.base = "http://" + addr
 	x.tok = readToken(t, x.serverHome)
 	return x
@@ -427,6 +439,19 @@ func (x *xproc) spawnProc(t *testing.T, tag string, args, env []string, ready *r
 	}()
 	select {
 	case addr := <-got:
+		// The first control a test spawns by hand is its control, which
+		// whileStopped stops and starts with the same arguments.
+		if x.control == nil && len(args) >= 3 && args[0] == "server" && args[1] == "-listen" {
+			x.control = &xControl{env: env, cmd: cmd, done: done, more: append([]string(nil), args[3:]...)}
+		}
+		// A runner's folder, where folderOn finds the folders it holds.
+		if len(args) > 0 && args[0] == "runner" {
+			for _, kv := range env {
+				if v, ok := strings.CutPrefix(kv, runnerHomeEnv+"="); ok && !slices.Contains(x.copyRoots, v) {
+					x.copyRoots = append(x.copyRoots, v)
+				}
+			}
+		}
 		return addr, cmd, done
 	case <-done:
 		t.Fatalf("%s exited before it was ready", tag)
@@ -576,7 +601,10 @@ type turnStart struct {
 func (x *xproc) startTurnX(body map[string]any) (int, turnStart) {
 	x.t.Helper()
 	if body["session"] == nil && (body["folder_ref"] != nil || body["folder"] != nil) {
-		wsBody := map[string]any{"mode": "copy"}
+		// Copy is retired (0.7.7): a first turn works in the folder itself,
+		// and one that asks for a copy works in one that exists already
+		// (existingCopy).
+		wsBody := map[string]any{"mode": "direct"}
 		if v, ok := body["isolate"].(bool); ok {
 			wsBody["mode"] = modeWord(v)
 		}
@@ -585,15 +613,53 @@ func (x *xproc) startTurnX(body map[string]any) (int, turnStart) {
 				wsBody[to] = v
 			}
 		}
-		code, wb := x.postWorkspace(wsBody)
-		if code/100 != 2 {
-			return code, turnStart{}
-		}
+		copied := wsBody["mode"] == "copy"
+		wsBody["mode"] = "direct"
 		var ws struct {
 			Workspace string `json:"workspace"`
 		}
-		json.Unmarshal(wb, &ws)
+		if copied {
+			// The copy is left by the test's own hand, as an earlier release
+			// left it: nothing is asked of control with the caller's key.
+			ref, _ := wsBody["folder_ref"].(string)
+			if p, ok := wsBody["folder"].(string); ok && ref == "" {
+				ref = folders.Ref(p)
+			}
+			machine, _ := wsBody["machine"].(string)
+			if machine == "" {
+				for _, f := range x.folders() {
+					if f.Ref == ref {
+						machine = f.Machine
+					}
+				}
+			}
+			if machine == "" {
+				// A path control resolves its own way: its direct
+				// workspace names the folder.
+				code, wb := x.postWorkspace(wsBody)
+				if code/100 != 2 {
+					return code, turnStart{}
+				}
+				json.Unmarshal(wb, &ws)
+				ws.Workspace = x.existingCopy(ws.Workspace)
+			} else {
+				ws.Workspace = x.copyWorkspaceOf(ref, machine)
+			}
+		} else {
+			code, wb := x.postWorkspace(wsBody)
+			if code/100 != 2 {
+				return code, turnStart{}
+			}
+			json.Unmarshal(wb, &ws)
+		}
+		// A session in a copy left by the test's hand is opened by the
+		// person, as the copy was made: the caller's key asks the turn.
+		opener := x.tok
+		if copied {
+			x.tok = readToken(x.t, x.serverHome)
+		}
 		code, sb := x.post("/api/v0/sessions", map[string]any{"workspace": ws.Workspace})
+		x.tok = opener
 		if code/100 != 2 {
 			return code, turnStart{}
 		}

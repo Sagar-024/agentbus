@@ -242,6 +242,9 @@ func TestXProcOwnLoginWalledTurn(t *testing.T) {
 	machine, runnerData := spawnWallRunner(t, x, "walled", folder, true, log, "AGENTBUS_TEST_UPSTREAM="+vendor.URL,
 		"ABTEST_FAKE_CALL=1", `ABTEST_FAKE_BODY={"model":"claude-haiku-5-5","messages":[{"role":"user","content":"hi"}]}`,
 		"ABTEST_FAKE_OUT="+report, "CLAUDE_CONFIG_DIR=")
+	// Its isolated turns run in copies left before Copy was retired
+	// (copySession), which this runner holds.
+	runnerCopies.Store("http://"+server.addr, newCopies(runnerData))
 	if d, err := filepath.EvalSymlinks(runnerData); err == nil {
 		runnerData = d
 	}

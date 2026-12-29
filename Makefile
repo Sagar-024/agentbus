@@ -121,8 +121,9 @@ real-box-list:
 	@printf '%s\n' $(REAL_BOX)
 
 # The launch check (tools/launch-check.sh) on this checkout: a release folder
-# packed from it, installed with its own install.sh, then a first session, a
-# review and an apply through the public API, with a fake claude. CI runs it in
+# packed from it, installed with its own install.sh, then a first Direct
+# session, a review of its turn, and a Copy workspace refused (Copy is retired,
+# 0.7.7) through the public API, with a fake claude. CI runs it in
 # its wall job, so a changed route or flag fails the change that made it. The
 # wall's tools must be on PATH (tools/ci-srt.sh installs srt), or this
 # platform's tools bundle in build/tools (tools/pack-tools.sh). Not from an
