@@ -383,6 +383,18 @@ func (claude) Args(t Turn) []string {
 	if t.InWall {
 		a = append(a, "--permission-mode", "bypassPermissions")
 	}
+	// In the wall it saves no session: its projects folder is refused there
+	// (Info.Expected), and without this flag it drops the summary of a long
+	// conversation when that folder can't be made ("compact_error: EPERM ...
+	// mkdir .../projects/..."). The conversation then grows until the model
+	// refuses it (#877). Measured on 2.1.358, 2026-12-29, with writes to that
+	// folder refused: 3 of 3 summaries dropped without the flag, 3 of 3 taken
+	// with it. A session begun outside the wall still opens with --resume
+	// beside it. In an agent's own home, where the folder could be written, it
+	// saves none either: AgentBus's sessions go on by own replay.
+	if t.InWall {
+		a = append(a, "--no-session-persistence")
+	}
 	// The hint goes at the end of Claude Code's system prompt. Own replay
 	// keeps each request's system prompt as the agent sent it, and the
 	// text is the same on every turn of the session, so the main thread

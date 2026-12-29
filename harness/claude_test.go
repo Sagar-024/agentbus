@@ -217,6 +217,23 @@ func TestClaudeWalledSandboxOff(t *testing.T) {
 	}
 }
 
+// In the wall Claude Code saves no session, or it drops each summary of a long
+// conversation: the wall refuses its projects folder (#877). Outside the wall
+// it saves them as it always has.
+func TestClaudeWalledSavesNoSession(t *testing.T) {
+	const flag = "--no-session-persistence"
+	var c claude
+	for _, turn := range []Turn{{Prompt: "hi"}, {Prompt: "hi", ResumeID: "r-1"}} {
+		if slices.Contains(c.Args(turn), flag) {
+			t.Errorf("a turn outside the wall got %s (resume %q)", flag, turn.ResumeID)
+		}
+		turn.InWall = true
+		if !slices.Contains(c.Args(turn), flag) {
+			t.Errorf("a walled turn has no %s (resume %q)", flag, turn.ResumeID)
+		}
+	}
+}
+
 // The own-login path clears ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN, in
 // --settings and in the process env, so neither a settings.json key nor one
 // set where agentbus started (#208: the Claude desktop app sets
