@@ -109,20 +109,20 @@ goes when you archive the session.
 **Asked by another agent.** An agent that another agent asks gets an empty
 scratch of its own, unless the ask names a place. It does not see the asker's
 files or work the asker has not pushed. To share that work, the asker names the
-folder, shares its own scratch, or pushes a branch. An ask from a Copy session
-works in that copy, as before.
+folder, shares its own scratch, or pushes a branch. An ask from a session in a
+copy made before 0.7.7 works in that copy, as before.
 
-**On a folder of yours.** The agent's mode says where its edits land. You choose
-the mode when you make the agent, and you can change it later.
+**On a folder of yours.** An agent works in your folder itself, and its edits
+land there at once (mode **Direct**). An agent that needs a place of its own
+works in a scratch and pushes a branch.
 
-- **Direct** works in your folder itself, and its edits land there at once.
-- **Copy** works in its own copy of your folder, and **Apply** brings its changes
-  in. Several agents can work on the same code at once without stepping on each
-  other.
-
-**Copy and Apply are being retired.** They are planned to leave in 0.7.8. From
-then on an agent that needs a place of its own works in scratch and opens a pull
-request. In 0.7.6 both still work as described here.
+**Copy is retired (0.7.7).** No new copy of your folder is made, and no agent is
+made or set to Copy. A copy made before goes on working until you apply or
+discard its work: more turns, Review, Apply, Update and Discard. A session that
+would need a new copy has that turn refused, and your folder is unchanged. An
+agent still saved in Copy mode works with no folder in a scratch of its own; on
+a folder it is refused until you set it to Direct. When AgentBus starts it lists
+the copies that hold work not yet applied and the agents still in Copy mode.
 
 **The box.** AgentBus runs the whole agent inside a wall. It can write where it
 works, its own temp folder, its agent's cache, and its harness's own state files. The box
@@ -136,7 +136,7 @@ you trust fully.
 
 ## Review and Apply
 
-This is for Copy sessions, and leaves with Copy, planned for 0.7.8. A Copy session holds its
+This is for copies made before 0.7.7, and leaves with them. Such a session holds its
 changes for you. Open the session, read what each turn changed,
 and press **Review** to have another model check it. Then **Apply** writes the changes into your
 folder, or **Discard** drops them.
@@ -185,8 +185,8 @@ and read the record.
 **The lines on its key say what an agent may do there.** A Direct agent made
 without lines may do all that the key that made it may. Made by you, that
 includes managing agents, keys, secrets, integrations, automations, tools and
-machines. A Copy agent made without
-lines gets two: it may not manage those, and it may not apply. A package can
+machines. An agent saved in Copy mode before 0.7.7 without lines of its own
+has two: it may not manage those, and it may not apply. A package can
 bring its own lines.
 
 **A few rules hold whatever the lines say.** An agent sends work only to its own
@@ -294,7 +294,7 @@ From before [0.6.11](https://github.com/StaysUp/agentbus/releases/tag/v0.6.11): 
 ## Known limits
 
 - **Windows** is not supported yet.
-- **Ubuntu 24.04 and later:** Without AgentBus's AppArmor profile, Copy is slow and the wall may not
+- **Ubuntu 24.04 and later:** Without AgentBus's AppArmor profile, the wall may not
   start, so turns in the box do not run. This install puts the profile in place:
   `curl -fsSL https://raw.githubusercontent.com/staysup/agentbus/main/install.sh | sudo AGENTBUS_INSTALL_DIR=/usr/local/bin sh`
 - **Nothing hides your secrets from an agent.** It reads what your terminal reads: `~/.aws`,
@@ -313,8 +313,8 @@ From before [0.6.11](https://github.com/StaysUp/agentbus/releases/tag/v0.6.11): 
   or state folder AgentBus does not know yet fails with a refused write. Install
   plugins and tools from your own terminal.
 - **On Linux, a copy made as an overlay has no Discard or Update yet.** Apply works.
-- **Docker can write your folder from Copy.** That change skips Review and Apply. Use
-  Direct for Docker work.
+- **Docker can write your folder from a copy made before 0.7.7.** That change skips
+  Review and Apply.
 - **No command waits for you, and AgentBus refuses none by what it says.** The box limits what an
   agent can write. Lines on its key limit what it does through AgentBus.
 - **OpenCode runs on an OpenRouter or xAI key, for now.** Its own login does not work through

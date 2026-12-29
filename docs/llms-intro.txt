@@ -204,8 +204,8 @@ Inside a turn: you cannot archive a session, whatever your key allows. Ask the p
 
 ## If your session works in a copy
 
-An agent's `mode` says where its edits land: `direct` in the folder itself, at once; `copy` in the session's own
-copy of it. Your context says when you work in one. The session's `workspace` (`ws_` and 16 hex digits,
+Copy is retired (0.7.7): a turn that would need a new copy ends failed. One made before works on.
+Your context says when you work in one. The session's `workspace` (`ws_` and 16 hex digits,
 `W` below) holds the copy, and its work reaches the folder only when it is applied:
 
 ```
@@ -224,4 +224,4 @@ open session uses stays.
 
 Inside a turn in a copy: you open sessions in, update, discard and close only your own workspace and those
 your session made. In a copy you always run in the box, whatever your agent's `box` says. `ask_agent` runs the other agent in your copy, so it sees work not yet applied, and your
-next message waits behind it. `start_agent` gives it a new copy, without that work.
+next message waits behind it. `start_agent` makes no copy: a Direct agent works in the folder, a Copy one is refused.

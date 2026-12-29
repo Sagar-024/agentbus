@@ -21,7 +21,8 @@ package api
 // A turn's mode says one thing: its edits land in a copy, or in place. A turn
 // whose edits land in a copy puts work only in the copies that are its own
 // (worksIn), and has the folders of its own workspace, no more of the machine
-// (agentLimits.machines). That goes with the modes, in 0.7.9.
+// (agentLimits.machines). That goes with the modes, when the rest of Copy is
+// removed: since 0.7.7 no new copy is made.
 
 import (
 	"context"
