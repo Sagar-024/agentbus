@@ -29,7 +29,6 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/harness"
-	"github.com/staysup/agentbus/isolation"
 	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/proctag"
 	"github.com/staysup/agentbus/queue"
@@ -52,12 +51,8 @@ func (r *Runner) caps(harnesses []harness.Report, walled *wall.Result) *queue.Ca
 		}
 	}
 	c := &queue.Capabilities{OS: runtime.GOOS, Arch: runtime.GOARCH, CLIs: harnesses, Inventory: MachineInventory()}
-	if r.cfg.Workdir != "" {
-		// How this machine makes copies, worked out here (DESIGN_0_6_11
-		// 3.1b): control reads it and decides nothing of it.
-		why := isolation.OverlayHere(r.cfg.Workdir)
-		c.Copies = &queue.CopiesReport{Overlay: why == "", OverlayWhy: why}
-	}
+	// How the machine would make a copy is not reported: none is made, and
+	// finding it out wrote to the folder the old copies are in.
 	// The last walk of the runner's folder, only to a control that reads it:
 	// one of protocol 15 refuses a report with a key it does not know.
 	r.probeMu.Lock()
@@ -89,11 +84,6 @@ func (r *Runner) caps(harnesses []harness.Report, walled *wall.Result) *queue.Ca
 		for _, fo := range f.List(queue.MaxFolders) {
 			used := fo.Used
 			info := queue.FolderInfo{Ref: fo.Ref, Name: fo.Name, Used: &used, Missing: fo.Missing}
-			// The method a new copy of it gets here, as auto picks it.
-			if p, ok := f.Path(fo.Ref); ok && r.cfg.Workdir != "" && !fo.Missing {
-				plan := isolation.PlanFor(p, r.cfg.Workdir)
-				info.Method, info.Fallback = plan.Method, plan.Fallback
-			}
 			c.Folders = append(c.Folders, info)
 		}
 	}

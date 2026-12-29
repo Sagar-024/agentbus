@@ -536,9 +536,6 @@ type xFolder struct {
 	Ref     string `json:"ref"`
 	Machine string `json:"machine"`
 	Name    string `json:"name"`
-	// Method is how a new copy of the folder is made on its machine, as its
-	// runner reports it (isolation.PlanFor), in the same report as the folder.
-	Method string `json:"method"`
 }
 
 func (x *xproc) folders() []xFolder {

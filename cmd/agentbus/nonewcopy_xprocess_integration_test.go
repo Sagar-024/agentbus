@@ -43,6 +43,8 @@ type leftCopy struct {
 	// places, in place of ref and folder, for a copy of several folders.
 	places []isolation.Place
 	ws     string // filled in: the workspace's id
+	// session is filled in: a session of the workspace, opened then.
+	session string
 }
 
 // leaveAsEarlier writes what an earlier release left, while control is
@@ -70,6 +72,10 @@ func (x *xproc) leaveAsEarlier(left *leftByEarlier) {
 				made.Folders = append(made.Folders, event.WorkspaceFolderEntry{Name: pl.Name, FolderRef: pl.Ref})
 			}
 			if _, _, err := st.Append(made); err != nil {
+				t.Fatal(err)
+			}
+			c.session = queue.NewID("s_")
+			if _, _, err := st.Append(event.Event{ID: "sc_" + c.session, Kind: event.SessionCreated, Time: made.Time, Session: c.session, Workspace: c.ws}); err != nil {
 				t.Fatal(err)
 			}
 			if !c.recordOnly {
@@ -149,12 +155,11 @@ func TestXProcNoNewCopyAnExistingOneTakesNoTurns(t *testing.T) {
 	copied := filepath.Join(newCopies(x.runnerHomes["laptop"]), ws)
 	wasFolder, wasCopy := treeOf(t, folder), treeOf(t, copied)
 	code, raw = x.post("/api/v0/sessions", map[string]any{"workspace": ws})
-	var s struct{ Session string }
-	if code != http.StatusCreated || json.Unmarshal(raw, &s) != nil || s.Session == "" {
-		t.Fatalf("a session in the copy: %d %s", code, raw)
+	if code != http.StatusGone || !strings.Contains(string(raw), "Copy is retired") {
+		t.Fatalf("a new session in the copy: %d %s, want 410", code, raw)
 	}
 	for _, agent := range []string{"claude", string(copier.ID)} {
-		code, raw = x.post("/api/v0/turns", map[string]any{"session": s.Session, "agent": agent, "prompt": "write"})
+		code, raw = x.post("/api/v0/turns", map[string]any{"session": left.copies[0].session, "agent": agent, "prompt": "write"})
 		if code != http.StatusGone || !strings.Contains(string(raw), retiredWords) {
 			t.Fatalf("a turn of %s in the copy: %d %s, want 410", agent, code, raw)
 		}

@@ -233,11 +233,7 @@ func TestXProcAnOldCopyIsNeverTouched(t *testing.T) {
 	left := &leftByEarlier{copies: []leftCopy{{ref: f.Ref, machine: f.Machine, folder: folder, runnerRoot: d.real}}}
 	x.leaveAsEarlier(left)
 	ws := left.copies[0].ws
-	code, raw := x.post("/api/v0/sessions", map[string]any{"workspace": ws})
-	var s struct{ Session string }
-	if code != http.StatusCreated || json.Unmarshal(raw, &s) != nil {
-		t.Fatalf("a session of the old copy: %d %s", code, raw)
-	}
+	session := left.copies[0].session
 
 	copies := newCopies(d.real)
 	ownBlobs, controlBlobs := filepath.Join(stateOf(d.real), cacheDir), filepath.Join(x.serverHome, "blobs")
@@ -311,10 +307,10 @@ func TestXProcAnOldCopyIsNeverTouched(t *testing.T) {
 	same("a tight disk")
 
 	d.setFree(plenty)
-	lifeArchive(t, x, s.Session, true)
+	lifeArchive(t, x, session, true)
 	waitFor(t, "the archive's removal", func() bool {
 		for _, e := range x.onControl(event.FilesRemoved) {
-			if e.Session == s.Session {
+			if e.Session == session {
 				if e.Removed == nil || e.Removed.Copy || e.Removed.Error != "" {
 					t.Errorf("files.removed: %+v, want no copy taken and no error", e.Removed)
 				}

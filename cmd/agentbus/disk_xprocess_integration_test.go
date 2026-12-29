@@ -75,7 +75,7 @@ func folderWith(t *testing.T) string {
 // and workspace.
 func (d *diskRunner) folderTurn(t *testing.T, folder, prompt string) (session, ws string) {
 	t.Helper()
-	return d.folderTurnOf(t, "claude", folder, prompt)
+	return d.folderTurnOf(t, newAgent(t, d.x, "Boxed", "direct", ""), folder, prompt) // in the box, so it has a cache
 }
 
 // folderTurnOf is folderTurn with agent's turn.
@@ -139,7 +139,7 @@ func TestXProcDiskTightClearsQuietCache(t *testing.T) {
 	// measures a part again once a job that names it ended.
 	cache := d.theCache(t)
 	d.plantBuild(t, cache)
-	code, second := d.x.startTurnX(map[string]any{"session": session, "agent": "claude", "prompt": "build"})
+	code, second := d.x.startTurnX(map[string]any{"session": session, "prompt": "build"})
 	if code/100 != 2 {
 		t.Fatalf("the second turn: %d %+v", code, second)
 	}
@@ -170,7 +170,7 @@ func TestXProcDiskTightClearsQuietCache(t *testing.T) {
 		t.Errorf("the quiet agent's cache: %v, want it cleared", err)
 	}
 	// The next turn runs.
-	code, again := d.x.startTurnX(map[string]any{"session": session, "agent": "claude", "prompt": "again"})
+	code, again := d.x.startTurnX(map[string]any{"session": session, "prompt": "again"})
 	if code/100 != 2 {
 		t.Fatalf("the next turn: %d %+v", code, again)
 	}
@@ -191,7 +191,7 @@ func TestXProcDiskTightKeepsRunningCache(t *testing.T) {
 	quiet := d.theCache(t)
 	d.plantBuild(t, quiet)
 
-	code, held := d.x.startTurnX(map[string]any{"folder": runFolder, "agent": "claude", "prompt": "hold", "mode": "direct"})
+	code, held := d.x.startTurnX(map[string]any{"folder": runFolder, "agent": newAgent(t, d.x, "Busy", "direct", ""), "prompt": "hold", "mode": "direct"})
 	if code/100 != 2 {
 		t.Fatalf("the held turn: %d %+v", code, held)
 	}
@@ -210,10 +210,7 @@ func TestXProcDiskTightKeepsRunningCache(t *testing.T) {
 	} else {
 		t.Fatalf("the runner's folder of turns' temp folders %s holds %v, want the running turn's", turnTemps, ents)
 	}
-	ok := waitStorage(t, d.x, "far", "ok with both caches", func(s *xStorage) bool {
-		b, _ := s.kind("caches")
-		return s.State == "ok" && b >= 2*64<<10
-	})
+	ok := waitStorage(t, d.x, "far", "ok", func(s *xStorage) bool { return s.State == "ok" })
 
 	d.setFree(tightFree(t, ok))
 	waitStorage(t, d.x, "far", "tight with a cache cleared", func(s *xStorage) bool {
@@ -253,7 +250,7 @@ func TestXProcDiskFullHoldsTurnsRunsFolderJobs(t *testing.T) {
 	if !strings.Contains(full.Why, "full mark") || !strings.Contains(full.Why, "no new turns") {
 		t.Errorf("why %q, want it to name the full mark and say no new turns", full.Why)
 	}
-	code, waiting := d.x.startTurnX(map[string]any{"session": session, "agent": "claude", "prompt": "again"})
+	code, waiting := d.x.startTurnX(map[string]any{"session": session, "prompt": "again"})
 	if code/100 != 2 {
 		t.Fatalf("the turn under full: %d %+v", code, waiting)
 	}

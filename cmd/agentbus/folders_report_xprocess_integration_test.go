@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -106,17 +105,10 @@ func TestXProcTypedFolderOnRemoteRunnerUnderUp(t *testing.T) {
 	if !slices.ContainsFunc(one.Folders, func(f row) bool { return f.Ref == ref && f.Machine == machine && f.Name == got.Name }) {
 		t.Fatalf("the runner's report holds no row of the folder: %s", b)
 	}
-	// How a copy of it is made is the machine's own answer (3.1b): a
-	// method, with its reason when it is a plain copy (a reflink on Linux
-	// may carry the overlay's). The folder and the runner's copies share
-	// this Mac's APFS disk, so a clone.
-	if got.Method == "" || (got.Method == "copy" && got.Fallback == "") || (runtime.GOOS == "darwin" && (got.Method != "clone" || got.Fallback != "")) {
-		t.Fatalf("the folder's copy method: %+v", got)
-	}
-	// And whether it can mount an overlay, with why not.
+	// No copy is made, so none of how one would be is said.
 	far, ok = x.runnerNamed("far")
-	if !ok || far.Copies == nil || far.Copies.Overlay == (far.Copies.OverlayWhy != "") || (runtime.GOOS != "linux" && far.Copies.Overlay) {
-		t.Fatalf("the machine's copies: %+v", far.Copies)
+	if !ok || got.Method != "" || got.Fallback != "" || far.Copies != nil {
+		t.Fatalf("the report says how a copy is made: %+v %+v", got, far.Copies)
 	}
 
 	// A folder no longer there stays a row of the report, as missing, with

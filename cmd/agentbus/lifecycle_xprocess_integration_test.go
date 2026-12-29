@@ -214,8 +214,8 @@ func TestXProcArchiveRemovesHomeAndScratch(t *testing.T) {
 }
 
 // A machine that is off when a session is archived does the removal when it is
-// back, before the turn sent meanwhile, so the session that was brought back
-// starts afresh and keeps what that turn makes.
+// back, before the turn sent meanwhile: the session that was brought back starts
+// in a fresh home, and keeps its scratch and what that turn makes.
 func TestXProcOfflineMachineRemovesFirstWhenBack(t *testing.T) {
 	t.Parallel()
 	x, _ := startLife(t)
@@ -234,14 +234,18 @@ func TestXProcOfflineMachineRemovesFirstWhenBack(t *testing.T) {
 		t.Fatalf("the scratch while its machine is off: %v", err)
 	}
 	r.again()
-	r.wantFresh(t, next.Turn, mark)
+	x.waitTurnEnd(next.Turn, "completed")
+	// Its session is open again, so the scratch it works in stays.
+	if _, err := os.Stat(mark); err != nil {
+		t.Errorf("the scratch of a session that was brought back: %v, want it kept", err)
+	}
 	removed := false
 	for _, e := range lifeEvents(t, x, session) {
 		switch {
 		case e.Kind == event.FilesRemoved:
 			removed = true
-			if !e.Removed.Home || !e.Removed.Scratch {
-				t.Errorf("files.removed: %+v, want both", e.Removed)
+			if !e.Removed.Home || e.Removed.Scratch || e.Removed.Kept == "" {
+				t.Errorf("files.removed: %+v, want the home, and why the scratch stays", e.Removed)
 			}
 		case e.Kind == event.TurnStarted && e.Turn == next.Turn && !removed:
 			t.Error("the turn sent since started before the removal")

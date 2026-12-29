@@ -57,31 +57,18 @@ var copySources = map[string]bool{
 // copyAllowed are "file function call" where a copy's path may reach a call
 // that looks a path up, as copyReads reports them, each with why it is safe.
 var copyAllowed = []string{
-	// Programs that must run in a copy: the agent, run_command, and git's
-	// reset of a copy to a checkpoint (resetTo: a discard's candidate, a new
+	// A program that must run in a copy: git's reset of a copy to a checkpoint (resetTo: a discard's candidate, a new
 	// fork, an update's advance) and a new fork's index refresh. Every other
 	// private git run has an empty folder of the runner's as its work tree
 	// (Space.noWork).
-	"run/run.go Engine.start exec.Cmd.Dir",
-	"run/command.go RunCommand exec.Cmd.Dir",
 	"isolation/gitshadow.go Space.runGitFull exec.Cmd.Dir",
 	"isolation/privategit.go privateGit exec.CommandContext",
 	// The env of the agent's start; it names folders and opens none.
 	"run/run.go Engine.start func value e.cfg.WallEnv",
-	// The session's state folder, made in the space's temp folder, which
-	// only the runner writes: the wall gives a turn its session's folder
-	// below it, never the folder it is made in.
-	"run/run.go Engine.start os.Lstat",
-	"run/run.go Engine.start os.Mkdir",
 	// Measures an agent's cache before it is cleared, with no turn using it
 	// (cacheUse): WalkDir follows no link, not at the cache's own name, which
 	// no turn can swap, nor below it.
 	"runner/storage.go diskBytes filepath.WalkDir",
-	// Records the folder's path in the store; opens nothing.
-	"run/run.go turnSink.Emit store.EnsureDirectWorkspace",
-	// An Lstat of .git at the copy's top and in the runner's folders above
-	// it: an Lstat follows no link at the name it looks at.
-	"harness/opencode.go gitAbove os.Lstat",
 	// clonefile(2) of a whole folder, CLONE_NOFOLLOW: the kernel copies what
 	// it holds, a link as a link, and looks no path up below its top.
 	"isolation/clone_darwin.go cloneTree unix.Clonefile",
