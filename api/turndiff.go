@@ -252,6 +252,7 @@ const activityPageLimit = 1000
 
 // GET /api/v0/turns/<id>/diff: one turn's summary; its lists page elsewhere.
 func (a *API) turnDiff(w http.ResponseWriter, r *http.Request, id string) {
+	w.Header().Set("Cache-Control", "no-store")
 	t, ok := a.turnByID(w, r, id)
 	if !ok {
 		return
