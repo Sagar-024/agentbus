@@ -193,7 +193,7 @@ var runnerRoutes = []route{
 		summary: "Send a turn's record",
 		doc: "A runner of a server sends its own record of the attempt's turn, while it runs and at its end, so the server's record holds the turn: " +
 			"its session, prompt, model calls and how it ended. Each event keeps its id, and one already held is not stored again. " +
-			"An event's folder (the copy's path on the runner) is dropped; folder_ref stays. " +
+			"An event's folder (its path on the runner) is dropped; folder_ref stays. " +
 			"Only the kinds a runner writes for a turn are taken: turn.started, model.*, tool.requested, tool.completed, tool.refused, turn.completed, " +
 			"run.started, run.ended, context.added, history.missing, network.refused, schema.unexpected, replay.failed, call.refused and vendor.called; " +
 			"and plan.usage, only for an attempt on its tool's own login (attempt.own_login from start), with plan.account absent or 64 hex digits: control sets plan.runner to the sending runner and drops plan.connection. " +

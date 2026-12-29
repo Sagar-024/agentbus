@@ -92,7 +92,7 @@ type Record struct {
 	// set since while it was kept. A request uses the version of the record
 	// it started with, so a request of an integration removed and added
 	// again never takes the new one's secret to the old one's host.
-	SecretVersion string    `json:"secret_version,omitempty" doc:"The version of the secret this integration is bound to: the one set last since it was added. A call takes that version only: one started before the secret changed is refused at the edge, and nothing is sent; call again. Absent when it takes none or none is set yet, and for a Copy or Sandbox turn, which may not know when a secret is set."`
+	SecretVersion string    `json:"secret_version,omitempty" doc:"The version of the secret this integration is bound to: the one set last since it was added. A call takes that version only: one started before the secret changed is refused at the edge, and nothing is sent; call again. Absent when it takes none or none is set yet, and for a turn whose agent's key forbids permissions, which may not know when a secret is set."`
 	MCP           *MCP      `json:"mcp,omitempty" doc:"The service's MCP server, and the tools offered from it."`
 	HTTP          *HTTP     `json:"http,omitempty" doc:"Paths of a request/response API passed through as they are. Never git's smart HTTP: that is the git form."`
 	Git           *Git      `json:"git,omitempty" doc:"The service's git repositories: a turn's git reaches them through control, which adds the secret and passes the bytes on. What a push may do is the service's to say, by its own rules and the token's rights."`

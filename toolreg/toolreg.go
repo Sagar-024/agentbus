@@ -113,7 +113,7 @@ type Run struct {
 	Kind string `json:"kind" doc:"api: a call on the AgentBus API. app: several calls in order. call: one call whose method, path and body are the call's own inputs. integration: one tool of an integration's server (integration and tool), made from the integrations control keeps; never added through POST /api/v0/tools."`
 	// Method and Path are the API request the call makes. Path may hold {id}.
 	Method string `json:"method" doc:"The API method, such as GET or POST. For call: GET for a tool that only reads, else empty."`
-	Path   string `json:"path" doc:"The API path, such as /api/v0/turns/{id}/diff. {id} is filled from id_input."`
+	Path   string `json:"path" doc:"The API path, such as /api/v0/turns/{id}/tools. {id} is filled from id_input."`
 	// IDInput is the input that fills {id} in Path; "" when Path has none.
 	IDInput string `json:"id_input,omitempty" doc:"The input whose value fills {id} in path; absent when the path has no {id}."`
 	// OwnSession makes IDInput optional: absent, {id} is the caller's own

@@ -124,8 +124,8 @@ type FolderInfo struct {
 // CopiesReport is how a machine makes copies, as its runner found: whether
 // it can mount an overlay, and when not, why.
 type CopiesReport struct {
-	Overlay    bool   `json:"overlay" doc:"True when the runner can mount an overlay here, so a new copy of any folder is one."`
-	OverlayWhy string `json:"overlay_why,omitempty" doc:"Why it cannot, in words for the person, such as that this kernel has no overlay filesystem, or that the runner runs outside a user namespace of its own and why. Absent when it can."`
+	Overlay    bool   `json:"overlay" doc:"Retired in 0.7.7 with Copy: no runner reports it."`
+	OverlayWhy string `json:"overlay_why,omitempty" doc:"Retired in 0.7.7 with Copy: no runner reports it."`
 }
 
 // MaxFolders bounds the folders one runner reports.
@@ -352,10 +352,10 @@ type RunnerFolder struct {
 	Machine string `json:"machine" doc:"The machine that holds the folder (con_ and 16 hex digits): a session in it names it as machine, and runs there."`
 	Runner  string `json:"runner" doc:"The machine whose runner reported it, by its id: the same as machine, as GET /api/v0/runners names it."`
 	// Method and Fallback are the machine's own choice (FolderInfo).
-	Method   string     `json:"method,omitempty" doc:"How a new copy of the folder is made on its machine, as its runner works it out: clone (one copy-on-write clone, APFS), reflink (copy-on-write file by file, btrfs or xfs), overlay (an overlay over a snapshot, Linux) or copy (a plain copy). Absent from a runner before 0.6.11."`
-	Fallback string     `json:"fallback,omitempty" doc:"Why the method is not a faster one, in the words a copy's own fallback uses: each method that cannot be used and why, then the one that was. Absent when the fastest one is used."`
-	Used     *time.Time `json:"used,omitempty" doc:"When a job last named the folder (a turn, a copy made, an apply), or it was last added, by its machine's clock. A folder not used for 30 days is not listed; it stays protected on its machine."`
-	Missing  bool       `json:"missing,omitempty" doc:"True when the folder is no longer there on its machine, so a screen says folder missing in place of its method, and a new session does not offer it. Its machine forgets it after 7 days missing; added again, it gets the same reference."`
+	Method   string     `json:"method,omitempty" doc:"Retired in 0.7.7 with Copy: no runner reports it."`
+	Fallback string     `json:"fallback,omitempty" doc:"Retired in 0.7.7 with Copy: no runner reports it."`
+	Used     *time.Time `json:"used,omitempty" doc:"When a job last named the folder (a turn), or it was last added, by its machine's clock. A folder not used for 30 days is not listed; it stays protected on its machine."`
+	Missing  bool       `json:"missing,omitempty" doc:"True when the folder is no longer there on its machine, so a screen says folder missing, and a new session does not offer it. Its machine forgets it after 7 days missing; added again, it gets the same reference."`
 	// Since, ReportedAt and Reason read the row as a CLI's row is read
 	// (report.go): by control's clock, and stale by the one rule.
 	Since      *time.Time `json:"since,omitempty" doc:"When the folder first appeared in its machine's report, by control's clock. Absent for a folder reported before control kept the time."`
