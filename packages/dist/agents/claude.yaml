@@ -8,7 +8,6 @@ needs:
   policy:
     forbid:
       - action: permissions
-      - action: applyWorkspace
   runner:
     - name: claude
       short: Install Claude Code

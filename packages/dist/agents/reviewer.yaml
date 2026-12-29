@@ -26,7 +26,6 @@ needs:
       - action: write
         on: "Integration::*"
       - action: permissions
-      - action: applyWorkspace
       - action: startTurn
 spec:
   name: Reviewer

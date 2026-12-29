@@ -25,7 +25,6 @@ needs:
         on: "Integration::*"
         except: ["Integration::github"]
       - action: permissions
-      - action: applyWorkspace
 spec:
   name: Builder
   description: |

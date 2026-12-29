@@ -8,7 +8,6 @@ needs:
   policy:
     forbid:
       - action: permissions
-      - action: applyWorkspace
   runner:
     - name: codex
       short: Install the Codex CLI

@@ -24,7 +24,6 @@ needs:
       - action: write
         on: "Integration::*"
       - action: permissions
-      - action: applyWorkspace
 spec:
   name: Designer
   description: |

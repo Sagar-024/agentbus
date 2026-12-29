@@ -13,7 +13,7 @@ var copyWords = regexp.MustCompile(`(?i)\bcop(y|ies)\b|\bappl(y|ied|ies)\b|unapp
 
 // The agents AgentBus ships work in the place they are given: none asks for a
 // copy, and no text of theirs speaks of a copy or an apply. The general ones'
-// packages forbid changing permissions, and an apply.
+// packages forbid changing permissions.
 func TestShippedAgentsAreDirect(t *testing.T) {
 	s, err := Builtin()
 	if err != nil {
@@ -37,10 +37,8 @@ func TestShippedAgentsAreDirect(t *testing.T) {
 		if lines.Allow != nil {
 			continue // an allow list: it keeps only what it names
 		}
-		for _, action := range []string{"permissions", "applyWorkspace"} {
-			if d := decide(lines, policy.Ask{Action: action}); d {
-				t.Errorf("%s: its key may %s", p.Package, action)
-			}
+		if decide(lines, policy.Ask{Action: "permissions"}) {
+			t.Errorf("%s: its key may change permissions", p.Package)
 		}
 	}
 }
@@ -62,7 +60,7 @@ func TestTheBuildersLinesAllowAPushAndAPullRequest(t *testing.T) {
 			use(policy.Write, "github"): true, use(policy.Read, "github"): true,
 			use(policy.Write, "gitlab"): false, use(policy.Write, "github2"): false,
 			use(policy.Send, "github"): false, use(policy.Delete, "github"): false,
-			{Action: "permissions"}: false, {Action: "applyWorkspace"}: false, {Action: "createKey"}: false,
+			{Action: "permissions"}: false, {Action: "createKey"}: false,
 		},
 		"designer": {use(policy.Write, "github"): false, use(policy.Send, "github"): false, {Action: "permissions"}: false},
 		"reviewer": {use(policy.Write, "github"): false, use(policy.Send, "github"): false, {Action: "startTurn"}: false},
