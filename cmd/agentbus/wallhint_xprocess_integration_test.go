@@ -64,7 +64,7 @@ func TestXProcRefusalBringsTheWallHint(t *testing.T) {
 	ownEnv(t).Setenv("ABTEST_FAKE_WALL_REFUSE", "/private/tmp/gate.95226")
 	x.addRunner("far", t.TempDir())
 	fs := x.folders()
-	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder_ref": fs[0].Ref, "machine": fs[0].Machine,
+	code, st := x.startTurnX(map[string]any{"agent": boxedAgent(t, x, map[string]any{"name": "Boxed", "harness": "claude", "access": "subscription"}), "folder_ref": fs[0].Ref, "machine": fs[0].Machine,
 		"prompt": "one"})
 	if code/100 != 2 || st.Session == "" || st.Turn == "" {
 		t.Fatalf("POST /api/v0/turns: %d %+v", code, st)

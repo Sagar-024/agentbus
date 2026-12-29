@@ -33,30 +33,17 @@ func upWithRunnerFolder(t *testing.T, bin, home, root, addr string) (*xproc, *up
 	return &xproc{t: t, bin: bin, serverHome: home, base: "http://" + up.addr, tok: readToken(t, home)}, up
 }
 
-// copyTurn runs one Copy turn in folder, typed by its path, and answers the
-// turn and its session.
-func copyTurn(t *testing.T, x *xproc, folder string, machine ...string) turnStart {
+// folderTurn runs one turn in folder, typed by its path, and answers the turn
+// and its session.
+func folderTurn(t *testing.T, x *xproc, folder string, machine ...string) turnStart {
 	t.Helper()
-	body := map[string]any{"folder": folder, "agent": "claude", "prompt": "hi", "mode": "direct"}
+	body := map[string]any{"folder": folder, "agent": "claude", "prompt": "hi"}
 	if len(machine) > 0 {
 		body["machine"] = machine[0]
 	}
-	// Copy is retired (0.7.7): a copy of the folder left before control
-	// started (leftCopiesBefore), else the folder itself.
-	if left := x.leftCopies[folder]; len(left) > 0 {
-		x.leftCopies[folder] = left[1:]
-		code, raw := x.post("/api/v0/sessions", map[string]any{"workspace": left[0]})
-		var sc struct{ Session string }
-		if code != 201 || json.Unmarshal(raw, &sc) != nil {
-			t.Fatalf("a session in the copy: %d %s", code, raw)
-		}
-		body = map[string]any{"session": sc.Session, "agent": "claude", "prompt": "hi"}
-	} else {
-		body["mode"] = "direct"
-	}
 	code, st := x.startTurnX(body)
 	if code/100 != 2 {
-		t.Fatalf("the Copy turn: %d %+v", code, st)
+		t.Fatalf("the turn: %d %+v", code, st)
 	}
 	x.waitTurnEnd(st.Turn, "completed")
 	return st
@@ -86,7 +73,7 @@ func waitAnyWall(t *testing.T, x *xproc) {
 
 // 1. Control's data folder holds nothing of the runner, and nothing of it is
 // beside control's folder: up's built-in runner keeps its store in state/
-// and its copies in work/copies/ of its own folder.
+// and makes no copy.
 func TestXProcControlFolderHoldsNothingOfTheRunner(t *testing.T) {
 	t.Parallel()
 	bin := agentbusBinary(t)
@@ -95,14 +82,9 @@ func TestXProcControlFolderHoldsNothingOfTheRunner(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { waitRunnerGoneAt(t, root) })
-	left := leftCopiesBefore(t, home, root, folder, 1)
 	x, _ := upWithRunnerFolder(t, bin, home, root, "")
-	x.leftCopies = map[string][]string{folder: left}
 	waitAnyWall(t, x)
-	st := copyTurn(t, x, folder)
-	if !turnChanged(t, x, st.Turn, "made.txt", "ran") {
-		t.Fatal("the Copy turn did not run in a copy")
-	}
+	folderTurn(t, x, folder)
 	for _, name := range []string{"runner", "runner.json", "folders.json", "outbox", "finishes", "homes-made", "walls", "blob-cache", "connector", "turn-folders"} {
 		if _, err := os.Lstat(filepath.Join(home, name)); err == nil {
 			t.Errorf("control's data folder holds the runner's %s", name)
@@ -121,8 +103,8 @@ func TestXProcControlFolderHoldsNothingOfTheRunner(t *testing.T) {
 		}
 	}
 	copies, _ := filepath.Glob(filepath.Join(real, "work", "copies", "ws_*"))
-	if len(copies) != 1 {
-		t.Errorf("the runner's copies: %q, want the turn's one", copies)
+	if len(copies) != 0 {
+		t.Errorf("the runner's copies: %q, want none made", copies)
 	}
 }
 
@@ -147,12 +129,10 @@ func TestXProcRunnerFolderGoesAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { waitRunnerGoneAt(t, root) })
-	left := leftCopiesBefore(t, home, root, folder, 1)
 	x, up1 := upWithRunnerFolder(t, bin, home, root, "")
-	x.leftCopies = map[string][]string{folder: left}
 	addr := up1.addr
 	waitAnyWall(t, x)
-	first := copyTurn(t, x, folder)
+	first := folderTurn(t, x, folder)
 	var machine string
 	waitFor(t, "the runner's folder on control", func() bool {
 		fs := x.folders()
@@ -199,9 +179,8 @@ func TestXProcRunnerFolderGoesAlone(t *testing.T) {
 		}
 		return fresh != ""
 	})
-	// The new machine has no copy, and none is made (Copy is retired): its
-	// turn works in the folder itself.
-	second := copyTurn(t, x, folder, fresh)
+	// Its turn works in the folder itself.
+	second := folderTurn(t, x, folder, fresh)
 	if b, err := os.ReadFile(filepath.Join(folder, "made.txt")); err != nil || string(b) != "ran" {
 		t.Fatalf("the new machine's turn did not run in the folder: %q %v (turn %s)", b, err, second.Turn)
 	}

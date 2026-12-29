@@ -301,14 +301,6 @@ func (c *client) turn(body map[string]any) started {
 	return s
 }
 
-type applyAnswer struct {
-	State     string
-	Already   bool
-	Files     []string
-	Conflicts []struct{ Path, Why string }
-	Error     string
-}
-
 // get sends GET path with the main token, as xproc.get does.
 func (c *client) get(path string) (int, []byte) {
 	code, out := c.call("GET", path, nil, nil)
@@ -336,18 +328,6 @@ func merge(a, b map[string]any) map[string]any {
 		out[k] = v
 	}
 	return out
-}
-
-func equalMaps(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if b[k] != v {
-			return false
-		}
-	}
-	return true
 }
 
 // personFolder is a folder of the person's, with the files the flow edits.

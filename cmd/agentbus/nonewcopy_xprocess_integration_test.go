@@ -14,7 +14,6 @@ import (
 	"github.com/staysup/agentbus/agents"
 	"github.com/staysup/agentbus/agents/agentstest"
 	"github.com/staysup/agentbus/event"
-	"github.com/staysup/agentbus/folders"
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/isolation"
 	"github.com/staysup/agentbus/isolation/copytest"
@@ -177,26 +176,6 @@ func copytestRequest(c *leftCopy) isolation.Request {
 	return isolation.Request{Workdir: newCopies(c.runnerRoot), Folder: c.folder, Ref: c.ref, Key: workspace.KeyOf(c.ws, "")}
 }
 
-// existingCopy is a copy workspace of the folder of the direct workspace
-// direct, that exists already, as a release before 0.7.7 left it
-// (leaveAsEarlier), on the runner that holds the folder.
-func (x *xproc) existingCopy(direct string) string {
-	t := x.t
-	t.Helper()
-	code, raw := x.get("/api/v0/workspaces/" + direct)
-	var w struct {
-		FolderRef string `json:"folder_ref"`
-		Machine   string `json:"machine"`
-	}
-	if code != 200 || json.Unmarshal(raw, &w) != nil || w.FolderRef == "" {
-		t.Fatalf("existingCopy: workspace %s: %d %s", direct, code, raw)
-	}
-	root, folder := x.folderOn(w.Machine, w.FolderRef)
-	left := &leftByEarlier{copies: []leftCopy{{ref: w.FolderRef, machine: w.Machine, folder: folder, runnerRoot: root}}}
-	x.leaveAsEarlier(left)
-	return left.copies[0].ws
-}
-
 // folderOn is the runner folder of the runner of machine, and the path of the
 // folder ref there, read from that runner's folders (read only).
 func (x *xproc) folderOn(machine, ref string) (root, folder string) {
@@ -273,73 +252,4 @@ func (x *xproc) copyWorkspaceOf(ref, machine string) string {
 	left := &leftByEarlier{copies: []leftCopy{{ref: ref, machine: machine, folder: folder, runnerRoot: root}}}
 	x.leaveAsEarlier(left)
 	return left.copies[0].ws
-}
-
-// upLeftCopy leaves, before up starts on data folder home, what a release
-// before 0.7.7 left for folder: the folder registered with up's built-in
-// runner, a copy workspace of it in control's record, and its copy in that
-// runner's folder, made as that runner made it. A test starts up after, and
-// opens sessions in the workspace it answers (client.sessionIn). Nothing of a
-// running service is written (TestNoTestWritesARunningServicesDatabase).
-func upLeftCopy(t *testing.T, home, folder string) string {
-	t.Helper()
-	return leftCopiesBefore(t, home, upRunnerRoot(home), folder, 1)[0]
-}
-
-// leftCopiesBefore is upLeftCopy for n copy workspaces of folder, held by the
-// runner whose folder is runnerRoot, recorded in control's data folder home,
-// before either starts.
-func leftCopiesBefore(t *testing.T, home, runnerRoot, folder string, n int) []string {
-	t.Helper()
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	root, err := realRunnerFolder(runnerRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(stateOf(root), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	fr, err := folders.Open(filepath.Join(stateOf(root), "folders.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ref, err := fr.Register(folder)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.Open(filepath.Join(home, "events.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	var out []string
-	for range n {
-		c := leftCopy{ref: ref, machine: fr.Machine(), folder: folder, runnerRoot: root, ws: queue.NewID("ws_")}
-		yes := true
-		if _, _, err := st.Append(event.Event{ID: "wc_" + c.ws, Kind: event.WorkspaceCreated, Time: time.Now().UTC(),
-			Workspace: c.ws, FolderRef: c.ref, Machine: c.machine, Sandbox: &yes, Mode: store.ModeCopy, Asked: c.asked}); err != nil {
-			t.Fatal(err)
-		}
-		copytest.MadeWith(t, copytest.Copy(), copytestRequest(&c))
-		out = append(out, c.ws)
-	}
-	return out
-}
-
-// sessionIn opens a session in the workspace ws, and keeps which it is in.
-func (c *client) sessionIn(ws string) string {
-	c.t.Helper()
-	var sc struct {
-		Session string `json:"session"`
-	}
-	if code, out := c.call("POST", "/api/v0/sessions", map[string]any{"workspace": ws}, &sc); code/100 != 2 || sc.Session == "" {
-		c.t.Fatalf("POST /api/v0/sessions in %s: %d %s", ws, code, out)
-	}
-	if c.ws == nil {
-		c.ws = map[string]string{}
-	}
-	c.ws[sc.Session] = ws
-	return sc.Session
 }

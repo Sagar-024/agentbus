@@ -93,13 +93,6 @@ func (x *xproc) turnState(turn string) string {
 	return st.Turn.State
 }
 
-// entriesIn is how many entries the folder p holds, at any depth.
-func entriesIn(p string) int {
-	n := 0
-	_ = filepath.WalkDir(p, func(string, fs.DirEntry, error) error { n++; return nil })
-	return n
-}
-
 // closeWorkspace sends Close, which answers 202 queued at once, and waits for
 // its workspace.closed, then for the workspace to read closed later than
 // before.

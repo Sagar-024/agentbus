@@ -193,21 +193,6 @@ func turnSendsNothing(t *testing.T, ends string) {
 		if !ended || !refused {
 			t.Errorf("the record has the turn's end: %v, and its refused model call: %v", ended, refused)
 		}
-		if chain { // a scratch keeps no list of changes
-			continue
-		}
-		// Its changes reach the record as its job ends, after the run's own end.
-		testwait.Until(t, "the stopped turn's changes", func() bool {
-			for _, e := range x.sessionEvents(stopped.st.Session) {
-				if e.Kind == event.TurnChanged {
-					return true
-				}
-			}
-			return false
-		})
-		if code, raw := x.get("/api/v0/turns/" + stopped.st.Turn + "/changes"); code != 200 || !strings.Contains(string(raw), "made.txt") {
-			t.Errorf("its changes: %d %s", code, raw)
-		}
 	}
 	if !keyEnds {
 		goesOn("the turn beside it, later", beside)

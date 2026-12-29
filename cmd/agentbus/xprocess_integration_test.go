@@ -168,9 +168,6 @@ type xproc struct {
 	// copyRoots are runner folders of runners a test started on its own,
 	// where existingCopy looks for a folder's runner too.
 	copyRoots []string
-	// leftCopies are copy workspaces of each folder, by its path, that a test
-	// left before control started (leftCopiesBefore), for copyTurn to use.
-	leftCopies map[string][]string
 	// logMu guards logs: every stderr line of every process spawned, its
 	// log, for a test that sweeps it.
 	logMu sync.Mutex

@@ -3,9 +3,7 @@
 package main
 
 import (
-	"bufio"
 	"encoding/json"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,47 +53,6 @@ func askedEnv(t *testing.T, folder, asked string, more ...string) (x *xproc, lea
 	x.addRunner("far", folder)
 	waitWallReport(t, x, "far")
 	return x, lead, worker, out
-}
-
-// stepAskedWork waits for the step's ask and answers the asked turn, its session
-// and its workspace.
-func stepAskedWork(t *testing.T, x *xproc, out string) (turn, session, workspace string) {
-	t.Helper()
-	waitFor(t, "the step's ask", func() bool {
-		for _, name := range []string{"added", "ran"} {
-			if b, err := os.ReadFile(filepath.Join(out, name)); err == nil && len(b) > 0 && !strings.HasPrefix(string(b), "20") {
-				t.Fatalf("the lead's %s call: %s", name, b)
-			}
-		}
-		for _, e := range x.onControl(event.AutomationRunStarted) {
-			if e.Automation.Name == "ask_one" {
-				if r := x.automationRun(e.Automation.Run); len(r.Steps) == 1 && r.Steps[0].Turn != "" {
-					turn = r.Steps[0].Turn
-					return true
-				}
-			}
-		}
-		return false
-	})
-	code, raw := x.get("/api/v0/turns/" + turn)
-	var tv struct {
-		Turn struct {
-			Session string `json:"session"`
-		} `json:"turn"`
-	}
-	if code != 200 || json.Unmarshal(raw, &tv) != nil || tv.Turn.Session == "" {
-		t.Fatalf("the asked turn: %d %s", code, raw)
-	}
-	code, raw = x.get("/api/v0/sessions/" + tv.Turn.Session)
-	var sv struct {
-		Session struct {
-			Workspace string `json:"workspace"`
-		} `json:"session"`
-	}
-	if code != 200 || json.Unmarshal(raw, &sv) != nil || sv.Session.Workspace == "" {
-		t.Fatalf("the asked session: %d %s", code, raw)
-	}
-	return turn, tv.Turn.Session, sv.Session.Workspace
 }
 
 // askedWork waits for the asker's ask_agent reply in the file out and answers
@@ -152,48 +109,6 @@ func (x *xproc) waitTurnEnd(turn, want string) {
 		}
 		return s == want
 	})
-}
-
-// keptOrClosed reads control's event stream from its start until a put-away
-// of workspace ws is decided: true when its copy was kept, false when it was
-// put away. From the start, with the store and after=0: without them the
-// stream sends only events newer than the connection, so a put-away decided
-// before it connected was never seen and the test waited until its
-// -timeout (CI run 49647979417, 2026-12-15: 35 minutes on a loaded macOS
-// runner, in TestXProcAskedWorkspaceWithNoChangesIsPutAway).
-func (x *xproc) keptOrClosed(ws string) bool {
-	x.t.Helper()
-	code, raw := x.get("/api/v0/sessions")
-	var snap struct {
-		Store string `json:"store"`
-	}
-	if code != 200 || json.Unmarshal(raw, &snap) != nil || snap.Store == "" {
-		x.t.Fatalf("GET /api/v0/sessions: %d %s", code, raw)
-	}
-	req, _ := http.NewRequest("GET", x.base+"/api/v0/events?store="+snap.Store+"&after=0", nil)
-	req.Header.Set("Authorization", "Bearer "+x.tok)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		x.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	sc := bufio.NewScanner(resp.Body)
-	sc.Buffer(make([]byte, 0, 64<<10), 16<<20)
-	for sc.Scan() {
-		line := sc.Text()
-		if !strings.HasPrefix(line, "data: ") || !strings.Contains(line, `"workspace":"`+ws+`"`) {
-			continue
-		}
-		switch {
-		case strings.Contains(line, `"kind":"workspace.kept"`):
-			x.t.Logf("kept: %s", line)
-			return true
-		case strings.Contains(line, `"kind":"workspace.closed"`):
-			return false
-		}
-	}
-	x.t.Fatalf("the event stream ended before a put-away of %s was decided: %v", ws, sc.Err())
-	return false
 }
 
 // 0.6.15: a direct lead's ask of a copy worker opened in a copy workspace of

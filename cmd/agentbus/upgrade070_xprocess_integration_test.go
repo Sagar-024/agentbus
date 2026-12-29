@@ -110,19 +110,12 @@ func upgradeFromV070(t *testing.T, keepSignIn bool) {
 	}
 
 	if keepSignIn {
-		// The session's next turn is taken: its copy stayed with 0.7.0, so
-		// it ends failed and says so, never waiting for a runner.
+		// The session's next turn is taken, and works in the folder.
 		code, two := x.startTurnX(map[string]any{"session": one.Session, "agent": "claude", "prompt": "two"})
 		if code/100 != 2 || two.Turn == "" {
 			t.Fatalf("turn two: %d %+v", code, two)
 		}
-		waitFor(t, "the old session's turn to be taken and end", func() bool {
-			s := x.turnState(two.Turn)
-			return s == "completed" || s == "failed"
-		})
-		if _, raw := x.get("/api/v0/turns/" + two.Turn); x.turnState(two.Turn) != "failed" || !strings.Contains(string(raw), "copy is gone") {
-			t.Fatalf("the old session's turn: %s, want failed with its copy gone", raw)
-		}
+		x.waitTurnEnd(two.Turn, "completed")
 	} else {
 		want := "runner.copies_held_elsewhere machine=" + machine + " copies=1:"
 		waitFor(t, "control's log to say the old sign-in holds the session's copy", func() bool {

@@ -336,15 +336,23 @@ func TestRunWithSessionRunsNextTurnInSameSession(t *testing.T) {
 	home := t.TempDir()
 	svc := runService(t, home, nil, 0)
 	tok := readToken(t, home)
+	boxed := map[string]string{}
+	for _, h := range []string{"claude", "codex"} {
+		code, ag := sendAPI(t, svc, tok, "POST", "/api/v0/agents", map[string]any{"mode": "direct", "name": "Boxed " + h, "harness": h, "access": "subscription"})
+		if code != http.StatusCreated {
+			t.Fatalf("save the boxed %s: %d %v", h, code, ag)
+		}
+		boxed[h] = ag["id"].(string)
+	}
 	for _, tc := range []struct {
 		agent, first, firstID string
 		readOnly              any
 		model                 string
 		want                  string // BASE is the session's base URL, ID the first resume id
 	}{
-		// A Copy session (the default): no permission rules, so the tool
-		// server is on and subagents are allowed, and each harness's own
-		// sandbox is off inside AgentBus's wall.
+		// In the box: no permission rules, so the tool server is on and
+		// subagents are allowed, and each harness's own sandbox is off inside
+		// AgentBus's wall.
 		{"claude", claudeResultA, idA, nil, "haiku",
 			"--settings SETTINGS -p --output-format json --permission-mode bypassPermissions --append-system-prompt HINT --resume ID --allowedTools EDIT,Bash,mcp__agentbus --mcp-config MCP --no-chrome --disallowedTools PROTECT,Task,Agent,Workflow,ListAgents,SendMessage,Monitor,TaskOutput,TaskStop --model haiku -- --next"},
 		// Read-only turns retired (B12): read_only is accepted and ignored, so
@@ -361,7 +369,7 @@ func TestRunWithSessionRunsNextTurnInSameSession(t *testing.T) {
 			codexOwnArgs + ` exec --skip-git-repo-check --sandbox danger-full-access -c developer_instructions=HINT -c mcp_servers.agentbus.url=TOOLS -c mcp_servers.agentbus.bearer_token_env_var="AGENTBUS_TOKEN" -c mcp_servers.agentbus.enabled=true --disable apps --disable plugins -c agents.enabled=false --disable multi_agent --disable multi_agent_v2 resume --json --model gpt-5.5 -- ID --next`},
 	} {
 		name := tc.agent + " read_only " + strings.TrimSpace(strings.ReplaceAll(jsonOf(tc.readOnly), "null", "default"))
-		id, base := startRun(t, svc, tok, tc.agent, tc.first)
+		id, base := startRun(t, svc, tok, boxed[tc.agent], tc.first)
 		if !snapSession(t, svc, tok, id)["resumable"].(bool) {
 			t.Fatalf("%s: a closed run with a resume_id is not resumable", name)
 		}
@@ -422,15 +430,13 @@ func TestRunWithSessionRunsNextTurnInSameSession(t *testing.T) {
 		if strings.Contains(strings.Join(r.Env, "\n")+strings.Join(r.Args, "\n"), tok) {
 			t.Fatal("the token reached the child")
 		}
-		// Each turn's job ends only once its turn.changed is in the record,
-		// and the next turn's job starts only after: the order is fixed.
 		waitEnded(t, svc, next)
 		var kinds []string
 		for _, e := range runEvents(t, svc.store, id) {
 			kinds = append(kinds, e.Kind)
 		}
-		if got := strings.Join(kinds, " "); got != "session.created session.agent run.started turn.started context.added run.ended turn.changed "+
-			"run.started turn.started context.added run.ended turn.changed" {
+		if got := strings.Join(kinds, " "); got != "session.created session.agent run.started turn.started context.added run.ended "+
+			"run.started turn.started context.added run.ended" {
 			t.Fatalf("%s: events %s", name, got)
 		}
 		ownEnv(t).Setenv("ABTEST_FAKE_OUT", "")

@@ -49,30 +49,6 @@ func spawnWallRunner(t *testing.T, x *xproc, name, folder string, walled bool, l
 	return fr.Machine(), home
 }
 
-// turnChanged says turn's changes, as control lists them, add path with
-// content.
-func turnChanged(t *testing.T, x *xproc, turn, path, content string) bool {
-	t.Helper()
-	code, raw := x.get("/api/v0/turns/" + turn + "/changes")
-	var ch struct {
-		Changes []struct {
-			Path    string  `json:"path"`
-			Change  string  `json:"change"`
-			Content *string `json:"content"`
-		} `json:"changes"`
-	}
-	if code != 200 || json.Unmarshal(raw, &ch) != nil {
-		t.Fatalf("GET the turn's changes: %d %s", code, raw)
-	}
-	for _, f := range ch.Changes {
-		if f.Path == path && f.Change == "added" && f.Content != nil && *f.Content == content {
-			return true
-		}
-	}
-	t.Logf("the turn's changes: %s", raw)
-	return false
-}
-
 // waitWallReport waits until control lists a wall report for the runner
 // named name. No runner takes a Copy turn before its first wall probe has
 // reported (queue, wallTake), and that probe starts the wall once, so a test
