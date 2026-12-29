@@ -87,7 +87,6 @@ var clockAllowed = map[string]int{
 	// Calls to the outside: models, login, remote settings, wall probe, git diff (real).
 	"harness/probe.go":          1,
 	"settings/remote.go":        2,
-	"wall/tools.go":             1,
 	"wall/wall.go":              1,
 	"cmd/agentbus/keymodels.go": 1,
 	"cmd/agentbus/login.go":     3, // the login's client and poll; how long a stopped join waits to withdraw its request (real)
