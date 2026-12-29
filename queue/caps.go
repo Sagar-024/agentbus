@@ -70,6 +70,27 @@ type Capabilities struct {
 	// Role was RoleConnector for a connector of a build before 0.5. A
 	// runner stored with it is listed as such; none may report it now.
 	Role string `json:"role,omitempty"`
+	// Finishing says the runner was told to stop and lets the jobs it took
+	// end first, taking no new one (runner.Config.Retire): agentbus up's
+	// built-in runner when up starts from another build, and agentbus runner
+	// -finish-within on SIGTERM. The runner reports it; control hands such a
+	// runner no job and answers its takes at once (TakesJobs). Nil from
+	// a runner that is not finishing.
+	Finishing *Finishing `json:"finishing,omitempty"`
+}
+
+// Finishing is a runner's report that it is finishing (Capabilities.Finishing).
+type Finishing struct {
+	// Turns is how many turns the runner still runs, which it waits for
+	// before it stops.
+	Turns int `json:"turns"`
+}
+
+// TakesJobs says the runner that reported c asks for jobs: every runner but
+// one that is finishing. Control reads it at every take and decides nothing
+// of it.
+func (c *Capabilities) TakesJobs() bool {
+	return c == nil || c.Finishing == nil
 }
 
 // WallReport is what a runner's probe of its wall found. Levels are the
@@ -176,6 +197,9 @@ func (c Capabilities) Check() string {
 	}
 	if msg := c.Storage.check(); msg != "" {
 		return msg
+	}
+	if f := c.Finishing; f != nil && (f.Turns < 0 || f.Turns > 1<<16) {
+		return "capabilities.finishing.turns must be 0 to 65536"
 	}
 	if w := c.Wall; w != nil {
 		if len(w.Engine) > 32 || len(w.Version) > 64 || len(w.Problem) > 512 || len(w.Levels) > 16 {

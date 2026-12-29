@@ -74,6 +74,7 @@ package jobs
 
 import (
 	"bytes"
+	"context"
 	"crypto/cipher"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -313,6 +314,10 @@ type Config struct {
 	// Secrets is control's secret store, which sends each relayed call with
 	// its key on it (credentials.Call). Nil: no call gets a key.
 	Secrets credentials.Store
+	// TakeHold, for tests only, holds a take's answer that hands a runner a
+	// turn until it returns, so a test can act between the claim and the
+	// runner reading it (AGENTBUS_TEST_TAKE_HOLD). Nil holds nothing.
+	TakeHold func(context.Context)
 }
 
 // Server is the http.Handler.
@@ -1127,6 +1132,15 @@ func (s *Server) take(w http.ResponseWriter, r *http.Request, rn queue.Runner) {
 		if r.Context().Err() != nil {
 			return
 		}
+		// A runner that reports it is finishing (queue.Capabilities.TakesJobs)
+		// is answered at once, with nothing: it keeps a take it sent open to
+		// its answer, so a job handed in the moment it was told to stop is
+		// run by it, and its report ending the wait lets it leave at once.
+		// Read again each round: its report wakes the wait (queue.RunnerBeat).
+		if cur, err := s.cfg.Queue.GetRunner(rn.Team, rn.ID); err == nil && !cur.Caps.TakesJobs() {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		j, a, ok, err := s.cfg.Queue.Take(rn.ID, s.cfg.Lease, b.Lane)
 		if err != nil {
 			s.internal(w)
@@ -1143,6 +1157,9 @@ func (s *Server) take(w http.ResponseWriter, r *http.Request, rn queue.Runner) {
 				return
 			}
 			s.directFolder(&j)
+			if s.cfg.TakeHold != nil && j.Kind == queue.KindTurn {
+				s.cfg.TakeHold(r.Context())
+			}
 			writeJSON(w, http.StatusOK, TakenWork{Job: &j, Attempt: &a, LeaseUntil: &a.LeaseUntil})
 			return
 		}

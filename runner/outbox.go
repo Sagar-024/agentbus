@@ -600,9 +600,10 @@ func (r *Runner) retiring() bool {
 }
 
 // untilRetired is ctx, ended also once the runner retires (Config.Retire):
-// the context of what is no job's, the take loops and the housekeeping (the
-// trim, the outbox's drain), so a call of theirs under way is cut at once
-// and an idle runner that retires leaves at once. A job's own work never
+// the context of what is no job's, the housekeeping (the trim, the outbox's
+// drain), so a call of theirs under way is cut at once and an idle runner
+// that retires leaves at once, and the take loops' pause between takes. A
+// take itself is never cut by it (loop). A job's own work never
 // runs in it: a job taken goes on as on a runner that is not retiring.
 func (r *Runner) untilRetired(ctx context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(ctx)

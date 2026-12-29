@@ -9,6 +9,7 @@ package main
 // while a restart of agentbus up left its built-in runner's turns running.)
 
 import (
+	"database/sql"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,10 +35,17 @@ type finishRunner struct {
 
 func startFinishRunner(t *testing.T, within string) *finishRunner {
 	t.Helper()
+	return startFinishRunnerEnv(t, within, nil)
+}
+
+// startFinishRunnerEnv is startFinishRunner with more variables in control's
+// environment.
+func startFinishRunnerEnv(t *testing.T, within string, controlEnv []string) *finishRunner {
+	t.Helper()
 	dir := t.TempDir()
 	f := &finishRunner{folder: t.TempDir(), home: t.TempDir(),
 		mark: filepath.Join(dir, "ran"), release: filepath.Join(dir, "release")}
-	f.x = startServer(t, "claude")
+	f.x = startServerEnv(t, controlEnv, "claude")
 	f.x.setAgentEnv("ABTEST_FAKE_STDOUT=done", "ABTEST_FAKE_MARK="+f.mark,
 		"ABTEST_FAKE_WAIT_PROMPT=first", "ABTEST_FAKE_WAIT="+f.release)
 	f.x.runnerArgs = []string{"-finish-within", within}
@@ -74,6 +82,23 @@ func (f *finishRunner) term(t *testing.T) {
 	})
 }
 
+// finishingHeld waits until control holds the runner's report that it is
+// finishing (queue.Capabilities.Finishing): from then on control hands it no
+// job. Read from control's queue, read-only.
+func (f *finishRunner) finishingHeld(t *testing.T) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(f.x.serverHome, "jobs.db")+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	waitFor(t, "control to hold the runner's report that it is finishing", func() bool {
+		var n int
+		err := db.QueryRow(`SELECT COUNT(*) FROM runners WHERE removed IS NULL AND json_extract(caps, '$.finishing') IS NOT NULL`).Scan(&n)
+		return err == nil && n == 1
+	})
+}
+
 // gone waits until the runner's process ended, and answers its exit code.
 func (f *finishRunner) gone(t *testing.T) int {
 	t.Helper()
@@ -103,7 +128,9 @@ func TestXProcRunnerFinishesItsTurnOnSIGTERM(t *testing.T) {
 	x := f.x
 	first := f.running(t)
 	f.term(t)
-	// Sent once the runner retired: its takes have ended, so it is queued.
+	// Sent once control holds the runner's report that it is finishing: no
+	// take hands it the turn, so it is queued.
+	f.finishingHeld(t)
 	second := f.turn(t, "second")
 	if err := os.WriteFile(f.release, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -189,5 +216,42 @@ func TestXProcRunnerWithNoTurnLeavesAtOnceOnSIGTERM(t *testing.T) {
 	// Read once the runner is gone: all of its stderr is collected then.
 	if log := f.x.logText(); !strings.Contains(log, finishingLine(3*time.Hour)) || strings.Contains(log, "no job is running") {
 		t.Error("the runner did not say it takes no more jobs, or claimed a count of none")
+	}
+}
+
+// A job control hands a runner in the moment it is told to stop is not lost:
+// the runner reads the take's answer and runs the job, once, and then leaves.
+// Control holds a claimed turn's take answer (AGENTBUS_TEST_TAKE_HOLD) while
+// the runner retires, and lets it go once the runner said so. (Before, the
+// retiring runner hung up on its take: the job was taken by no runner and
+// waited for its lease to run out, and the runner left without it.)
+func TestXProcRetiringRunnerRunsTheJobHandedAsItRetires(t *testing.T) {
+	t.Parallel() // its own control, runner and data folders
+	hold := filepath.Join(t.TempDir(), "take-hold")
+	f := startFinishRunnerEnv(t, "3h", []string{"AGENTBUS_TEST_TAKE_HOLD=" + hold})
+	x := f.x
+	turn := f.turn(t, "last")
+	waitFor(t, "control to hold the take that claimed the turn", func() bool {
+		return strings.Contains(x.logText(), "test.take_hold")
+	})
+	f.term(t)
+	// Said after the runner retired: its takes have seen the retire by now.
+	waitFor(t, "the runner to say it takes no more jobs", func() bool {
+		return strings.Contains(x.logText(), finishingLine(3*time.Hour))
+	})
+	if err := os.WriteFile(hold, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := f.gone(t); code != 0 {
+		t.Errorf("the runner exited %d, want 0", code)
+	}
+	if state, why := x.turnOf(turn); state != "completed" {
+		t.Fatalf("the turn handed as the runner retired is %s (%s), want completed by that runner", state, why)
+	}
+	if n := x.attemptsOf(turn); n != 1 {
+		t.Fatalf("the turn has %d attempts, want 1", n)
+	}
+	if _, err := os.Stat(f.mark); err != nil {
+		t.Fatal("the turn's agent never ran")
 	}
 }

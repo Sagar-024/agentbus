@@ -70,6 +70,9 @@ func (r *Runner) caps(harnesses []harness.Report, walled *wall.Result) *queue.Ca
 		c.Logins = logins
 	}
 	c.Scratch = r.cfg.Scratch != ""
+	if r.retiring() {
+		c.Finishing = &queue.Finishing{Turns: int(r.turns.Load())}
+	}
 	if walled != nil {
 		c.Wall = &queue.WallReport{Engine: wall.Engine, Version: walled.Version, Levels: walled.Levels, Problem: walled.Problem, NoSockets: walled.NoSockets, InPlace: true}
 	}
@@ -172,7 +175,7 @@ func (r *Runner) report(ctx context.Context, wg *sync.WaitGroup) {
 		r.probeMu.Unlock()
 		if r.cfg.ProbeHold != "" {
 			r.cfg.Logf("test.probe_hold")
-			holdUntil(ctx, r.cfg.ProbeHold)
+			HoldUntil(ctx, r.cfg.ProbeHold)
 		}
 		// Another beat may have taken this probe to control already: this
 		// one then sends only a report that changed (beat).
