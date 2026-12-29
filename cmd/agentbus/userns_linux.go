@@ -190,11 +190,11 @@ func usernsStart(logf func(string, ...any)) (int, bool) {
 
 // outsideLine is what up and runner say at start when they run outside a
 // namespace. When AppArmor is why (issue #146: Ubuntu 24.04 with the default
-// install), it is one plain line: Copy is on the slow path, why, and the one
-// command that lifts it. The full reason stays with the session's fallback.
+// install), the wall cannot start either, so it is one plain line: turns in the
+// box cannot run (issue #271), why, and the one command that lifts it.
 func outsideLine(why, advice string) string {
 	if advice != "" && strings.HasSuffix(why, advice) {
-		return "Copy is on the slow path: each session gets a full copy of its folder, not an overlay" + advice
+		return "Turns in the box cannot run on this machine; turns with no box still run" + advice
 	}
 	return "running outside a user namespace, so a session's copy is not an overlay mount: " + why
 }
