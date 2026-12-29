@@ -71,7 +71,7 @@ func openAt(t *testing.T, dir string) (*Store, *noted) {
 func TestCreateUpdateRemove(t *testing.T) {
 	dir := t.TempDir()
 	s, db := openAt(t, dir)
-	a, err := s.Create(Fields{Mode: settings.ModeCopy, Name: "  DeepSeek ", Harness: Claude, Access: OpenRouter, Model: "deepseek/deepseek-v4.1-flash"})
+	a, err := s.Create(Fields{Mode: settings.ModeDirect, Name: "  DeepSeek ", Harness: Claude, Access: OpenRouter, Model: "deepseek/deepseek-v4.1-flash"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestCreateUpdateRemove(t *testing.T) {
 		t.Fatalf("created %+v", a)
 	}
 	var bad *Invalid
-	if _, err := s.Create(Fields{Mode: settings.ModeCopy, Name: "deepseek", Harness: Codex, Access: Subscription}); !errors.As(err, &bad) {
+	if _, err := s.Create(Fields{Mode: settings.ModeDirect, Name: "deepseek", Harness: Codex, Access: Subscription}); !errors.As(err, &bad) {
 		t.Fatalf("a taken name, ignoring case: %v", err)
 	}
 	u, err := s.Update(a.ID, Fields{Name: "DeepSeek", Harness: Codex, Access: OpenRouter, Model: "deepseek/deepseek-v4.1-flash", KeyEnv: "MY_OR_KEY"})
@@ -167,7 +167,7 @@ func TestCheckRefuses(t *testing.T) {
 func TestResolveRemoved(t *testing.T) {
 	dir := t.TempDir()
 	s, _ := openAt(t, dir)
-	a, err := s.Create(Fields{Mode: settings.ModeCopy, Name: "Gone", Harness: Codex, Access: Subscription})
+	a, err := s.Create(Fields{Mode: settings.ModeDirect, Name: "Gone", Harness: Codex, Access: Subscription})
 	if err != nil || a.KeyID == "" {
 		t.Fatalf("created %+v %v, want it with a key", a, err)
 	}
@@ -276,7 +276,7 @@ func TestOwnerAndDescription(t *testing.T) {
 	dir := t.TempDir()
 	s, _ := openAt(t, dir)
 	what := "Reviews Go changes"
-	a, err := s.Create(Fields{Mode: settings.ModeCopy, Name: "Reviewer", Harness: Codex, Access: Subscription, Description: &what})
+	a, err := s.Create(Fields{Mode: settings.ModeDirect, Name: "Reviewer", Harness: Codex, Access: Subscription, Description: &what})
 	if err != nil || a.Owner != testOwner || a.Description != what {
 		t.Fatalf("created %+v %v", a, err)
 	}
@@ -290,7 +290,7 @@ func TestOwnerAndDescription(t *testing.T) {
 	}
 	long := strings.Repeat("x", MaxDescription+1)
 	var bad *Invalid
-	if _, err := s.Create(Fields{Mode: settings.ModeCopy, Name: "Long", Harness: Codex, Access: Subscription, Description: &long}); !errors.As(err, &bad) {
+	if _, err := s.Create(Fields{Mode: settings.ModeDirect, Name: "Long", Harness: Codex, Access: Subscription, Description: &long}); !errors.As(err, &bad) {
 		t.Fatalf("a description over %d bytes: %v", MaxDescription, err)
 	}
 	again, _ := openAt(t, dir)
@@ -306,7 +306,7 @@ func TestOwnerAndDescription(t *testing.T) {
 func TestStoredSandboxAgentIsCopy(t *testing.T) {
 	dir := t.TempDir()
 	s, n := openAt(t, dir)
-	a, err := s.Create(Fields{Name: "Boxed", Harness: Claude, Access: "subscription", Mode: policy.Copy})
+	a, err := s.Create(Fields{Name: "Boxed", Harness: Claude, Access: "subscription", Mode: policy.Direct})
 	if err != nil {
 		t.Fatal(err)
 	}

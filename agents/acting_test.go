@@ -19,7 +19,7 @@ func TestEditorNamesItsCaller(t *testing.T) {
 	by := json.RawMessage(`{"kind":"person","key_id":"` + k.ID + `","key_name":"deploy"}`)
 	asker := queue.PersonBy(queue.Cause{}, k.ID, "", "")
 	ed := s.As(asker, by)
-	a, err := ed.Create(Fields{Name: "builder", Harness: Claude, Access: "subscription", Mode: "copy"})
+	a, err := ed.Create(Fields{Name: "builder", Harness: Claude, Access: "subscription", Mode: "direct"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestEditorNamesItsCaller(t *testing.T) {
 	if err != nil || !made {
 		t.Errorf("the agent's key %s is not one made by %s: %+v %v", a.KeyID, k.ID, ks, err)
 	}
-	if _, err := ed.Update(a.ID, Fields{Name: "builder two", Harness: Claude, Access: "subscription", Mode: "copy"}); err != nil {
+	if _, err := ed.Update(a.ID, Fields{Name: "builder two", Harness: Claude, Access: "subscription", Mode: "direct"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := ed.Remove(a.ID); err != nil {

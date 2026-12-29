@@ -73,13 +73,8 @@ func TestXProcPersonsLineRunsInTheSessionsCopy(t *testing.T) {
 				f = c
 			}
 		}
-		code, raw := x.post("/api/v0/workspaces", map[string]any{"machine": f.Machine, "folder_ref": f.Ref, "mode": "copy"})
-		var w struct {
-			Workspace string `json:"workspace"`
-		}
-		if code != 201 || json.Unmarshal(raw, &w) != nil {
-			t.Fatalf("workspace: %d %s", code, raw)
-		}
+		var w struct{ Workspace string }
+		w.Workspace = x.copyWorkspaceOf(f.Ref, f.Machine) // a copy made before Copy was retired
 		code, raw = x.post("/api/v0/sessions", map[string]any{"workspace": w.Workspace})
 		var s struct {
 			Session string `json:"session"`

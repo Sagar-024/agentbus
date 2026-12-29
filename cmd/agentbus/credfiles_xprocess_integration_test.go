@@ -164,11 +164,8 @@ func TestXProcNoCredentialWhereAnotherWallReads(t *testing.T) {
 	// A walled agy on its own login needs a Keychain item on macOS; on a key
 	// it starts anywhere.
 	x.setModelKey("gemini", "AIzaFakeKeyForTheTest0123456789abcdef")
-	code, raw := x.post("/api/v0/agents", map[string]any{"mode": "copy", "name": "agy on its key", "harness": "agy", "access": "api"})
 	var agyKey struct{ ID string }
-	if code != 201 || json.Unmarshal(raw, &agyKey) != nil {
-		t.Fatalf("the agy agent: %d %s", code, raw)
-	}
+	agyKey.ID = x.saveCopyAgent(map[string]any{"mode": "copy", "name": "agy on its key", "harness": "agy", "access": "api"}) // saved before Copy was retired
 	earlier := start("copy", "claude")
 	waitFor(t, "the first Copy turn's wall", func() bool { return len(walls()) == 1 })
 	later := start("copy", agyKey.ID)

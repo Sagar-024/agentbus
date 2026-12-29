@@ -334,7 +334,7 @@ func TestIdleSessionIsNeverArchived(t *testing.T) {
 // ran on in that home, each once its own turns end, and on no other.
 func TestAgentRemovalGoesToEachMachine(t *testing.T) {
 	l := newLifeRig(t)
-	ag, err := l.saved.Create(agents.Fields{Mode: settings.ModeCopy, Name: "Own", Harness: "claude", Access: agents.Subscription, Home: agents.HomeAgent})
+	ag, err := l.saved.Create(agents.Fields{Mode: settings.ModeDirect, Name: "Own", Harness: "claude", Access: agents.Subscription, Home: agents.HomeAgent})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +383,7 @@ func TestAgentRemovalGoesToEachMachine(t *testing.T) {
 // with no box, which gave it no cache.
 func TestAgentRemovalTakesItsCache(t *testing.T) {
 	l := newLifeRig(t)
-	ag, err := l.saved.Create(agents.Fields{Mode: settings.ModeCopy, Name: "Cached", Harness: "claude", Access: agents.Subscription})
+	ag, err := l.saved.Create(agents.Fields{Mode: settings.ModeDirect, Name: "Cached", Harness: "claude", Access: agents.Subscription})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +445,7 @@ func TestARevokedKeyTakesTheHomesBelowIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	mk := func(as agents.Editor, name string) ids.AgentID {
-		ag, err := as.Create(agents.Fields{Mode: settings.ModeCopy, Name: name, Harness: "claude", Access: agents.Subscription, Home: agents.HomeAgent})
+		ag, err := as.Create(agents.Fields{Mode: settings.ModeDirect, Name: name, Harness: "claude", Access: agents.Subscription, Home: agents.HomeAgent})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -617,7 +617,7 @@ func TestOnlyTheKeysEndRemovesAnAgentsHome(t *testing.T) {
 		t.Fatalf("the archive is event %d, want the record's first", first.Seq)
 	}
 	mk := func(name string) agents.Agent {
-		ag, err := l.saved.Create(agents.Fields{Mode: settings.ModeCopy, Name: name, Harness: "claude", Access: agents.Subscription, Home: agents.HomeAgent})
+		ag, err := l.saved.Create(agents.Fields{Mode: settings.ModeDirect, Name: name, Harness: "claude", Access: agents.Subscription, Home: agents.HomeAgent})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -17,6 +17,7 @@ import (
 	"github.com/staysup/agentbus/api"
 	"github.com/staysup/agentbus/folders"
 	"github.com/staysup/agentbus/ids"
+	"github.com/staysup/agentbus/isolation/copytest"
 	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/store"
@@ -110,12 +111,22 @@ func queueTurn(t *testing.T, svc *service, tok string, spec map[string]any) queu
 		case spec["folder"] != nil:
 			wsBody["folder"] = spec["folder"]
 		}
-		ws := newWorkspaceOf(t, svc, tok, wsBody)
+		var ws string
 		var sc struct {
 			Session string `json:"session"`
 		}
-		if code := callAPI(t, svc, tok, "POST", "/api/v0/sessions", map[string]any{"workspace": ws}, &sc); code != http.StatusCreated {
-			t.Fatalf("POST /api/v0/sessions in %s: %d", ws, code)
+		if sp.Isolate {
+			// Copy is retired (0.7.7): a copy that exists already.
+			folder, _ := spec["folder"].(string)
+			if folder == "" {
+				folder = runnerFolderOf(t, svc, tok, spec["folder_ref"].(string))
+			}
+			sc.Session, ws = copySession(t, svc, tok, folder, wsBody)
+		} else {
+			ws = newWorkspaceOf(t, svc, tok, wsBody)
+			if code := callAPI(t, svc, tok, "POST", "/api/v0/sessions", map[string]any{"workspace": ws}, &sc); code != http.StatusCreated {
+				t.Fatalf("POST /api/v0/sessions in %s: %d", ws, code)
+			}
 		}
 		sp.Workspace, sp.Session = ids.WorkspaceID(ws), ids.SessionID(sc.Session)
 		// The job names the folder as the workspace keeps it: by reference,
@@ -258,7 +269,7 @@ func TestServerAndRunner(t *testing.T) {
 	// The server has no folders of its own, and no connector is connected
 	// yet to check a path: creating the workspace is refused. The runner owns
 	// the folder (-folder), and the server knows it by its reference.
-	if code, _, _ := postAPI(t, server, tok, "/api/v0/workspaces", []byte(`{"folder":`+jsonStr(folder)+`}`)); code != 503 {
+	if code, _, _ := postAPI(t, server, tok, "/api/v0/workspaces", []byte(`{"folder":`+jsonStr(folder)+`,"mode":"direct"}`)); code != 503 {
 		t.Fatalf("POST /api/v0/workspaces with a path on the server and no connector: %d, want 503", code)
 	}
 	fr, err := runnerFolders(runnerHome)
@@ -270,7 +281,10 @@ func TestServerAndRunner(t *testing.T) {
 	// With no runner yet, a turn waits in the server's queue. Its workspace is
 	// the folder by reference (no path resolved on the server), in a copy on
 	// the runner, so what the turn changes is recorded.
-	sess := newSessionOf(t, server, tok, map[string]any{"folder_ref": ref, "machine": connector, "mode": "copy"})
+	// A copy left by a release before 0.7.7, on the runner (Copy is retired).
+	copied := copyWorkspaceOf(t, server, ref, connector)
+	copytest.Made(t, copiesIn(workOf(runnerHome)), copied, folder)
+	sess := openSessionIn(t, server, tok, copied)
 	code, queued := startTurn(t, server, tok, map[string]any{"session": sess, "agent": "claude",
 		"prompt": "hello", "model": "haiku"})
 	if code != 202 {

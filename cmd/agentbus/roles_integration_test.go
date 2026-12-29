@@ -220,9 +220,11 @@ type started struct {
 // the first two of the three calls a turn now needs.
 func (c *client) newWorkspaceSession(body map[string]any) string {
 	c.t.Helper()
-	wsBody := map[string]any{"mode": "copy"}
-	if v, ok := body["isolate"].(bool); ok {
-		wsBody["mode"] = modeWord(v)
+	// Copy is retired (0.7.7): a first turn works in the folder itself. A
+	// test of a copy leaves one before its service starts (upLeftCopy).
+	wsBody := map[string]any{"mode": "direct"}
+	if v, ok := body["isolate"].(bool); ok && v {
+		c.t.Fatal("newWorkspaceSession: no new copy is made; leave one before the service starts (upLeftCopy) and open a session in it (sessionIn)")
 	}
 	for from, to := range map[string]string{"folder": "folder", "folder_ref": "folder_ref", "machine": "machine"} {
 		if v, ok := body[from]; ok {
@@ -301,7 +303,15 @@ func (c *client) turn(body map[string]any) started {
 			// files are null until then, and an apply is refused.
 			var d struct{ Files *struct{} }
 			c.call("GET", "/api/v0/turns/"+s.Turn+"/diff", nil, &d)
-			return d.Files != nil
+			if d.Files != nil {
+				return true
+			}
+			// A turn in the folder as it is has no diff to wait for.
+			var w struct{ Mode string }
+			if ws := c.ws[s.Session]; ws != "" {
+				c.call("GET", "/api/v0/workspaces/"+ws, nil, &w)
+			}
+			return w.Mode == "direct"
 		case "failed", "canceled":
 			c.t.Fatalf("turn %s ended %s: %s", s.Turn, one.Turn.State, one.Turn.Error)
 		}
@@ -393,9 +403,13 @@ func fileText(t *testing.T, p string) string {
 // filesFlow runs the pinned flow against c, with folder as the person's
 // folder, named by body (a path in agentbus up, a reference otherwise). The
 // turns' diffs are read from GET /api/v0/turns/{id}/diff.
-func filesFlow(t *testing.T, c *client, folder string, body map[string]any) {
+func filesFlow(t *testing.T, c *client, folder string, copies []string) {
 	t.Helper()
-	t1 := c.turn(merge(body, map[string]any{"agent": "claude", "prompt": "p1"}))
+	// Two sessions, each in a copy of the folder left before Copy was retired.
+	if len(copies) != 2 {
+		t.Fatalf("filesFlow needs two copies of the folder, has %d", len(copies))
+	}
+	t1 := c.turn(map[string]any{"session": c.sessionIn(copies[0]), "agent": "claude", "prompt": "p1"})
 	t2 := c.turn(map[string]any{"session": t1.Session, "agent": "claude", "prompt": "p2"})
 	// The person's folder is untouched until an apply.
 	if got := fileText(t, filepath.Join(folder, "a.txt")); got != "one\n" {
@@ -432,7 +446,7 @@ func filesFlow(t *testing.T, c *client, folder string, body map[string]any) {
 	}
 	// A new session; the person changes a.txt before applying it: refused,
 	// with the file and why, and nothing written.
-	t3 := c.turn(merge(body, map[string]any{"agent": "claude", "prompt": "p3"}))
+	t3 := c.turn(map[string]any{"session": c.sessionIn(copies[1]), "agent": "claude", "prompt": "p3"})
 	if err := os.WriteFile(filepath.Join(folder, "a.txt"), []byte("mine\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -451,9 +465,9 @@ func filesFlow(t *testing.T, c *client, folder string, body map[string]any) {
 // restoreFlow: a turn puts a.txt back as the folder had it, after an
 // earlier turn's change was applied; applying it puts the old content back.
 // That content is the copy's base, which an apply reads from the store.
-func restoreFlow(t *testing.T, c *client, folder string, body map[string]any) {
+func restoreFlow(t *testing.T, c *client, folder, copied string) {
 	t.Helper()
-	t1 := c.turn(merge(body, map[string]any{"agent": "claude", "prompt": "p1"}))
+	t1 := c.turn(map[string]any{"session": c.sessionIn(copied), "agent": "claude", "prompt": "p1"})
 	if code, a := c.apply(t1); code != http.StatusAccepted || a.State != "applied" {
 		t.Fatalf("apply of the first turn: %d %+v", code, a)
 	}
@@ -527,12 +541,14 @@ func TestOneMachineFilesPinned(t *testing.T) {
 	t.Parallel()
 	bin, bins := built(t), standInDir(t)
 	home := t.TempDir()
+	// Copies left by a release before 0.7.7: Copy is retired.
+	folder, other := personFolder(t), personFolder(t)
+	copies := leftCopiesBefore(t, home, upRunnerRoot(home), folder, 2)
+	restore := upLeftCopy(t, home, other)
 	p := startProc(t, bin, home, bins, "up", "-listen", anyPort, "-replay=false")
 	c := waitService(t, p, home)
-	folder := personFolder(t)
-	filesFlow(t, c, folder, map[string]any{"folder": folder})
-	other := personFolder(t)
-	restoreFlow(t, c, other, map[string]any{"folder": other})
+	filesFlow(t, c, folder, copies)
+	restoreFlow(t, c, other, restore)
 }
 
 // Two machines and their control as three processes: the server holds the
@@ -545,10 +561,12 @@ func TestSessionRunsOnItsFolderMachine(t *testing.T) {
 	t.Parallel()
 	bin, bins := built(t), standInDir(t)
 	serverHome := t.TempDir()
-	sp := startProc(t, bin, serverHome, bins, "server", "-listen", anyPort, "-replay=false")
-	c := waitService(t, sp, serverHome)
 	folder := personFolder(t)
 	homeA, homeB := t.TempDir(), t.TempDir()
+	// Copies on A left by a release before 0.7.7: Copy is retired.
+	copies := leftCopiesBefore(t, serverHome, homeA, folder, 3)
+	sp := startProc(t, bin, serverHome, bins, "server", "-listen", anyPort, "-replay=false")
+	c := waitService(t, sp, serverHome)
 	signInRunner(t, c.base, c.token, homeA, "a")
 	signInRunner(t, c.base, c.token, homeB, "b")
 	// B first, so it is asking for work before A's session is queued.
@@ -580,12 +598,12 @@ func TestSessionRunsOnItsFolderMachine(t *testing.T) {
 			t.Fatalf("runners: %+v, want one row per machine, a on %s", rl.Runners, machineA)
 		}
 	}
-	filesFlow(t, c, folder, map[string]any{"folder_ref": ref, "machine": machineA, "isolate": true})
+	filesFlow(t, c, folder, copies[:2])
 	// The same folder again, now as filesFlow left it.
 	if err := os.WriteFile(filepath.Join(folder, "a.txt"), []byte("one\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	restoreFlow(t, c, folder, map[string]any{"folder_ref": ref, "machine": machineA, "isolate": true})
+	restoreFlow(t, c, folder, copies[2])
 	// The copies were made on A, from the folder; B made none and holds no
 	// session's home.
 	if n := countFiles(t, newCopies(homeA)); n == 0 {

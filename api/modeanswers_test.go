@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/staysup/agentbus/agents"
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/policy"
@@ -33,61 +34,72 @@ func forbidsOf(t *testing.T, e *env, id string) []string {
 
 var copyForbids = []string{"permissions", "applyWorkspace"}
 
-// The create of an agent that works in a copy writes the two lines its mode used
-// to hold, and shows them; one that says its own lines, or whose package does,
-// gets those and no others; an agent that works in the folder as it is gets none.
+// Copy is retired (0.7.7): the create of an agent that works in a copy is
+// refused, its own lines or none, and nothing is saved. An agent that works in
+// the folder as it is gets no line it did not send.
 func TestACopyAgentIsMadeWithItsForbids(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	for _, c := range []struct {
-		name, body string
-		want       []string
-	}{
-		{"copy", `{"name":"C","harness":"claude","access":"subscription","mode":"copy"}`, copyForbids},
-		{"direct", `{"name":"D","harness":"claude","access":"subscription","mode":"direct"}`, []string{}},
-		{"copy, its own empty policy", `{"name":"E","harness":"claude","access":"subscription","mode":"copy","policy":{}}`, []string{}},
-		{"copy, its own policy", `{"name":"F","harness":"claude","access":"subscription","mode":"copy","policy":{"forbid":[{"action":"send"}]}}`, []string{"send"}},
+	for _, body := range []string{
+		`{"name":"C","harness":"claude","access":"subscription","mode":"copy"}`,
+		`{"name":"E","harness":"claude","access":"subscription","mode":"copy","policy":{}}`,
+		`{"name":"F","harness":"claude","access":"subscription","mode":"copy","policy":{"forbid":[{"action":"send"}]}}`,
 	} {
-		code, raw := with(t, e, token, "POST", "/api/v0/agents", c.body)
-		var a SavedAgent
-		if code != http.StatusCreated || json.Unmarshal([]byte(raw), &a) != nil || a.Policy == nil {
-			t.Fatalf("%s: %d %s, want 201 with the key's policy", c.name, code, raw)
+		before := len(e.api.cfg.Agents.List())
+		if code, raw := with(t, e, token, "POST", "/api/v0/agents", body); code != http.StatusBadRequest || !strings.Contains(raw, agents.CopyRetired) {
+			t.Errorf("%s: %d %s, want 400 with agents.CopyRetired", body, code, raw)
 		}
-		shown := []string{}
-		for _, r := range a.Policy.Forbid {
-			shown = append(shown, r.String())
+		if n := len(e.api.cfg.Agents.List()); n != before {
+			t.Errorf("%s: a refused agent was saved", body)
 		}
-		if got := forbidsOf(t, e, a.KeyID); !slices.Equal(got, c.want) || !slices.Equal(shown, c.want) {
-			t.Errorf("%s: its key forbids %q and the reply shows %q, want %q", c.name, got, shown, c.want)
-		}
+	}
+	code, raw := with(t, e, token, "POST", "/api/v0/agents", `{"name":"D","harness":"claude","access":"subscription","mode":"direct"}`)
+	var a SavedAgent
+	if code != http.StatusCreated || json.Unmarshal([]byte(raw), &a) != nil || a.Policy == nil {
+		t.Fatalf("direct: %d %s, want 201 with the key's policy", code, raw)
+	}
+	if got := forbidsOf(t, e, a.KeyID); len(got) != 0 || len(a.Policy.Forbid) != 0 {
+		t.Errorf("direct: its key forbids %q and the reply shows %v, want none", got, a.Policy.Forbid)
 	}
 }
 
-// An edit that moves an agent into a copy writes the lines a new one gets, once,
-// as one change of its key; the edit back takes none off, and says so.
+// An edit that moves an agent into a copy is refused, and its key is left as
+// it was. One saved in Copy mode before (its key got the copy lines then) takes
+// an edit that keeps its mode, with no warning; the edit back to direct takes
+// no line off, and says so.
 func TestAnEditIntoACopyWritesItsForbids(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
 	id := saveAgentBody(t, e, `{"name":"D","harness":"claude","access":"subscription","mode":"direct","policy":{"forbid":[{"action":"send"},{"action":"permissions"}]}}`)
-	put := func(mode string) SavedAgent {
+	put := func(mode string, want int) SavedAgent {
 		t.Helper()
 		code, raw := with(t, e, token, "PUT", "/api/v0/agents/"+string(id), `{"name":"D","harness":"claude","access":"subscription","mode":"`+mode+`"}`)
 		var a SavedAgent
-		if code != http.StatusOK || json.Unmarshal([]byte(raw), &a) != nil {
-			t.Fatalf("mode %s: %d %s", mode, code, raw)
+		if code != want || code == http.StatusOK && json.Unmarshal([]byte(raw), &a) != nil {
+			t.Fatalf("mode %s: %d %s, want %d", mode, code, raw, want)
+		}
+		if want == http.StatusBadRequest && !strings.Contains(raw, agents.CopyRetired) {
+			t.Fatalf("mode %s: %s, want agents.CopyRetired", mode, raw)
 		}
 		return a
 	}
+	key := agentKeyID(t, e, id)
+	if a := put("direct", http.StatusOK); len(a.Warnings) > 0 {
+		t.Errorf("an edit that keeps direct: warnings %q", a.Warnings)
+	}
+	put("copy", http.StatusBadRequest)
+	if got := forbidsOf(t, e, key); !slices.Equal(got, []string{"send", "permissions"}) {
+		t.Errorf("after the refused edit its key forbids %q", got)
+	}
+	e.copyAgent(t, id, policy.CopyLines()) // as an edit into a copy saved it before 0.7.7
 	want := []string{"send", "permissions", "applyWorkspace"}
-	for _, c := range []struct{ mode, says string }{{"direct", ""}, {"copy", nowCopy}, {"copy", ""}, {"direct", nowDirect}, {"copy", nowCopy}} {
-		a := put(c.mode)
-		if c.says != "" && !slices.Contains(a.Warnings, c.says) || c.says == "" && len(a.Warnings) > 0 {
+	for _, c := range []struct{ mode, says string }{{"copy", ""}, {"direct", nowDirect}} {
+		if a := put(c.mode, http.StatusOK); c.says != "" && !slices.Contains(a.Warnings, c.says) || c.says == "" && len(a.Warnings) > 0 {
 			t.Errorf("mode %s: warnings %q, want %q", c.mode, a.Warnings, c.says)
 		}
 	}
-	key := agentKeyID(t, e, id)
 	if got := forbidsOf(t, e, key); !slices.Equal(got, want) {
 		t.Errorf("its key forbids %q, want %q", got, want)
 	}
@@ -96,7 +108,7 @@ func TestAnEditIntoACopyWritesItsForbids(t *testing.T) {
 		t.Errorf("its key is at version %d (%v), want 2: one change", k.Version, err)
 	}
 	// One whose lines its owner took off gets none back from another edit.
-	opened := saveAgentBody(t, e, `{"name":"O","harness":"claude","access":"subscription","mode":"copy","policy":{}}`)
+	opened := saveCopyAgent(t, e, `{"name":"O","harness":"claude","access":"subscription","mode":"copy","policy":{}}`).ID
 	if code, raw := with(t, e, token, "PUT", "/api/v0/agents/"+string(opened), `{"name":"O2","harness":"claude","access":"subscription","mode":"copy"}`); code != http.StatusOK {
 		t.Fatalf("rename: %d %s", code, raw)
 	}
@@ -113,9 +125,9 @@ func TestTheModeDecidesNoAction(t *testing.T) {
 	withAgents(t, e)
 	jobTurnTokens(e)
 	direct := saveAgentBody(t, e, `{"name":"D","harness":"claude","access":"subscription","mode":"direct","box":"none"}`)
-	copier := saveAgentBody(t, e, `{"name":"C","harness":"claude","access":"subscription","mode":"copy"}`)
-	opened := saveAgentBody(t, e, `{"name":"O","harness":"claude","access":"subscription","mode":"copy","policy":{}}`)
-	bounded := saveAgentBody(t, e, `{"name":"B","harness":"claude","access":"subscription","mode":"copy","policy":{"forbid":[{"action":"read","on":"Session::*"},{"action":"stopTurn"}]}}`)
+	copier := saveCopyAgent(t, e, `{"name":"C","harness":"claude","access":"subscription","mode":"copy"}`).ID
+	opened := saveCopyAgent(t, e, `{"name":"O","harness":"claude","access":"subscription","mode":"copy","policy":{}}`).ID
+	bounded := saveCopyAgent(t, e, `{"name":"B","harness":"claude","access":"subscription","mode":"copy","policy":{"forbid":[{"action":"read","on":"Session::*"},{"action":"stopTurn"}]}}`).ID
 	other := e.newSession(t, t.TempDir(), true)
 	otherTurn := startTurnOf(t, e, other, direct)
 	turn := func(ag ids.AgentID, inCopy bool) string {
@@ -170,7 +182,7 @@ func TestACopyTurnsEventsAreGuarded(t *testing.T) {
 	folder := t.TempDir()
 	readers := map[string]*eventReader{}
 	for name, policy := range map[string]string{"C": "", "O": `,"policy":{}`} {
-		ag := saveAgentBody(t, e, `{"name":"`+name+`","harness":"claude","access":"subscription","mode":"copy"`+policy+`}`)
+		ag := saveCopyAgent(t, e, `{"name":"`+name+`","harness":"claude","access":"subscription","mode":"copy"`+policy+`}`).ID
 		tok := "tok_" + startTurnOf(t, e, e.newSession(t, folder, true), ag)
 		r := httptest.NewRequest("GET", "/api/v0/events", nil)
 		r.Header.Set("Authorization", "Bearer "+tok)
@@ -242,7 +254,7 @@ func TestFoldersOfIsARead(t *testing.T) {
 	sess := e.newSession(t, t.TempDir(), true)
 	ws := e.workspaceOf(t, sess)
 	blind := keyWith(t, e, token, "blind", `"policy":{"forbid":[{"action":"read","on":"Session::`+sess+`"}]}`)
-	body := `{"folders_of":{"workspace":"` + ws + `"}}`
+	body := `{"folders_of":{"workspace":"` + ws + `"},"mode":"direct"}`
 	if code, raw := with(t, e, blind.Key, "POST", "/api/v0/workspaces", body); code != http.StatusForbidden || !strings.Contains(raw, "forbid read on Session::"+sess) {
 		t.Errorf("a key that may not read it: %d %s, want 403 by its line", code, raw)
 	}
@@ -271,13 +283,18 @@ func TestACopyTurnsWorkStaysInItsCopies(t *testing.T) {
 	for _, c := range []struct{ name, path, body, why string }{
 		{"a session in another's copy", "/api/v0/sessions", `{"workspace":"` + e.workspaceOf(t, other) + `"}`, turnWorkspaceRefused},
 		{"a session in the folder itself", "/api/v0/sessions", `{"agent":"` + string(lead) + `","folder_ref":"` + ws.FolderRef + `","machine":"` + ws.Machine + `"}`, turnWorkspaceRefused},
-		{"a copy of another's copy", "/api/v0/workspaces", `{"from":{"workspace":"` + e.workspaceOf(t, other) + `","checkpoint":"base"}}`, fromOutsideReach},
 	} {
 		if code, raw := with(t, e, inCopy, "POST", c.path, c.body); code != http.StatusForbidden || !strings.Contains(raw, c.why) {
 			t.Errorf("%s, from a copy: %d %s, want 403 %q", c.name, code, raw, c.why)
 		}
 		if code, raw := with(t, e, inFolder, "POST", c.path, c.body); code == http.StatusForbidden {
 			t.Errorf("%s, from the folder: %d %s, want it let through", c.name, code, raw)
+		}
+	}
+	// A copy of another's copy is made by no one: Copy is retired.
+	for _, tok := range []string{inCopy, inFolder} {
+		if code, raw := with(t, e, tok, "POST", "/api/v0/workspaces", `{"from":{"workspace":"`+e.workspaceOf(t, other)+`","checkpoint":"base"}}`); code != http.StatusGone {
+			t.Errorf("a copy of another's copy: %d %s, want 410", code, raw)
 		}
 	}
 }

@@ -19,7 +19,11 @@ func TestXProcStartAgentRunsInANewCopyAndReportsBack(t *testing.T) {
 	x := startServer(t, "claude")
 	save := func(name, mode string) string {
 		t.Helper()
-		code, raw := x.post("/api/v0/agents", map[string]any{"name": name, "harness": "claude", "access": "subscription", "mode": mode})
+		agentBody := map[string]any{"name": name, "harness": "claude", "access": "subscription", "mode": mode}
+		if agentBody["mode"] == "copy" {
+			return x.saveCopyAgent(agentBody) // saved before Copy was retired
+		}
+		code, raw := x.post("/api/v0/agents", agentBody)
 		var a struct {
 			ID string `json:"id"`
 		}

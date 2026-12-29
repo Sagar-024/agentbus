@@ -4,7 +4,6 @@ package api
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,7 +14,6 @@ import (
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/run"
 	"github.com/staysup/agentbus/settings"
-	"github.com/staysup/agentbus/store"
 )
 
 // foldersEnv starts an API whose turns run a shell that edits a workspace of
@@ -34,7 +32,7 @@ func foldersEnv(t *testing.T) *env {
 }
 
 // twoFolders makes folders one and two (two holding a committed inner repo),
-// and a Copy workspace of both, and answers the folders and a session in it.
+// and a Copy workspace of both that exists, and answers the folders and a session in it.
 func twoFolders(t *testing.T, e *env) (one, two, session string) {
 	t.Helper()
 	root := t.TempDir()
@@ -55,12 +53,9 @@ func twoFolders(t *testing.T, e *env) (one, two, session string) {
 	}
 	r1, machine := e.folderRef(t, one)
 	r2, _ := e.folderRef(t, two)
-	code, out := as(t, e, token, "POST", "/api/v0/workspaces", fmt.Sprintf(`{"folders":[{"folder_ref":%q},{"folder_ref":%q}],"machine":%q}`, r1, r2, machine))
-	var ws store.Workspace
-	if code != 201 || json.Unmarshal([]byte(out), &ws) != nil {
-		t.Fatalf("workspace: %d %s", code, out)
-	}
-	return one, two, e.makeSession(t, ws.ID)
+	// A copy of both, made before Copy was retired (0.7.7), on the runner.
+	ws := e.copyWorkspaceOf(t, machine, event.WorkspaceFolderEntry{Name: "one", FolderRef: r1}, event.WorkspaceFolderEntry{Name: "two", FolderRef: r2})
+	return one, two, e.makeSession(t, ws)
 }
 
 // A turn in a workspace of several folders runs at the top of one copy that

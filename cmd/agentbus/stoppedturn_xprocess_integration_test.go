@@ -70,13 +70,8 @@ func turnSendsNothing(t *testing.T, ends string) {
 	x.setModelKey("openrouter", "sk-or-v1-CONTROL-KEY-FAKE-STOP-0123456789")
 	agents := map[string]string{}
 	for _, name := range []string{"OR", "A", "B", "C"} {
-		code, raw := x.post("/api/v0/agents", map[string]any{"mode": "copy", "name": name, "harness": "claude",
+		agents[name] = x.saveCopyAgent(map[string]any{"mode": "copy", "name": name, "harness": "claude",
 			"access": "openrouter", "model": "anthropic/claude-haiku-5-5", "key_env": "AB_TEST_OR_KEY"})
-		var ag struct{ ID string }
-		if code != http.StatusCreated || json.Unmarshal(raw, &ag) != nil {
-			t.Fatalf("save the agent: %d %s", code, raw)
-		}
-		agents[name] = ag.ID
 	}
 	type caller struct {
 		st           turnStart

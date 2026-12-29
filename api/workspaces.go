@@ -201,6 +201,7 @@ func (a *API) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, agentWithFrom)
 		return
 	}
+	sentMode := body.Mode
 	if body.Agent != "" {
 		// The key first: a retry gets what its key made, whatever the
 		// agent's mode is now (agentKeyFirst).
@@ -210,6 +211,9 @@ func (a *API) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		if !a.agentMode(w, r, &body) {
 			return
 		}
+	}
+	if (body.From != nil || body.mode() == store.ModeCopy) && !a.copyWorkspaceKeyed(w, body, sentMode) {
+		return
 	}
 	if body.FoldersOf != nil && !a.foldersOf(w, r, &body) {
 		return
@@ -296,6 +300,44 @@ func (a *API) createWorkspace(w http.ResponseWriter, r *http.Request) {
 				Workspace: id, FolderRef: ref, Machine: conn, Sandbox: &sb, Mode: body.eventMode(), Origin: maker}, true
 		},
 		func(wsID string) { a.replyWorkspace(w, wsID) })
+}
+
+// copyWorkspaceKeyed answers a request for a workspace of mode copy, or one
+// made from another's copy (from). Copy is retired (0.7.7), so none is made,
+// and nothing is: the request is refused with 410 before any folder check or
+// write, and its key stays unused. A key that already made its workspace, or
+// whose folder check is still running, is a retry, and true lets it get what
+// its key made, as before (P29). sentMode is the mode as sent: with none, the
+// agent's own mode made it a copy when the agent is saved in Copy mode, and the
+// words say how that agent goes on. false once it has answered.
+func (a *API) copyWorkspaceKeyed(w http.ResponseWriter, body WorkspaceRequest, sentMode string) bool {
+	if key := body.IdempotencyKey; key != "" && body.Agent == "" {
+		// An agent's request has had its key looked up (agentKeyFirst).
+		_, _, found, err := a.cfg.Store.CreatedByKey(event.WorkspaceCreated, "$.workspace", key)
+		if err == nil && !found && a.cfg.Queue != nil {
+			_, err = a.cfg.Queue.ByKey(queue.DefaultTeam, queue.FolderKeyPrefix+key)
+			if found = err == nil; errors.Is(err, queue.ErrNotFound) {
+				err = nil
+			}
+		}
+		if err != nil {
+			a.internal(w)
+			return false
+		}
+		if found {
+			return true
+		}
+	}
+	why := queue.CopyWorkspaceRetired
+	if body.Agent != "" && sentMode == "" && body.From == nil {
+		// The mode came from the agent: its own, when it is saved in Copy
+		// mode, or the caller's, narrower than a direct agent's (agentMode).
+		if ag, err := a.resolveAgent(body.Agent); err == nil && ag.Mode == settings.ModeCopy {
+			why = queue.CopyAgentRetired(strconv.Quote(ag.Name))
+		}
+	}
+	writeError(w, http.StatusGone, why)
+	return false
 }
 
 // machineOfRef is the machine whose report holds the folder ref, when exactly
@@ -1183,6 +1225,11 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 			return event.Event{}, false
 		}
 		if fromFolder {
+			// An agent saved in Copy mode is refused here, before its folder
+			// is checked or anything is made (copyAgentRefused).
+			if a.copyAgentRefused(w, own) {
+				return event.Event{}, false
+			}
 			p, ok := a.folderPlace(w, r, c, body)
 			if !ok {
 				return event.Event{}, false
@@ -1360,20 +1407,15 @@ type sessionPlace struct {
 // never has more room than its mode (queue.ModeRefusal).
 //
 // From an asker's workspace: that workspace, when it gives the agent no
-// more room than its mode. Else, a copy agent asked from the folders as they
-// are, a new copy of them, marked asked: they hold the asker's work.
+// more room than its mode, an asker's copy that exists too. From a folder: a
+// direct agent gets the folder itself (folderDirectWorkspace).
 //
-// From a folder: a copy agent gets a new workspace of its mode,
-// a copy of the folder; a direct agent gets the folder itself
-// (folderDirectWorkspace). An agent with no mode (no saved agents) gets the
-// default mode, a copy.
-//
-// What the caller may make is decided by workspaceAuthority, the one rule
-// for every workspace a turn makes. A new workspace's id is id
-// (askedWorkspaceID), stored once, so a call that gets here again with the
-// same key finds it rather than making a second. An agent whose mode
-// AgentBus does not know is refused with 409 before anything is made. false
-// once it has answered why not.
+// Copy is retired (0.7.7): an agent saved in Copy mode, or a command, which
+// has no mode, that would need a new copy (from a folder, or from an asker
+// whose folders are as they are) is refused with 410, and nothing is made
+// (copyAgentRefused). It is never switched to direct for it. An agent whose
+// mode AgentBus does not know is refused with 409 before anything is made.
+// false once it has answered why not.
 func (a *API) agentWorkspace(w http.ResponseWriter, c *caller, ag agents.Agent, p sessionPlace, id string) (string, bool) {
 	mode := ag.Mode
 	if ws := p.asker; ws != nil {
@@ -1386,56 +1428,42 @@ func (a *API) agentWorkspace(w http.ResponseWriter, c *caller, ag agents.Agent, 
 			writeError(w, http.StatusConflict, why)
 			return "", false
 		}
+		a.copyAgentRefused(w, ag)
+		return "", false
+	}
+	if mode == "" {
+		mode = agents.DefaultMode
+	}
+	switch mode {
+	case settings.ModeDirect:
+		return a.folderDirectWorkspace(w, c, p)
+	case settings.ModeCopy:
+		a.copyAgentRefused(w, ag)
+		return "", false
+	}
+	writeError(w, http.StatusConflict, queue.ModeRefusal(queue.KindTurn, queue.Spec{AgentID: ag.ID, AgentMode: mode}))
+	return "", false
+}
+
+// copyAgentRefused refuses a new session of ag on a folder when ag is saved
+// in Copy mode, or is a command (no mode: a copy was its default), and says
+// so with how to go on (queue.CopyAgentRetired). Copy is retired, and ag is
+// not switched to direct for it: a direct agent edits the person's folder at
+// once, and nobody chose that. true once it has answered.
+func (a *API) copyAgentRefused(w http.ResponseWriter, ag agents.Agent) bool {
+	mode := ag.Mode
+	if mode == "" {
+		mode = agents.DefaultMode
+	}
+	if mode != settings.ModeCopy {
+		return false
+	}
+	if ag.Mode == "" {
+		writeError(w, http.StatusGone, queue.CopyRetired)
 	} else {
-		if mode == "" {
-			mode = agents.DefaultMode
-		}
-		switch mode {
-		case settings.ModeDirect:
-			return a.folderDirectWorkspace(w, c, p)
-		case settings.ModeCopy:
-		default:
-			writeError(w, http.StatusConflict, queue.ModeRefusal(queue.KindTurn, queue.Spec{AgentID: ag.ID, AgentMode: mode}))
-			return "", false
-		}
+		writeError(w, http.StatusGone, queue.CopyAgentRetired(strconv.Quote(ag.Name)))
 	}
-	if made, found, err := a.cfg.Store.Workspace(ids.WorkspaceID(id)); err != nil {
-		a.internal(w)
-		return "", false
-	} else if found {
-		p.plan.workspace = made
-		return made.ID, true
-	}
-	sb := true
-	body := WorkspaceRequest{Mode: mode, Machine: p.machine, FolderRef: p.folderRef}
-	ws := p.asker
-	if ws != nil {
-		body.Machine, body.FolderRef = ws.Machine, ""
-		if len(ws.Folders) > 1 {
-			for _, f := range ws.Folders {
-				body.Folders = append(body.Folders, WorkspaceFolderRequest{Folder: f.Folder, FolderRef: f.FolderRef})
-			}
-		} else {
-			body.Folder, body.FolderRef = ws.Folder, ws.FolderRef
-		}
-	}
-	if !c.limits.makes(a, w, &body) {
-		return "", false
-	}
-	e := event.Event{ID: "wc_" + id, Kind: event.WorkspaceCreated, Time: a.cfg.Now().UTC(),
-		Workspace: id, Machine: body.Machine, Sandbox: &sb, Mode: mode, Origin: c.origin(), Asked: ws != nil}
-	switch {
-	case ws == nil:
-		e.FolderRef = body.FolderRef
-	case len(ws.Folders) > 1:
-		for _, f := range ws.Folders {
-			e.Folders = append(e.Folders, event.WorkspaceFolderEntry{Name: string(f.Name), Folder: f.Folder, FolderRef: f.FolderRef})
-		}
-	default:
-		e.Folder, e.FolderRef = ws.Folder, ws.FolderRef
-	}
-	p.plan.planWorkspace(e)
-	return id, true
+	return true
 }
 
 // folderDirectWorkspace is the workspace of a direct agent's session made

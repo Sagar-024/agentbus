@@ -796,7 +796,7 @@ func TestARunningTurnOutlivesItsKeys(t *testing.T) {
 	ask("after its agent was removed", "To go on, start a new session")
 	for path, body := range map[string]string{
 		"/api/v0/keys":   `{"name":"too late"}`,
-		"/api/v0/agents": `{"name":"Too late","harness":"claude","access":"subscription","mode":"copy"}`,
+		"/api/v0/agents": `{"name":"Too late","harness":"claude","access":"subscription","mode":"direct"}`,
 	} {
 		if code, raw := with(t, e, "tok_turn", "POST", path, body); code != http.StatusForbidden {
 			t.Errorf("POST %s after its agent was removed: %d %s, want 403", path, code, raw)
@@ -842,7 +842,7 @@ func TestAnAgentHasAKeyOfItsOwn(t *testing.T) {
 	}
 	for path, body := range map[string]string{
 		"/api/v0/keys":   `{"name":"x","agent":"` + string(made.ID) + `"}`,
-		"/api/v0/agents": `{"name":"y","harness":"claude","access":"subscription","mode":"copy","key_id":"` + own.KeyID + `"}`,
+		"/api/v0/agents": `{"name":"y","harness":"claude","access":"subscription","mode":"direct","key_id":"` + own.KeyID + `"}`,
 	} {
 		if code, raw := with(t, e, token, "POST", path, body); code/100 == 2 && strings.Contains(raw, own.KeyID) {
 			t.Errorf("POST %s took a key for an agent: %d %s", path, code, raw)
@@ -1643,15 +1643,15 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 	}
 
 	// Seed saved agents for update & remove, plus one for turns/sessions.
-	agRun, err := agStore.Create(agents.Fields{Name: "Run Agent", Harness: "claude", Access: agents.Subscription, Mode: settings.ModeCopy})
+	agRun, err := agStore.Create(agents.Fields{Name: "Run Agent", Harness: "claude", Access: agents.Subscription, Mode: settings.ModeDirect})
 	if err != nil {
 		t.Fatal(err)
 	}
-	agEdit, err := agStore.Create(agents.Fields{Name: "Edit Agent", Harness: "claude", Access: agents.Subscription, Mode: settings.ModeCopy})
+	agEdit, err := agStore.Create(agents.Fields{Name: "Edit Agent", Harness: "claude", Access: agents.Subscription, Mode: settings.ModeDirect})
 	if err != nil {
 		t.Fatal(err)
 	}
-	agDel, err := agStore.Create(agents.Fields{Name: "Del Agent", Harness: "claude", Access: agents.Subscription, Mode: settings.ModeCopy})
+	agDel, err := agStore.Create(agents.Fields{Name: "Del Agent", Harness: "claude", Access: agents.Subscription, Mode: settings.ModeDirect})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1900,7 +1900,7 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 		"POST /api/v0/turns/{id}/stop":                    {path: "/api/v0/turns/" + stopJob.Turn + "/stop"},
 		"POST /api/v0/ons":                                {path: "/api/v0/ons", body: `{"event":"turn.completed","filter":{"session":"` + sMain + `"},"session":"` + sTarget + `"}`},
 		"DELETE /api/v0/ons/{id}":                         {path: "/api/v0/ons/" + onDel.ID},
-		"POST /api/v0/workspaces":                         {path: "/api/v0/workspaces", body: `{"folder_ref":"` + ref + `","machine":"` + machine + `"}`},
+		"POST /api/v0/workspaces":                         {path: "/api/v0/workspaces", body: `{"folder_ref":"` + ref + `","machine":"` + machine + `","mode":"direct"}`},
 		"POST /api/v0/workspaces/{id}/discard":            {path: "/api/v0/workspaces/" + wsDiscard + "/discard"},
 		"POST /api/v0/workspaces/{id}/close":              {path: "/api/v0/workspaces/" + wsClose + "/close"},
 		"POST /api/v0/workspaces/{id}/update":             {path: "/api/v0/workspaces/" + wsUpdate + "/update"},
@@ -1908,8 +1908,8 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 		"POST /api/v0/sessions":                           {path: "/api/v0/sessions", body: `{"workspace":"` + wsBase + `","agent":"` + string(agRun.ID) + `"}`},
 		"DELETE /api/v0/sessions/{id}/messages/{message}": {path: "/api/v0/sessions/" + sMsg + "/messages/" + string(msgPending.Links.Message)},
 		"PATCH /api/v0/sessions/{id}":                     {path: "/api/v0/sessions/" + sMain, body: `{"title":"renamed"}`},
-		"POST /api/v0/agents":                             {path: "/api/v0/agents", body: `{"name":"Created Agent","harness":"claude","access":"subscription","mode":"copy"}`},
-		"PUT /api/v0/agents/{id}":                         {path: "/api/v0/agents/" + string(agEdit.ID), body: `{"name":"Edited Agent","harness":"claude","access":"subscription","mode":"copy"}`},
+		"POST /api/v0/agents":                             {path: "/api/v0/agents", body: `{"name":"Created Agent","harness":"claude","access":"subscription","mode":"direct"}`},
+		"PUT /api/v0/agents/{id}":                         {path: "/api/v0/agents/" + string(agEdit.ID), body: `{"name":"Edited Agent","harness":"claude","access":"subscription","mode":"direct"}`},
 		"DELETE /api/v0/agents/{id}":                      {path: "/api/v0/agents/" + string(agDel.ID)},
 		"POST /api/v0/tools":                              {path: "/api/v0/tools", body: `{"name":"all_routes_tool","description":"list turns","inputs":{"type":"object","properties":{}},"where":"control","run":{"kind":"api","method":"GET","path":"/api/v0/turns"}}`},
 		"POST /api/v0/automations":                        {path: "/api/v0/automations", body: auto("created_live")},
@@ -1940,7 +1940,7 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 		"POST /api/v0/events":                       {path: "/api/v0/events", body: `{"kind":"x.test.route","session":"` + sMain + `","text":"ok"}`},
 		"POST /api/v0/mcp":                          {path: "/api/v0/mcp", body: `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"call_api","arguments":{"method":"POST","path":"/api/v0/events","body":{"kind":"x.test.mcp","session":"` + sMain + `","text":"ok"}}}}`, mcp: true},
 		"POST /api/v0/signin/codes":                 {path: "/api/v0/signin/codes"},
-		"POST /api/v0/packages/check":               {path: "/api/v0/packages/check", body: `{"package":"test_route","kind":"agent","version":1,"title":"Route","description":"Route.","spec":{"name":"Route","harness":"claude","access":"subscription","mode":"copy"}}`},
+		"POST /api/v0/packages/check":               {path: "/api/v0/packages/check", body: `{"package":"test_route","kind":"agent","version":1,"title":"Route","description":"Route.","spec":{"name":"Route","harness":"claude","access":"subscription","mode":"direct"}}`},
 		"POST /api/v0/keys":                         {path: "/api/v0/keys", body: `{"name":"created-live"}`},
 		"PUT /api/v0/secrets/{kind}/{name}":         {path: "/api/v0/secrets/model/anthropic", body: `{"value":"FAKE-secret-value-0123456789"}`, hdrs: map[string]string{"If-Match": "*"}},
 		"DELETE /api/v0/secrets/{kind}/{name}":      {path: "/api/v0/secrets/model/openai", hdrs: map[string]string{"If-Match": "*"}},

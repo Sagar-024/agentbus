@@ -12,7 +12,6 @@ import (
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/queue"
-	"github.com/staysup/agentbus/settings"
 	"github.com/staysup/agentbus/store"
 )
 
@@ -22,7 +21,7 @@ func startAgentEnv(t *testing.T) (e *env, dir string, lead, worker SavedAgent) {
 	e, dir = askEnv(t)
 	withAgents(t, e)
 	lead = saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Lead","harness":"claude","access":"subscription","mode":"direct","box":"none"}`)
-	worker = saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Worker","harness":"claude","access":"subscription","mode":"copy"}`)
+	worker = saveCopyAgent(t, e, `{"name":"Worker","harness":"claude","access":"subscription","mode":"copy"}`)
 	return e, dir, lead, worker
 }
 
@@ -106,34 +105,30 @@ func TestStartAgentFromADirectTurnReportsOnce(t *testing.T) {
 	}
 }
 
-// A Copy turn starts a Direct agent: the new workspace is a copy (the
-// agent's mode narrowed to the asker's), of the person's folder its own copy
-// came from, never a fork of its copy.
+// A Copy turn that starts a Direct agent got a new copy (the agent's mode
+// narrowed to the asker's) of the person's folder its own copy came from.
+// Copy is retired (0.7.7): start_agent fails at its workspace step with the
+// words, and nothing is made, for a Direct agent and one saved in Copy mode.
 func TestStartAgentFromACopyTurnStartsACopy(t *testing.T) {
 	t.Parallel()
 	e, dir, lead, worker := startAgentEnv(t)
 	root := e.firstTurn(t, gitRepo(t), string(worker.ID), "root", true)
 	tok := tokenOf(t, dir, "root")
-	home := workspaceOf(t, e, root.Session)
-
-	turn, session, _, failed := startAgent(t, e, tok, 1, map[string]any{"agent": string(lead.ID), "prompt": "quick"})
-	if failed != "" {
-		t.Fatalf("start_agent: %s", failed)
+	before := workspacesMade(t, e)
+	for i, c := range []struct{ agent, words string }{
+		{string(lead.ID), queue.CopyWorkspaceRetired},
+		{string(worker.ID), queue.CopyAgentRetired(`"Worker"`)},
+	} {
+		_, _, _, failed := startAgent(t, e, tok, i+1, map[string]any{"agent": c.agent, "prompt": "quick"})
+		if !strings.Contains(failed, "410") || !strings.Contains(failed, quoted(c.words)) {
+			t.Fatalf("start_agent of %s from a copy: %q, want 410 with %q", c.agent, failed, c.words)
+		}
 	}
-	w := workspaceOf(t, e, session)
-	if w.ID == home.ID || w.Mode != store.ModeCopy || w.FolderRef != home.FolderRef || w.From != nil || w.Machine != home.Machine {
-		t.Fatalf("the started agent's workspace %+v, want a new copy of %s", w, home.FolderRef)
+	if after := workspacesMade(t, e); after != before {
+		t.Fatalf("a refused start_agent made %d workspaces", after-before)
 	}
-	if agent, mode := jobMode(t, e, turn); agent != settings.ModeDirect || mode != queue.ModeCopy {
-		t.Fatalf("the started turn: agent mode %q in %q, want a direct agent in a copy", agent, mode)
-	}
-	// The person changes the agent's mode; a retry of the same call still
-	// gets the same turn, session and workspace, not a 409.
-	saveAgent(t, e, "PUT", "/api/v0/agents/"+string(lead.ID), `{"name":"Lead","harness":"claude","access":"subscription","mode":"copy"}`)
-	again, s2, w2, failed := startAgent(t, e, tok, 1, map[string]any{"agent": string(lead.ID), "prompt": "quick"})
-	if failed != "" || again != turn || s2 != session || w2 != w.ID {
-		t.Fatalf("a retry after the agent's mode changed: %q, turn %s in %s (%s), want %s in %s (%s)", failed, again, s2, w2, turn, session, w.ID)
-	}
+	release(dir, "root")
+	_ = root
 }
 
 // A Copy turn that asks for a Direct workspace is refused, saying why, and

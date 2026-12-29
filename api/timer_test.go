@@ -27,7 +27,7 @@ func newTimerEnv(t *testing.T) *timerEnv {
 	x.env = newJobsEnvAt(t, func() time.Time { return x.at })
 	withAgents(t, x.env)
 	jobTurnTokens(x.env)
-	saveAgent(t, x.env, "POST", "/api/v0/agents", `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveCopyAgent(t, x.env, `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`)
 	saveAgent(t, x.env, "POST", "/api/v0/agents", `{"name":"Open","harness":"claude","access":"subscription","mode":"direct","box":"none"}`)
 	return x
 }
@@ -378,12 +378,14 @@ func TestATimerOfACopyTurnStaysInItsReach(t *testing.T) {
 	if v.By == nil || v.By.Turn != st.Turn {
 		t.Errorf("made by %+v", v.By)
 	}
-	ons := len(x.list(t))
-	if n := x.after(t, time.Hour); n != 1 {
-		t.Fatalf("started %d: %+v", n, x.skips(t))
+	// Copy is retired (0.7.7): when it is due, its agent, saved in Copy mode,
+	// on a folder would need a new copy. It starts nothing and says why, and the
+	// agent is not made direct for it.
+	if n := x.after(t, time.Hour); n != 0 {
+		t.Fatalf("started %d: a Copy agent on a folder", n)
 	}
-	if now := len(x.list(t)); now != ons {
-		t.Errorf("%d ons, was %d: the turn hears of it", now, ons)
+	if s := x.skips(t); len(s) != 1 || s[0].On.Reason != queue.SkipRefused || !strings.Contains(s[0].Error, queue.CopyAgentRetired(`"Writer"`)) {
+		t.Errorf("told %+v", s)
 	}
 
 	// The same reach holds when it is due: an agent changed to work in the
@@ -393,13 +395,10 @@ func TestATimerOfACopyTurnStaysInItsReach(t *testing.T) {
 	if code, raw := with(t, x.env, token, "PUT", "/api/v0/agents/"+string(id.ID), b); code >= 300 {
 		t.Fatalf("change the agent: %d %s", code, raw)
 	}
-	if _, err := x.q.Cancel(queue.DefaultTeam, x.turns(t, v.ID)[0].ID); err != nil {
-		t.Fatal(err)
-	}
 	if n := x.after(t, time.Hour); n != 0 {
 		t.Error("a timer of a turn in a copy started work in the folder itself")
 	}
-	if s := x.skips(t); len(s) != 1 || s[0].On.Reason != queue.SkipRefused || s[0].Error != turnSendRefused {
+	if s := x.skips(t); len(s) != 2 || s[1].On.Reason != queue.SkipRefused || s[1].Error != turnSendRefused {
 		t.Errorf("told %+v", s)
 	}
 }

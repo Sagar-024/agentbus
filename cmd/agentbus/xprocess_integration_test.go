@@ -167,6 +167,12 @@ type xproc struct {
 	// control is the server process startServerEnv started, for
 	// whileStopped; nil for a server started some other way.
 	control *xControl
+	// copyRoots are runner folders of runners a test started on its own,
+	// where existingCopy looks for a folder's runner too.
+	copyRoots []string
+	// leftCopies are copy workspaces of each folder, by its path, that a test
+	// left before control started (leftCopiesBefore), for copyTurn to use.
+	leftCopies map[string][]string
 	// logMu guards logs: every stderr line of every process spawned, its
 	// log, for a test that sweeps it.
 	logMu sync.Mutex
@@ -185,6 +191,9 @@ type xControl struct {
 	env  []string
 	cmd  *exec.Cmd
 	done chan struct{} // closed once it and every child holding its stderr ended
+	// more are arguments it was started with beyond server -listen, which
+	// its restart takes too.
+	more []string
 }
 
 // startServer builds the binary, starts agentbus server in its own process and
@@ -233,11 +242,11 @@ func (x *xproc) whileStopped(fn func()) {
 	testwait.Recv2(t, fmt.Sprintf("control (pid %d) to stop on SIGTERM", c.cmd.Process.Pid), c.done)
 	fn()
 	want := strings.TrimPrefix(x.base, "http://")
-	addr, cmd, done := x.spawnProc(t, "server", []string{"server", "-listen", want}, c.env, reListening)
+	addr, cmd, done := x.spawnProc(t, "server", append([]string{"server", "-listen", want}, c.more...), c.env, reListening)
 	if addr != want {
 		t.Fatalf("control listens on %s after its restart, want %s", addr, want)
 	}
-	x.control = &xControl{env: c.env, cmd: cmd, done: done}
+	x.control = &xControl{env: c.env, cmd: cmd, done: done, more: c.more}
 }
 
 // startServerUpstream is startServer with control's model upstream pointed at a
@@ -251,7 +260,8 @@ func startServerUpstream(t *testing.T, upstream string, harnesses ...string) *xp
 	x := &xproc{t: t, bin: agentbusBinary(t), serverHome: shortHome(t),
 		agentEnv: append(fakeLoginVars(t), "AGENTBUS_TEST_UPSTREAM="+upstream)}
 	env := append(ownEnv(t).Environ(), usedHome(t, x.serverHome), "AGENTBUS_TEST_UPSTREAM="+upstream)
-	addr := x.spawn(t, "server", []string{"server", "-listen", "127.0.0.1:0"}, env, reListening)
+	addr, cmd, done := x.spawnProc(t, "server", []string{"server", "-listen", "127.0.0.1:0"}, env, reListening)
+	x.control = &xControl{env: env, cmd: cmd, done: done}
 	x.base = "http://" + addr
 	x.tok = readToken(t, x.serverHome)
 	return x
@@ -267,7 +277,8 @@ func startServerTwoUpstreams(t *testing.T, anthropic, chatgpt string, harnesses 
 		agentEnv: append(fakeLoginVars(t), "AGENTBUS_TEST_UPSTREAM="+anthropic, "AGENTBUS_TEST_CHATGPT_UPSTREAM="+chatgpt)}
 	env := append(ownEnv(t).Environ(), usedHome(t, x.serverHome),
 		"AGENTBUS_TEST_UPSTREAM="+anthropic, "AGENTBUS_TEST_CHATGPT_UPSTREAM="+chatgpt)
-	addr := x.spawn(t, "server", []string{"server", "-listen", "127.0.0.1:0"}, env, reListening)
+	addr, cmd, done := x.spawnProc(t, "server", []string{"server", "-listen", "127.0.0.1:0"}, env, reListening)
+	x.control = &xControl{env: env, cmd: cmd, done: done}
 	x.base = "http://" + addr
 	x.tok = readToken(t, x.serverHome)
 	return x
@@ -576,7 +587,10 @@ type turnStart struct {
 func (x *xproc) startTurnX(body map[string]any) (int, turnStart) {
 	x.t.Helper()
 	if body["session"] == nil && (body["folder_ref"] != nil || body["folder"] != nil) {
-		wsBody := map[string]any{"mode": "copy"}
+		// Copy is retired (0.7.7): a first turn works in the folder itself,
+		// and one that asks for a copy works in one that exists already
+		// (existingCopy).
+		wsBody := map[string]any{"mode": "direct"}
 		if v, ok := body["isolate"].(bool); ok {
 			wsBody["mode"] = modeWord(v)
 		}
@@ -585,6 +599,8 @@ func (x *xproc) startTurnX(body map[string]any) (int, turnStart) {
 				wsBody[to] = v
 			}
 		}
+		copied := wsBody["mode"] == "copy"
+		wsBody["mode"] = "direct"
 		code, wb := x.postWorkspace(wsBody)
 		if code/100 != 2 {
 			return code, turnStart{}
@@ -593,6 +609,9 @@ func (x *xproc) startTurnX(body map[string]any) (int, turnStart) {
 			Workspace string `json:"workspace"`
 		}
 		json.Unmarshal(wb, &ws)
+		if copied {
+			ws.Workspace = x.existingCopy(ws.Workspace)
+		}
 		code, sb := x.post("/api/v0/sessions", map[string]any{"workspace": ws.Workspace})
 		if code/100 != 2 {
 			return code, turnStart{}

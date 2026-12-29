@@ -31,6 +31,9 @@ func saveAgentOf(t *testing.T, x *xproc, name, mode string) string {
 	if mode == "direct" {
 		body["box"] = "none" // a Direct agent as the upgrade leaves it
 	}
+	if body["mode"] == "copy" {
+		return x.saveCopyAgent(body) // saved before Copy was retired
+	}
 	code, raw := x.post("/api/v0/agents", body)
 	var a struct{ ID string }
 	if code != 201 || json.Unmarshal(raw, &a) != nil || a.ID == "" {
@@ -65,11 +68,13 @@ func doAs(t *testing.T, x *xproc, tok, method, path string, body any) (int, []by
 // with the main token, and answers the session and the workspace.
 func sessionIn(t *testing.T, x *xproc, f xFolder, mode string) (session, workspace string) {
 	t.Helper()
-	code, wb := x.postWorkspace(map[string]any{"folder_ref": f.Ref, "machine": f.Machine, "mode": mode})
 	var ws struct {
 		Workspace string `json:"workspace"`
 	}
-	if code != 201 || json.Unmarshal(wb, &ws) != nil {
+	if mode == "copy" {
+		// A copy left by a release before 0.7.7: Copy is retired.
+		ws.Workspace = x.copyWorkspaceOf(f.Ref, f.Machine)
+	} else if code, wb := x.postWorkspace(map[string]any{"folder_ref": f.Ref, "machine": f.Machine, "mode": mode}); code != 201 || json.Unmarshal(wb, &ws) != nil {
 		t.Fatalf("a %s workspace: %d %s", mode, code, wb)
 	}
 	code, sb := x.post("/api/v0/sessions", map[string]any{"workspace": ws.Workspace})

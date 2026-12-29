@@ -33,8 +33,10 @@ import (
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/isolation"
+	"github.com/staysup/agentbus/isolation/copytest"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/store"
+	"github.com/staysup/agentbus/workspace"
 )
 
 type unrecordedProcess struct {
@@ -276,11 +278,17 @@ func (s *unrecordedCopy) evidence(phase string, value any) {
 
 func (s *unrecordedCopy) turn(prompt, want string) string {
 	s.t.Helper()
-	body := map[string]any{"agent": "claude", "prompt": prompt, "session": s.session}
 	if s.session == "" {
-		delete(body, "session")
-		body["folder_ref"], body["machine"], body["isolate"] = s.ref.Ref, s.ref.Machine, true
+		// The session's copy, left by a release before 0.7.7: Copy is
+		// retired, so no first turn makes one.
+		code, raw := s.x.post("/api/v0/sessions", map[string]any{"workspace": s.leftCopy()})
+		var sc struct{ Session string }
+		if code/100 != 2 || json.Unmarshal(raw, &sc) != nil || sc.Session == "" {
+			s.t.Fatalf("a session in the copy: %d %s", code, raw)
+		}
+		s.session = sc.Session
 	}
+	body := map[string]any{"agent": "claude", "prompt": prompt, "session": s.session}
 	code, st := s.x.startTurnX(body)
 	if code/100 != 2 || st.Turn == "" {
 		s.t.Fatalf("start %s: %d %+v", prompt, code, st)
@@ -819,4 +827,26 @@ func unrecordedDiscard(t *testing.T, restartBefore, obstruct bool) {
 	if got["b.txt"] != "<absent>" {
 		t.Errorf("UNRECORDED_DISCARD_RESURRECTION: later Apply restored discarded b.txt: %v", got)
 	}
+}
+
+// leftCopy records a copy workspace of the folder as a release before 0.7.7
+// left it, while control is stopped, and makes its copy on the runner, as
+// that runner made it (copytest). It answers the workspace.
+func (s *unrecordedCopy) leftCopy() string {
+	s.t.Helper()
+	s.server.stop()
+	st, err := store.Open(filepath.Join(s.x.serverHome, "events.db"))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	ws := queue.NewID("ws_")
+	yes := true
+	if _, _, err := st.Append(event.Event{ID: "wc_" + ws, Kind: event.WorkspaceCreated, Time: time.Now().UTC(),
+		Workspace: ws, FolderRef: s.ref.Ref, Machine: s.ref.Machine, Sandbox: &yes, Mode: store.ModeCopy}); err != nil {
+		s.t.Fatal(err)
+	}
+	st.Close()
+	s.startServer(0)
+	copytest.MadeWith(s.t, copytest.Copy(), isolation.Request{Workdir: newCopies(s.runnerHome), Folder: s.folder, Ref: s.ref.Ref, Key: workspace.KeyOf(ws, "")})
+	return ws
 }

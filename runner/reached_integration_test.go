@@ -21,7 +21,6 @@ func TestTurnChangesThatDoNotGetThroughEndNotKept(t *testing.T) {
 	defer func(old func(*blobs.Store) blobs.Sink) { worldSink = old }(worldSink)
 	worldSink = func(s *blobs.Store) blobs.Sink { sink.Sink = s; return sink }
 	w := newWorld(t, 1)
-	pinCopy(t)
 	src := t.TempDir()
 	write(t, filepath.Join(src, "a.txt"), "v1\n")
 	j := w.create(t, queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: src, Isolate: true, Prompt: "write b.txt two"})

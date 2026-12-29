@@ -136,7 +136,7 @@ func TestXProcFolderBrowseAndMake(t *testing.T) {
 
 	// The session starts in it through the typed-folder routes, as today.
 	key := "made-" + testKey(t)
-	code, b := x.post("/api/v0/workspaces", map[string]any{"folder": made, "idempotency_key": key})
+	code, b := x.post("/api/v0/workspaces", map[string]any{"folder": made, "mode": "direct", "idempotency_key": key})
 	if code != 202 {
 		t.Fatalf("POST /api/v0/workspaces with the made folder: %d %s", code, b)
 	}
@@ -145,7 +145,7 @@ func TestXProcFolderBrowseAndMake(t *testing.T) {
 		FolderRef string `json:"folder_ref"`
 	}
 	waitFor(t, "the workspace is made", func() bool {
-		code, b = x.post("/api/v0/workspaces", map[string]any{"folder": made, "idempotency_key": key})
+		code, b = x.post("/api/v0/workspaces", map[string]any{"folder": made, "mode": "direct", "idempotency_key": key})
 		return code == 201 && json.Unmarshal(b, &ws) == nil
 	})
 	if ws.FolderRef == "" {

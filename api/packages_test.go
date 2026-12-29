@@ -197,7 +197,7 @@ func TestAgentFromPackage(t *testing.T) {
 		t.Fatalf("the event's package on the wire: %s", j)
 	}
 	// The body's own fields win over the package's.
-	tuned := saveAgent(t, e, "POST", "/api/v0/agents", `{"from":{"package":"test_lead"},"with":{"harness":"claude","model":"haiku"},"name":"Tuned","mode":"copy","description":"Mine."}`)
+	tuned := saveCopyAgent(t, e, `{"from":{"package":"test_lead"},"with":{"harness":"claude","model":"haiku"},"name":"Tuned","mode":"copy","description":"Mine."}`)
 	if tuned.Name != "Tuned" || tuned.Mode != "copy" || tuned.Description != "Mine." || tuned.Model != "haiku" || tuned.Harness != "claude" {
 		t.Fatalf("tuned %+v", tuned)
 	}
@@ -228,7 +228,7 @@ func TestAgentFromPackage(t *testing.T) {
 		{"input fails the agent check", `{"from":{"package":"test_lead"},"with":{"harness":"claude","model":"bad model"},"name":"A"}`, "with.model: model must match"},
 		{"body field fails as today", `{"from":{"package":"test_lead"},"with":{"harness":"claude"},"name":"A","access":"telepathy"}`, `"access must be subscription, openrouter, api or a provider (xai)"`},
 		{"no such package", `{"from":{"package":"test_nope"}}`, "from.package: no agent package named"},
-		{"with without from", `{"name":"A","harness":"claude","access":"subscription","mode":"copy","with":{"harness":"claude"}}`, "with: is read only with from"},
+		{"with without from", `{"name":"A","harness":"claude","access":"subscription","mode":"direct","with":{"harness":"claude"}}`, "with: is read only with from"},
 		{"name taken", `{"from":{"package":"test_lead"},"with":{"harness":"claude"}}`, "an agent named"},
 		{"from with a version", `{"from":{"package":"test_lead","version":3},"with":{"harness":"claude"}}`, badNewAgent},
 		{"no mode anywhere", `{"from":{"package":"test_plain"},"mode":""}`, agents.BadMode},
@@ -277,7 +277,7 @@ func TestAgentFromPackageWithHome(t *testing.T) {
 func TestAgentWithoutFromUnchanged(t *testing.T) {
 	e := newJobsEnv(t)
 	withPackages(t, e)
-	a := saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Plain","harness":"claude","access":"subscription","mode":"copy","description":"Does things."}`)
+	a := saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Plain","harness":"claude","access":"subscription","mode":"direct","description":"Does things."}`)
 	if a.From != nil || a.Description != "Does things." {
 		t.Fatalf("saved %+v", a)
 	}
@@ -304,7 +304,7 @@ func TestAgentDescriptionLimit(t *testing.T) {
 		t.Fatalf("role is %d bytes", len(role))
 	}
 	body := func(name, d string) string {
-		return fmt.Sprintf(`{"name":%q,"harness":"claude","access":"subscription","mode":"copy","description":%q}`, name, d)
+		return fmt.Sprintf(`{"name":%q,"harness":"claude","access":"subscription","mode":"direct","description":%q}`, name, d)
 	}
 	a := saveAgent(t, e, "POST", "/api/v0/agents", body("Role", role))
 	if a.Description != role {

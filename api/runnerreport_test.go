@@ -3,7 +3,6 @@ package api
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -209,12 +208,7 @@ func TestRunnerFoldersHeldToReach(t *testing.T) {
 	grants := map[string]run.Grant{}
 	e.api.cfg.RunnerTokens = fakeTurns(e.store, grants)
 	for _, mode := range []string{store.ModeDirect, store.ModeCopy} {
-		resp, raw := do(t, e.req(t, "POST", "/api/v0/workspaces", strings.NewReader(fmt.Sprintf(`{"folder_ref":%q,"machine":%q,"mode":%q}`, held, e.fr.Machine(), mode))))
-		var w store.Workspace
-		if resp.StatusCode != http.StatusCreated || json.Unmarshal([]byte(raw), &w) != nil {
-			t.Fatalf("a %s workspace: %d %s", mode, resp.StatusCode, raw)
-		}
-		s := e.makeSession(t, w.ID)
+		s := e.makeSession(t, e.makeWorkspace(t, held, e.fr.Machine(), mode == store.ModeCopy))
 		grants["tok_"+mode] = run.Grant{Session: s, Turn: "t_" + mode, Root: s}
 	}
 	for tok, want := range map[string][]string{

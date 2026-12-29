@@ -122,6 +122,9 @@ func newCommandEnvOf(t *testing.T, slow time.Duration, program string, pass func
 			}
 		}
 	})
+	// Its runner may reach control through a proxy: its copies are this
+	// control's runner's (copySession).
+	runnerCopies.Store("http://"+server.addr, copiesIn(workOf(runnerHome)))
 	return &commandEnv{server: server, runner: r, tok: tok, folder: folder, ref: ref, machine: machine}
 }
 
@@ -381,7 +384,13 @@ func TestRunCommandNeverGetsMoreThanItsTurn(t *testing.T) {
 		out := filepath.Join(t.TempDir(), "out")
 		ownEnv(t).Setenv("ABTEST_FAKE_MCP", "")
 		ownEnv(t).Setenv("ABTEST_FAKE_POST", "")
-		ws := newWorkspaceOf(t, e.server, e.tok, map[string]any{"folder_ref": e.ref, "machine": e.machine, "mode": mode})
+		var ws string
+		if mode == "copy" {
+			// A copy left by a release before 0.7.7 (Copy is retired).
+			_, ws = copySession(t, e.server, e.tok, runnerFolderOf(t, e.server, e.tok, e.ref), map[string]any{"folder_ref": e.ref, "machine": e.machine})
+		} else {
+			ws = newWorkspaceOf(t, e.server, e.tok, map[string]any{"folder_ref": e.ref, "machine": e.machine, "mode": mode})
+		}
 		inWS := func() string {
 			t.Helper()
 			b, _ := json.Marshal(map[string]any{"workspace": ws})

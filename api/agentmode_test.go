@@ -22,7 +22,7 @@ func TestSessionTurnsAreHeldToTheAgentsMode(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	worker := saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Worker","harness":"claude","access":"subscription","mode":"copy"}`)
+	worker := saveCopyAgent(t, e, `{"name":"Worker","harness":"claude","access":"subscription","mode":"copy"}`)
 	lead := saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Lead","harness":"claude","access":"subscription","mode":"direct","box":"none"}`)
 	if worker.Mode != settings.ModeCopy || lead.Mode != settings.ModeDirect {
 		t.Fatalf("modes %q %q, want copy, direct", worker.Mode, lead.Mode)

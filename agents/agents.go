@@ -123,6 +123,12 @@ const DefaultMode = settings.ModeCopy
 // no mode. The cockpit matches this text, so keep it fixed.
 const BadMode = "mode must be direct or copy"
 
+// CopyRetired is why an agent is not made, or changed, to mode copy: Copy is
+// retired (0.7.7), so no agent is saved in it from now on. One saved in it
+// before keeps it, and an edit that leaves its mode alone is saved.
+const CopyRetired = "Copy is retired, so no agent is made or changed to mode copy, and nothing was saved. " +
+	"Send mode direct, for an agent that works in the folder itself; an agent asked with no folder works in a scratch of its own whatever its mode."
+
 // BadBox is why a box is refused: a word that names none.
 const BadBox = "box must be none or asker, or left out for the box"
 
@@ -397,6 +403,9 @@ func (e Editor) CreateFrom(f Fields, from *event.PackageRef, lines policy.Spec) 
 	if f.Mode == "" {
 		return Agent{}, &Invalid{BadMode}
 	}
+	if f.Mode == settings.ModeCopy {
+		return Agent{}, &Invalid{CopyRetired}
+	}
 	if strings.Contains(strings.TrimSpace(f.Name), "*") {
 		return Agent{}, &Invalid{NoPattern}
 	}
@@ -466,6 +475,9 @@ func (e Editor) Update(id ids.AgentID, f Fields) (Agent, error) {
 	}
 	if f.Home != "" && f.Home != s.list[i].Home {
 		return Agent{}, &Invalid{HomeFixed}
+	}
+	if f.Mode == settings.ModeCopy && s.list[i].Mode != settings.ModeCopy {
+		return Agent{}, &Invalid{CopyRetired}
 	}
 	list := append([]Agent(nil), s.list...)
 	list[i].set(f)

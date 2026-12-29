@@ -37,6 +37,7 @@ type copyRunner struct {
 func (x *xproc) startCopyRunner(t *testing.T, name, folder string) *copyRunner {
 	t.Helper()
 	home := t.TempDir()
+	x.copyRoots = append(x.copyRoots, home)
 	signInRunner(t, x.base, x.tok, home, name)
 	env := append(ownEnv(t).Environ(), runnerFolderEnv(home),
 		"PATH="+fakeAgentDir(t)+string(os.PathListSeparator)+ownEnv(t).Getenv("PATH"),
@@ -82,15 +83,6 @@ func (x *xproc) startCopyRunner(t *testing.T, name, folder string) *copyRunner {
 
 // copies is where the runner makes its copies, in its own folder.
 func (rn *copyRunner) copies() string { return newCopies(rn.home) }
-
-// newCopies is where a runner with its own folder at root makes copies, by
-// the real path the runner uses (realRunnerFolder).
-func newCopies(root string) string {
-	if real, err := filepath.EvalSymlinks(root); err == nil {
-		root = real
-	}
-	return copiesIn(workOf(root))
-}
 
 // turnState is a turn's state on control.
 func (x *xproc) turnState(turn string) string {
@@ -297,13 +289,10 @@ func closeLocked(t *testing.T, lock string) {
 		`ABTEST_FAKE_STDOUT={"type":"result","session_id":"close-locked","result":"done"}`)
 	rn := x.startCopyRunner(t, "far", folder)
 	f := x.folders()[0]
-	code, raw := x.post("/api/v0/workspaces", map[string]any{"machine": f.Machine, "folder_ref": f.Ref})
-	var ws struct {
-		Workspace string `json:"workspace"`
-	}
-	if code != 201 || json.Unmarshal(raw, &ws) != nil {
-		t.Fatalf("workspace: %d %s", code, raw)
-	}
+	var ws struct{ Workspace string }
+	ws.Workspace = x.copyWorkspaceOf(f.Ref, f.Machine) // a copy made before Copy was retired
+	var code int
+	var raw []byte
 	code, raw = x.post("/api/v0/sessions", map[string]any{"workspace": ws.Workspace})
 	var session struct {
 		Session string `json:"session"`

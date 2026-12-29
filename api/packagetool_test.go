@@ -172,9 +172,9 @@ func TestAskAgentGivesItsCallerNothing(t *testing.T) {
 	e := newJobsEnv(t)
 	withAgents(t, e)
 	jobTurnTokens(e)
-	saveAgentBody(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`)
-	saveAgentBody(t, e, `{"name":"Other","harness":"claude","access":"subscription","mode":"copy"}`)
-	lead := saveAgentBody(t, e, `{"name":"Lead","harness":"claude","access":"subscription","mode":"copy","policy":{"forbid":[{"action":"startTurn","on":"Agent::Writer"}]}}`)
+	saveCopyAgent(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveCopyAgent(t, e, `{"name":"Other","harness":"claude","access":"subscription","mode":"copy"}`)
+	lead := saveCopyAgent(t, e, `{"name":"Lead","harness":"claude","access":"subscription","mode":"copy","policy":{"forbid":[{"action":"startTurn","on":"Agent::Writer"}]}}`).ID
 	ref, m := e.folderRef(t, namedDir(t, "held"))
 	tok := "tok_" + startTurnOf(t, e, e.makeSession(t, e.makeWorkspace(t, ref, m, true)), lead)
 	before := leftNow(t, e)

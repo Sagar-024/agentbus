@@ -27,6 +27,9 @@ func boxAgent(t *testing.T, x *xproc, name, box string) string {
 	if box != "" {
 		body["box"] = box
 	}
+	if body["mode"] == "copy" {
+		return x.saveCopyAgent(body) // saved before Copy was retired
+	}
 	code, raw := x.post("/api/v0/agents", body)
 	var a struct{ ID, Box string }
 	if code != 201 || json.Unmarshal(raw, &a) != nil || a.ID == "" || a.Box != box {

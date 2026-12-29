@@ -26,7 +26,7 @@ func askModeEnv(t *testing.T) (e *env, dir string, lead, worker SavedAgent) {
 	e, dir = askEnv(t)
 	withAgents(t, e)
 	lead = saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Lead","harness":"claude","access":"subscription","mode":"direct","box":"none"}`)
-	worker = saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Worker","harness":"claude","access":"subscription","mode":"copy"}`)
+	worker = saveCopyAgent(t, e, `{"name":"Worker","harness":"claude","access":"subscription","mode":"copy"}`)
 	return e, dir, lead, worker
 }
 

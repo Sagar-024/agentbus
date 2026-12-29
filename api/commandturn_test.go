@@ -137,7 +137,13 @@ func commandCaller(t *testing.T, e *env, place, policy, limit string) queue.Job 
 	if place == "scratch" {
 		mode = "copy"
 	}
-	ag := saveAgentBody(t, e, `{"name":"`+fmt.Sprint(place, len(limit), len(policy))+`","harness":"claude","access":"subscription","mode":"`+mode+`"`+policy+`}`)
+	body := `{"name":"` + fmt.Sprint(place, len(limit), len(policy)) + `","harness":"claude","access":"subscription","mode":"` + mode + `"` + policy + `}`
+	var ag ids.AgentID
+	if mode == "copy" {
+		ag = saveCopyAgent(t, e, body).ID // saved before Copy was retired
+	} else {
+		ag = saveAgentBody(t, e, body)
+	}
 	var turn string
 	if place == "scratch" {
 		code, _, raw := postTurnBody(t, e, `{"agent":"`+string(ag)+`","prompt":"hi"}`)

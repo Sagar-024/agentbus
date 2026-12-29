@@ -5,13 +5,18 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/staysup/agentbus/event"
+	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/store"
 )
 
-// POST /api/v0/workspaces takes mode: direct or copy (the default). The
-// workspace reads back with its mode, a session in it lists with it, and a
-// workspace made from a copy is one.
+// POST /api/v0/workspaces takes mode: direct, or copy, which is retired
+// (0.7.7). A workspace of mode copy, asked for or by default, or made from a
+// copy, is refused with 410 and nothing is recorded; a direct one is made. A
+// copy workspace made before reads back with its mode, a session in it lists
+// with it, and a retry of the request that made it gets it back.
 func TestWorkspaceMode(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -22,29 +27,38 @@ func TestWorkspaceMode(t *testing.T) {
 		_ = json.Unmarshal([]byte(raw), &ws)
 		return resp.StatusCode, ws, raw
 	}
-	for _, c := range []struct {
-		body    string
-		mode    string
-		sandbox bool
-	}{
-		{`{"folder_ref":"fld_0000000000000001"}`, store.ModeCopy, true},
-		{`{"folder_ref":"fld_0000000000000003","mode":"copy"}`, store.ModeCopy, true},
-		{`{"folder_ref":"fld_0000000000000005","mode":"direct"}`, store.ModeDirect, false},
+	made := func() int {
+		t.Helper()
+		all, err := e.store.Workspaces()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(all)
+	}
+	code, ws, raw := make(`{"folder_ref":"fld_0000000000000005","mode":"direct"}`)
+	if code != http.StatusCreated || ws.Mode != store.ModeDirect || ws.Sandbox {
+		t.Errorf("direct: %d %s", code, raw)
+	}
+	if made, found, err := e.store.EventByID("", "", "wc_"+ws.ID); err != nil || !found || made.Mode != store.ModeDirect {
+		t.Errorf("workspace.created mode %q (%v %v), want direct", made.Mode, found, err)
+	}
+	cp := store.Workspace{ID: e.copyWorkspace(t, "fld_000000000000000b", "")}
+	before := made()
+	for _, body := range []string{
+		`{"folder_ref":"fld_0000000000000001"}`,
+		`{"folder_ref":"fld_0000000000000003","mode":"copy"}`,
+		`{"folder_ref":"fld_0000000000000003","mode":"copy","idempotency_key":"new"}`,
+		`{"folders":[{"folder_ref":"fld_0000000000000003"},{"folder_ref":"fld_0000000000000004"}]}`,
+		`{"from":{"workspace":"` + cp.ID + `","checkpoint":"base"}}`,
+		`{"from":{"workspace":"` + cp.ID + `","checkpoint":"base"},"mode":"copy","idempotency_key":"f1"}`,
+		`{"folders_of":{"workspace":"` + cp.ID + `"}}`,
 	} {
-		code, ws, raw := make(c.body)
-		if code != http.StatusCreated || ws.Mode != c.mode || ws.Sandbox != c.sandbox {
-			t.Errorf("%s: %d %s, want mode %s sandbox %v", c.body, code, raw, c.mode, c.sandbox)
+		if code, _, raw := make(body); code != http.StatusGone || !strings.Contains(raw, queue.CopyWorkspaceRetired) {
+			t.Errorf("%s: %d %s, want 410 with queue.CopyWorkspaceRetired", body, code, raw)
 		}
-		// The record says the mode itself, whichever mode: a reader of
-		// workspace.created needs nothing else to know it.
-		if made, found, err := e.store.EventByID("", "", "wc_"+ws.ID); err != nil || !found || made.Mode != c.mode {
-			t.Errorf("%s: workspace.created mode %q (%v %v), want %s", c.body, made.Mode, found, err, c.mode)
-		}
-		resp, raw := do(t, e.req(t, "GET", "/api/v0/workspaces/"+ws.ID, nil))
-		var back store.Workspace
-		if resp.StatusCode != 200 || json.Unmarshal([]byte(raw), &back) != nil || back.Mode != c.mode || back.Sandbox != c.sandbox {
-			t.Errorf("GET of %s: %d %s", c.body, resp.StatusCode, raw)
-		}
+	}
+	if n := made(); n != before {
+		t.Errorf("the refused requests made %d workspaces", n-before)
 	}
 	for _, mode := range []string{"locked", "sandbox"} {
 		if code, _, raw := make(`{"folder_ref":"fld_0000000000000009","mode":"` + mode + `"}`); code != http.StatusBadRequest || !strings.Contains(raw, "mode must be direct or copy") {
@@ -62,20 +76,37 @@ func TestWorkspaceMode(t *testing.T) {
 		}
 	}
 
-	// The same key with another mode is another request.
-	if code, _, raw := make(`{"folder_ref":"fld_000000000000000a","idempotency_key":"m1"}`); code != http.StatusCreated {
-		t.Fatalf("keyed: %d %s", code, raw)
+	// A copy workspace one key made before Copy was retired: the request sent
+	// again gets it, with no mode or with copy spelled out, and nothing more
+	// is made. Another mode under the key is another request.
+	sb := true
+	keyed := queue.NewID("ws_")
+	hash := requestHash("", "fld_000000000000000a", "", "true")
+	if _, _, err := e.store.Append(event.Event{ID: "wc_" + keyed, Kind: event.WorkspaceCreated, Time: time.Now().UTC(), Workspace: keyed,
+		FolderRef: "fld_000000000000000a", Sandbox: &sb, Mode: store.ModeCopy, IdempotencyKey: "m1", RequestHash: hash}); err != nil {
+		t.Fatal(err)
+	}
+	before = made()
+	for _, body := range []string{`{"folder_ref":"fld_000000000000000a","idempotency_key":"m1"}`, `{"folder_ref":"fld_000000000000000a","idempotency_key":"m1","mode":"copy"}`} {
+		if code, ws, raw := make(body); code/100 != 2 || ws.ID != keyed || ws.Mode != store.ModeCopy {
+			t.Errorf("%s, a retry of the key: %d %s, want %s", body, code, raw, keyed)
+		}
 	}
 	if code, _, raw := make(`{"folder_ref":"fld_000000000000000a","idempotency_key":"m1","mode":"direct"}`); code != http.StatusConflict {
 		t.Errorf("the key with another mode: %d %s, want 409", code, raw)
 	}
-	if code, ws, raw := make(`{"folder_ref":"fld_000000000000000a","idempotency_key":"m1","mode":"copy"}`); code/100 != 2 || ws.Mode != store.ModeCopy {
-		t.Errorf("the key with the default mode spelled out: %d %s", code, raw)
+	if n := made(); n != before {
+		t.Errorf("the retries made %d workspaces", n-before)
 	}
 
-	// A session in a copy lists with its mode.
-	_, cp, _ := make(`{"folder_ref":"fld_000000000000000b","mode":"copy"}`)
-	resp, raw := do(t, e.req(t, "POST", "/api/v0/sessions", strings.NewReader(`{"workspace":"`+cp.ID+`"}`)))
+	// A copy workspace reads back with its mode, and a session in it lists
+	// with it.
+	resp, raw := do(t, e.req(t, "GET", "/api/v0/workspaces/"+cp.ID, nil))
+	var back store.Workspace
+	if resp.StatusCode != 200 || json.Unmarshal([]byte(raw), &back) != nil || back.Mode != store.ModeCopy || !back.Sandbox {
+		t.Errorf("GET of a copy workspace: %d %s", resp.StatusCode, raw)
+	}
+	resp, raw = do(t, e.req(t, "POST", "/api/v0/sessions", strings.NewReader(`{"workspace":"`+cp.ID+`"}`)))
 	var sc SessionCreated
 	if resp.StatusCode != http.StatusCreated || json.Unmarshal([]byte(raw), &sc) != nil {
 		t.Fatalf("session: %d %s", resp.StatusCode, raw)
@@ -93,37 +124,5 @@ func TestWorkspaceMode(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("the session does not list with mode copy: %s", raw)
-	}
-
-	// A workspace made from a copy is one; naming another mode is refused.
-	for _, c := range []struct{ from, mode, other string }{{cp.ID, store.ModeCopy, store.ModeDirect}} {
-		code, ws, raw := make(`{"from":{"workspace":"` + c.from + `","checkpoint":"base"}}`)
-		if code != http.StatusCreated || ws.Mode != c.mode || ws.From == nil {
-			t.Errorf("a workspace made from a %s one: %d %s", c.mode, code, raw)
-		}
-		if made, _, _ := e.store.EventByID("", "", "wc_"+ws.ID); made.Mode != c.mode {
-			t.Errorf("a workspace made from a %s one records mode %q", c.mode, made.Mode)
-		}
-		if code, ws, raw := make(`{"from":{"workspace":"` + c.from + `","checkpoint":"base"},"mode":"` + c.mode + `"}`); code != http.StatusCreated || ws.Mode != c.mode {
-			t.Errorf("made from a %s one, naming its mode: %d %s", c.mode, code, raw)
-		}
-		if code, _, raw := make(`{"from":{"workspace":"` + c.from + `","checkpoint":"base"},"mode":"` + c.other + `"}`); code != http.StatusBadRequest || !strings.Contains(raw, fromDirect) {
-			t.Errorf("made from a %s one, naming %s: %d %s, want 400", c.mode, c.other, code, raw)
-		}
-	}
-
-	// A fork retried under the same key with another mode is another
-	// request: 409, never the earlier workspace handed back past the mode
-	// check (review 2026-11-30, P2). The same request again gets the first.
-	keyed := `{"from":{"workspace":"` + cp.ID + `","checkpoint":"base"},"idempotency_key":"f1"`
-	code, first, raw := make(keyed + `}`)
-	if code != http.StatusCreated || first.Mode != store.ModeCopy {
-		t.Fatalf("the keyed fork: %d %s", code, raw)
-	}
-	if code, _, raw := make(keyed + `,"mode":"direct"}`); code/100 != 4 {
-		t.Errorf("the keyed fork retried with mode direct: %d %s, want it refused", code, raw)
-	}
-	if code, again, raw := make(keyed + `}`); code/100 != 2 || again.ID != first.ID {
-		t.Errorf("the keyed fork retried as it was: %d %s, want %s", code, raw, first.ID)
 	}
 }

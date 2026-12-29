@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/staysup/agentbus/event"
+	"github.com/staysup/agentbus/queue"
 )
 
 // Close, rebuild, preview and apply through control and a separate runner.
@@ -27,11 +29,13 @@ func TestXProcCloseRebuildPreservesBase(t *testing.T) {
 			x := &xproc{t: t, bin: agentbusBinary(t), serverHome: t.TempDir()}
 			loginFake(t)
 			env := append(ownEnv(t).Environ(), usedHome(t, x.serverHome))
-			addr := x.spawn(t, "server", []string{"server", "-listen", "127.0.0.1:0", "-replay=false"}, env, reListening)
+			addr, cmd, done := x.spawnProc(t, "server", []string{"server", "-listen", "127.0.0.1:0", "-replay=false"}, env, reListening)
+			x.control = &xControl{env: env, cmd: cmd, done: done, more: []string{"-replay=false"}}
 			x.base, x.tok = "http://"+addr, readToken(t, x.serverHome)
 			x.setAgentEnv("ABTEST_FAKE_WRITE=session.txt=session\n",
 				`ABTEST_FAKE_STDOUT={"type":"result","session_id":"close-test","result":"done"}`)
 			runnerHome := t.TempDir()
+			x.copyRoots = append(x.copyRoots, runnerHome)
 			signInRunner(t, x.base, x.tok, runnerHome, "far")
 			fakeDir := fakeAgentDir(t)
 			runnerEnv := append(ownEnv(t).Environ(), runnerFolderEnv(runnerHome),
@@ -41,13 +45,10 @@ func TestXProcCloseRebuildPreservesBase(t *testing.T) {
 			x.spawn(t, "runner:far", []string{"runner", "-server", x.base, "-name", "far", "-folder", folder, "-replay=false"}, runnerEnv, reRunnerReady)
 			x.waitFolders(1)
 			f := x.folders()[0]
-			code, raw := x.post("/api/v0/workspaces", map[string]any{"machine": f.Machine, "folder_ref": f.Ref})
-			var ws struct {
-				Workspace string `json:"workspace"`
-			}
-			if code != 201 || json.Unmarshal(raw, &ws) != nil {
-				t.Fatalf("workspace: %d %s", code, raw)
-			}
+			var ws struct{ Workspace string }
+			ws.Workspace = x.copyWorkspaceOf(f.Ref, f.Machine) // a copy made before Copy was retired
+			var code int
+			var raw []byte
 			code, raw = x.post("/api/v0/sessions", map[string]any{"workspace": ws.Workspace})
 			var session struct {
 				Session string `json:"session"`
@@ -101,16 +102,20 @@ func TestXProcCloseRebuildPreservesBase(t *testing.T) {
 			if got, err := os.ReadFile(filepath.Join(folder, "kept.txt")); err != nil || string(got) != "keep\n" {
 				t.Fatalf("folder after close: %q %v", got, err)
 			}
-			start()
-			if code, raw := x.get(base + "/changes?fresh=true"); code != 200 {
-				t.Fatalf("preview: %d %s", code, raw)
+			// Copy is retired (0.7.7): the next turn makes no fresh copy from
+			// the folder; it ends failed with the words, and the folder keeps
+			// what it holds.
+			code, next := x.startTurnX(map[string]any{"session": session.Session, "agent": "claude", "prompt": "edit"})
+			if code/100 != 2 {
+				t.Fatalf("turn: %d %+v", code, next)
 			}
-			if e := x.act(ws.Workspace, "apply", map[string]any{}); e.Applied == nil || e.Applied.Result != "applied" {
-				t.Fatalf("apply: %+v", e)
+			x.waitTurnEnd(next.Turn, "failed")
+			if _, why := x.turnOf(next.Turn); !strings.Contains(why, queue.CopyRetired) {
+				t.Fatalf("the turn after the close: %q, want %q", why, queue.CopyRetired)
 			}
-			for name, want := range map[string]string{"a.txt": "base\n", "kept.txt": "keep\n", "session.txt": "session\n"} {
+			for name, want := range map[string]string{"a.txt": "base\n", "kept.txt": "keep\n"} {
 				if got, err := os.ReadFile(filepath.Join(folder, name)); err != nil || string(got) != want {
-					t.Fatalf("%s after apply: %q %v", name, got, err)
+					t.Fatalf("%s after the refused turn: %q %v", name, got, err)
 				}
 			}
 		})

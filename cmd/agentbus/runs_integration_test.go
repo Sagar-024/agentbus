@@ -495,7 +495,13 @@ func TestRunRefusals(t *testing.T) {
 		var out map[string]any
 		var raw string
 		var m map[string]any
-		if json.Unmarshal([]byte(tc.body), &m) == nil && m["folder"] != nil && m["bogus"] == nil {
+		if json.Unmarshal([]byte(tc.body), &m) == nil && m["mode"] == nil {
+			m["mode"] = "direct" // Copy, the default before, is retired
+		}
+		if b, err := json.Marshal(m); err == nil && m != nil {
+			tc.body = string(b)
+		}
+		if m["folder"] != nil && m["bogus"] == nil {
 			code, out, raw = postWorkspace(t, svc, tok, m)
 		} else {
 			code, out, raw = postAPI(t, svc, tok, "/api/v0/workspaces", []byte(tc.body))
@@ -868,9 +874,9 @@ func TestFirstCopyTurnIsWalled(t *testing.T) {
 	report := filepath.Join(t.TempDir(), "report")
 	ownEnv(t).Setenv("ABTEST_FAKE_OUT", report)
 	ownEnv(t).Setenv("ABTEST_FAKE_EXIT", "0")
-	// No isolate: it defaults true, so this first turn runs in a copy, inside
-	// AgentBus's wall, with Claude Code's own sandbox off.
-	code, out, raw := postRun(t, svc, tok, map[string]any{"agent": "claude", "folder": t.TempDir(), "prompt": "one"})
+	// isolate: this first turn runs in a copy (one that exists: Copy is
+	// retired), inside AgentBus's wall, with Claude Code's own sandbox off.
+	code, out, raw := postRun(t, svc, tok, map[string]any{"agent": "claude", "folder": t.TempDir(), "prompt": "one", "isolate": true})
 	if code != http.StatusAccepted {
 		t.Fatalf("run: %d %s", code, raw)
 	}
@@ -911,7 +917,7 @@ func TestWorkspaceFolderUnderHome(t *testing.T) {
 		{"~/project/", project},
 		{"~", userHome},
 	} {
-		code, out, raw := postWorkspace(t, svc, tok, map[string]any{"folder": tc.typed})
+		code, out, raw := postWorkspace(t, svc, tok, map[string]any{"folder": tc.typed, "mode": "direct"})
 		if code != http.StatusCreated {
 			t.Errorf("folder %q: %d %.200s, want 201", tc.typed, code, raw)
 			continue

@@ -92,7 +92,7 @@ func TestASessionWithNoFolderOpensOneWay(t *testing.T) {
 	if again, _ := open(body, http.StatusCreated); again.Session != s.Session {
 		t.Fatalf("the same request after the rename made %s, want %s", again.Session, s.Session)
 	}
-	saveAgentBody(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveCopyAgent(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`)
 	if again, _ := open(body, http.StatusCreated); again.Session != s.Session {
 		t.Fatalf("the same request after the name moved made %s, want %s", again.Session, s.Session)
 	}

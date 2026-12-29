@@ -352,7 +352,11 @@ func TestXProcDiskHomeStaysAfterItsWorkspaceCloses(t *testing.T) {
 		d.x.setModelKey(name, key)
 	}
 	agentOf := func(name, harness string) string {
-		code, raw := d.x.post("/api/v0/agents", map[string]any{"mode": "copy", "name": name, "harness": harness, "access": "api"})
+		agentBody := map[string]any{"mode": "copy", "name": name, "harness": harness, "access": "api"}
+		if agentBody["mode"] == "copy" {
+			return d.x.saveCopyAgent(agentBody) // saved before Copy was retired
+		}
+		code, raw := d.x.post("/api/v0/agents", agentBody)
 		var agent struct{ ID string }
 		if code != http.StatusCreated || json.Unmarshal(raw, &agent) != nil || agent.ID == "" {
 			t.Fatalf("the %s agent: %d %s", harness, code, raw)

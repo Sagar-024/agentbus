@@ -372,7 +372,11 @@ func newEdgeFixture(t *testing.T, agentEnv ...string) *edgeFixture {
 // its id.
 func (f *edgeFixture) agent(t *testing.T, name, mode string, spec map[string]any) string {
 	t.Helper()
-	code, raw := f.x.post("/api/v0/agents", map[string]any{"name": name, "mode": mode, "harness": "claude", "access": "subscription", "policy": spec})
+	agentBody := map[string]any{"name": name, "mode": mode, "harness": "claude", "access": "subscription", "policy": spec}
+	if agentBody["mode"] == "copy" {
+		return f.x.saveCopyAgent(agentBody) // saved before Copy was retired
+	}
+	code, raw := f.x.post("/api/v0/agents", agentBody)
 	var a struct{ ID string }
 	if code != 201 || json.Unmarshal(raw, &a) != nil || a.ID == "" {
 		t.Fatalf("save agent %s: %d %s", name, code, raw)

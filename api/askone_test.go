@@ -38,13 +38,9 @@ func askOneEnv(t *testing.T) (*env, map[string]run.Grant) {
 	two, _ := e.folderRef(t, namedDir(t, "two"))
 	ra = folderRunner(t, e)
 	give("tok_direct", e.makeSession(t, e.makeWorkspace(t, one, m, false)))
-	resp, raw := do(t, e.req(t, "POST", "/api/v0/workspaces", strings.NewReader(fmt.Sprintf(
-		`{"folders":[{"folder_ref":%q},{"folder_ref":%q}],"machine":%q,"mode":"copy"}`, one, two, m))))
-	var ws struct{ Workspace string }
-	if resp.StatusCode != http.StatusCreated || json.Unmarshal([]byte(raw), &ws) != nil {
-		t.Fatalf("a workspace of two folders: %d %s", resp.StatusCode, raw)
-	}
-	give("tok_two", e.makeSession(t, ws.Workspace))
+	// A copy workspace of two folders that exists already: Copy is retired.
+	two2 := e.copyWorkspaceOf(t, m, event.WorkspaceFolderEntry{Name: "one", FolderRef: one}, event.WorkspaceFolderEntry{Name: "two", FolderRef: two})
+	give("tok_two", e.makeSession(t, two2))
 	code, _, raw := postTurnBody(t, e, `{"agent":"Writer","prompt":"hi"}`)
 	// The scratch's own first turn asks: a second would wait behind it.
 	top := startedOf(t, code, raw)
@@ -321,7 +317,9 @@ func TestOneCallAskNeedsWhatTheTwoNeed(t *testing.T) {
 		forbid string
 		folder int
 	}{
-		"createSession": {`{"action":"createSession"}`, http.StatusAccepted},
+		// Its folder ask made a new copy, which Copy's retirement refuses
+		// (0.7.7): it needed no createSession, and needs none to be refused.
+		"createSession": {`{"action":"createSession"}`, http.StatusGone},
 		"startTurn":     {`{"action":"startTurn","on":"Agent::Writer"}`, http.StatusForbidden},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -329,8 +327,8 @@ func TestOneCallAskNeedsWhatTheTwoNeed(t *testing.T) {
 			e := newJobsEnv(t)
 			withAgents(t, e)
 			jobTurnTokens(e)
-			saveAgentBody(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`)
-			lead := saveAgentBody(t, e, `{"name":"Lead","harness":"claude","access":"subscription","mode":"copy","policy":{"forbid":[`+c.forbid+`]}}`)
+			saveCopyAgent(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`)
+			lead := saveCopyAgent(t, e, `{"name":"Lead","harness":"claude","access":"subscription","mode":"copy","policy":{"forbid":[`+c.forbid+`]}}`).ID
 			ref, m := e.folderRef(t, namedDir(t, "held"))
 			tok := "tok_" + startTurnOf(t, e, e.makeSession(t, e.makeWorkspace(t, ref, m, true)), lead)
 			before := leftNow(t, e)

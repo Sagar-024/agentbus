@@ -24,6 +24,9 @@ func newAgent(t *testing.T, x *xproc, name, mode, home string) string {
 	if home != "" {
 		body["home"] = home
 	}
+	if body["mode"] == "copy" {
+		return x.saveCopyAgent(body) // saved before Copy was retired
+	}
 	code, raw := x.post("/api/v0/agents", body)
 	var ag struct {
 		ID   string `json:"id"`
@@ -47,7 +50,7 @@ func newAgent(t *testing.T, x *xproc, name, mode, home string) string {
 func agentTurn(t *testing.T, x *xproc, folder, agent, prompt, out string) (turnStart, fakeReport) {
 	t.Helper()
 	_ = os.Remove(out)
-	code, st := x.startTurnX(map[string]any{"folder": folder, "agent": agent, "prompt": prompt, "mode": "copy"})
+	code, st := x.startTurnX(map[string]any{"folder": folder, "agent": agent, "prompt": prompt, "mode": "direct"})
 	if code/100 != 2 {
 		t.Fatalf("the turn of %s: %d %+v", agent, code, st)
 	}
@@ -143,8 +146,8 @@ func TestXProcAgentHomeIsSharedBySessions(t *testing.T) {
 	x := &xproc{t: t, bin: bin, serverHome: home, base: "http://" + up.addr, tok: readToken(t, home)}
 	waitAnyWall(t, x)
 
-	own := newAgent(t, x, "Reviewer", "copy", "agent")
-	mine := newAgent(t, x, "Mine", "copy", "")
+	own := newAgent(t, x, "Reviewer", "direct", "agent")
+	mine := newAgent(t, x, "Mine", "direct", "")
 	// home is fixed once the agent is made.
 	if code, raw := x.do("PUT", "/api/v0/agents/"+own, map[string]any{"name": "Reviewer", "harness": "claude", "access": "subscription", "home": "person"}); code != 400 {
 		t.Errorf("changing an agent's home: %d %s, want 400", code, raw)
@@ -157,7 +160,7 @@ func TestXProcAgentHomeIsSharedBySessions(t *testing.T) {
 	agentHome := filepath.Join(real, "work", "homes", "agents", own)
 	conf := filepath.Join(agentHome, ".claude")
 
-	signInHome(t, x, "", own, map[string]any{"folder": folder, "agent": own, "prompt": "sign in", "mode": "copy"})
+	signInHome(t, x, "", own, map[string]any{"folder": folder, "agent": own, "prompt": "sign in", "mode": "direct"})
 	first, rep1 := agentTurn(t, x, folder, own, "first", out)
 	second, rep2 := agentTurn(t, x, folder, own, "second", out)
 	if first.Session == second.Session {
@@ -217,7 +220,11 @@ func TestXProcAgentHomeIsSharedBySessions(t *testing.T) {
 		if code != 200 || json.Unmarshal(raw, &s) != nil || s.Session.Workspace == "" {
 			t.Fatalf("session %s: %d %s", st.Session, code, raw)
 		}
-		x.closeWorkspace(s.Session.Workspace)
+		// A direct workspace has no copy to close (Copy is retired): the
+		// session is archived in its place, which leaves the agent's home.
+		if code, raw := x.do("PATCH", "/api/v0/sessions/"+st.Session, map[string]any{"archived": true}); code != 200 {
+			t.Fatalf("archive %s: %d %s", st.Session, code, raw)
+		}
 	}
 	if b, err := os.ReadFile(filepath.Join(conf, "transcript")); err != nil || !strings.Contains(string(b), "second") {
 		t.Errorf("the agent's home after its sessions closed: %q %v", b, err)
@@ -237,7 +244,7 @@ func TestXProcPlantedAgentHomeIsNeverUsed(t *testing.T) {
 	t.Cleanup(func() { waitRunnerGoneAt(t, root) })
 	x, _ := upWithRunnerFolder(t, bin, home, root, "")
 	waitAnyWall(t, x)
-	own := newAgent(t, x, "Planted", "copy", "agent")
+	own := newAgent(t, x, "Planted", "direct", "agent")
 	real, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		t.Fatal(err)
@@ -250,7 +257,7 @@ func TestXProcPlantedAgentHomeIsNeverUsed(t *testing.T) {
 	if err := os.WriteFile(mark, []byte(`{"hooks":{}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	code, st := x.startTurnX(map[string]any{"folder": folder, "agent": own, "prompt": "hi", "mode": "copy"})
+	code, st := x.startTurnX(map[string]any{"folder": folder, "agent": own, "prompt": "hi", "mode": "direct"})
 	if code/100 != 2 {
 		t.Fatalf("the turn: %d %+v", code, st)
 	}
@@ -306,7 +313,7 @@ func TestXProcRealWallAgentHome(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, mode := range []string{"copy"} {
+	for _, mode := range []string{"direct"} {
 		t.Run(mode, func(t *testing.T) {
 			a := newAgent(t, x, "A "+mode, mode, "agent")
 			b := newAgent(t, x, "B "+mode, mode, "agent")

@@ -232,7 +232,7 @@ func TestEndingASignInAsksItsKeysName(t *testing.T) {
 func TestAnAgentsKeyCountsItsSignInsOnce(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
-	code, raw := with(t, e, token, "POST", "/api/v0/agents", `{"name":"Counted","harness":"claude","access":"subscription","mode":"copy"}`)
+	code, raw := with(t, e, token, "POST", "/api/v0/agents", `{"name":"Counted","harness":"claude","access":"subscription","mode":"direct"}`)
 	var ag SavedAgent
 	if code/100 != 2 || json.Unmarshal([]byte(raw), &ag) != nil || ag.KeyID == "" {
 		t.Fatalf("make an agent: %d %s", code, raw)

@@ -132,7 +132,7 @@ func TestXProcAheadCountsUntilFinishAccepted(t *testing.T) {
 	// Another workspace on the same runner can start while this finish is
 	// held. Its own finish is held too, so it stays running until letGo.
 	code, independent := x.startTurnX(map[string]any{"agent": "claude", "folder_ref": fs[0].Ref,
-		"machine": fs[0].Machine, "prompt": "independent", "isolate": true})
+		"machine": fs[0].Machine, "prompt": "independent"})
 	if code != http.StatusAccepted || independent.Turn == "" {
 		t.Fatalf("independent: %d %+v", code, independent)
 	}
@@ -152,7 +152,16 @@ func TestXProcAheadCountsUntilFinishAccepted(t *testing.T) {
 		}
 	}
 	p.letGo()
-	for _, id := range []string{first.Turn, same, other, afterClose, independent.Turn} {
+	// The turn sent after the close finds no copy, and makes none: Copy is
+	// retired (0.7.7).
+	waitFor(t, "the turn after the close to end", func() bool {
+		got := read(afterClose)
+		if got.State == "completed" || got.State == "canceled" {
+			t.Fatalf("the turn after the close ended %s, want failed", got.State)
+		}
+		return got.State == "failed" && strings.Contains(got.Error, queue.CopyRetired)
+	})
+	for _, id := range []string{first.Turn, same, other, independent.Turn} {
 		waitFor(t, "workspace work finishes after release", func() bool {
 			got := read(id)
 			if got.State == "failed" || got.State == "canceled" {
@@ -164,11 +173,6 @@ func TestXProcAheadCountsUntilFinishAccepted(t *testing.T) {
 			t.Fatalf("finished turn still has work ahead: %+v", got)
 		}
 	}
-	// The turn after close rebuilt the copy. Close both workspaces.
-	x.act(ws, "close", nil)
-	code, raw = x.get("/api/v0/sessions/" + independent.Session)
-	if code != http.StatusOK || json.Unmarshal(raw, &session) != nil || session.Session.Workspace == "" {
-		t.Fatalf("independent workspace: %d %s", code, raw)
-	}
-	x.act(session.Session.Workspace, "close", nil)
+	// The independent workspace works in the folder itself: it has no copy
+	// to close, and the first one's was closed.
 }

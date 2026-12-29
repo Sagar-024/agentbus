@@ -38,7 +38,7 @@ func TestDroppedFolderLeavesControl(t *testing.T) {
 	if len(list.Folders) != 1 || list.Folders[0].Ref != keep || list.Folders[0].Since == nil || list.Folders[0].ReportedAt == nil {
 		t.Fatalf("folders: %s", raw)
 	}
-	body := fmt.Sprintf(`{"folders":[{"folder_ref":%q},{"folder_ref":%q}],"machine":%q}`, keep, gone, machine)
+	body := fmt.Sprintf(`{"folder_ref":%q,"mode":"direct"}`, gone)
 	if resp, raw := do(t, e.req(t, "POST", "/api/v0/workspaces", strings.NewReader(body))); resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("a workspace of the dropped folder: %d %s", resp.StatusCode, raw)
 	}

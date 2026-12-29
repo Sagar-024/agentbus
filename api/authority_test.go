@@ -422,10 +422,13 @@ func TestAgentMayWhatOwnerMay(t *testing.T) {
 	refused("abr_copy", "POST", "/api/v0/workspaces/ws_d/update", "", turnEditsRefused)
 	refused("abr_copy", "POST", "/api/v0/sessions", `{"workspace":"ws_other"}`, turnWorkspaceRefused)
 	refused("abr_copy", "POST", "/api/v0/workspaces", `{"folder_ref":"fld_ws_a","mode":"direct"}`, agentDirectRefused)
-	refused("abr_copy", "POST", "/api/v0/workspaces", `{"folder":"/f/x"}`, agentPathRefused)
+	// The copy it could make, of its own folders, is retired (0.7.7).
+	if code, out := callAs(t, e, "abr_copy", "POST", "/api/v0/workspaces", `{"folder":"/f/x"}`); code != http.StatusGone {
+		t.Errorf("abr_copy makes a copy workspace: %d %s, want 410", code, out)
+	}
 	may("abr_direct", "POST", "/api/v0/workspaces/ws_f/close", "")
 	may("abr_direct", "GET", "/api/v0/sessions/s_f", "")
-	may("abr_direct", "POST", "/api/v0/workspaces", `{"folder":"/f/x","machine":"`+reachM2+`"}`)
+	may("abr_direct", "POST", "/api/v0/workspaces", `{"folder":"/f/x","machine":"`+reachM2+`","mode":"direct"}`)
 
 	// An apply is its key's to say, for any workspace: the key of an agent that
 	// works in a copy forbids it, and a Direct agent's does not.

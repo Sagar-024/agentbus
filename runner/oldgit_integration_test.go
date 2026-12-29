@@ -117,8 +117,7 @@ func TestOldCopyRunsNothing(t *testing.T) {
 	if res := r.remount(at, filepath.Join(s.Dir, ".worktrees", "x")); res == nil || res.Refused != copyOldGit {
 		t.Fatalf("a Direct turn in the old copy: %+v, want refused", res)
 	}
-	b, _ := isolation.Get(isolation.Copy)
-	if res := r.isolate(context.Background(), at, b, isolation.Request{ID: s.ID}); res == nil || res.Refused != copyOldGit {
+	if res := r.isolate(at, isolation.Request{ID: s.ID}); res == nil || res.Refused != copyOldGit {
 		t.Fatalf("a turn in the old copy: %+v, want refused", res)
 	}
 	at = oldAttempt(r, queue.Job{ID: "job_2", Kind: queue.KindExec, Turn: "t_2" + u,
