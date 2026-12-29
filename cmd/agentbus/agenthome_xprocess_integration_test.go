@@ -270,8 +270,8 @@ func TestXProcPlantedAgentHomeIsNeverUsed(t *testing.T) {
 	}
 }
 
-// The wall, with real srt (16.7 point 1, 16.5): a Copy turn and a Sandbox
-// turn of an agent whose home is its own read and write that home whole,
+// The wall, with real srt (16.7 point 1, 16.5): a turn in the box
+// of an agent whose home is its own read and write that home whole,
 // cannot read or write another agent's home, and write nothing of the
 // person's config folder for their own harness (its State there is not on
 // their list). It skips where srt cannot run, as inside another sandbox: run
@@ -321,7 +321,7 @@ func TestXProcRealWallAgentHome(t *testing.T) {
 				t.Fatal(err)
 			}
 			var aHome string
-			for _, l := range probeTurnOf(t, x, folder, mode, a) {
+			for _, l := range probeTurnOf(t, x, root, folder, a) {
 				if l.kind == "own" && strings.Contains(l.path, string(filepath.Separator)+"homes"+string(filepath.Separator)+"agents"+string(filepath.Separator)) {
 					aHome = l.path
 					if !l.read || !l.write {
@@ -336,7 +336,7 @@ func TestXProcRealWallAgentHome(t *testing.T) {
 				t.Fatal(err)
 			}
 			sawOwn := false
-			for _, l := range probeTurnOf(t, x, folder, mode, b) {
+			for _, l := range probeTurnOf(t, x, root, folder, b) {
 				switch {
 				case l.kind == "own" && (!l.read || !l.write):
 					t.Errorf("agent B's own %s: read %v write %v, want both", l.path, l.read, l.write)

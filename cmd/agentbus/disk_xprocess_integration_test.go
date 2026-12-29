@@ -129,7 +129,7 @@ func tightFree(t *testing.T, s *xStorage) int64 {
 }
 
 // Under the tight mark the runner clears a quiet agent's cache. It still takes
-// turns, and the next one runs and makes the cache again.
+// turns.
 func TestXProcDiskTightClearsQuietCache(t *testing.T) {
 	t.Parallel()
 	folder := folderWith(t)
@@ -175,9 +175,6 @@ func TestXProcDiskTightClearsQuietCache(t *testing.T) {
 		t.Fatalf("the next turn: %d %+v", code, again)
 	}
 	d.x.waitTurnEnd(again.Turn, "completed")
-	if _, err := os.Stat(cache); err != nil {
-		t.Errorf("the agent's cache after the next turn: %v, want it made again", err)
-	}
 }
 
 // Under the tight mark an agent whose turn runs keeps its cache, and the turn

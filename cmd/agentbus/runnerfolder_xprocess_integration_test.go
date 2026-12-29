@@ -191,9 +191,9 @@ func TestXProcRunnerFolderGoesAlone(t *testing.T) {
 
 // 2. The wall, with real srt: a walled turn of a runner whose folder holds
 // state/ and work/, with control's data folder on its hide list (-hide),
-// reads and writes its own copy, temp and cache, and neither reads nor
+// reads and writes its own scratch, temp and cache, and neither reads nor
 // writes a file in state/, in control's data folder, or in another agent's
-// copy, temp or cache. (One agent's sessions share its cache, #848.) A Copy turn and a Sandbox turn each. It skips where
+// scratch, temp or cache. (One agent's sessions share its cache, #848.) It skips where
 // srt cannot run, as inside another sandbox: run it outside one.
 //
 // No home is checked. The turns run on the tool's own login, and such a turn
@@ -234,67 +234,61 @@ func TestXProcRealWallKeepsTurnsOutOfTheRunnersState(t *testing.T) {
 	}
 
 	// Where a turn's write reaches the host: the runner's folder (its state,
-	// and its copies and caches, a copy's upper layer on Linux), control's
-	// data folder, and the root of turns' temp folders.
+	// and its scratches and caches), control's data folder, and the root of turns' temp folders.
 	tempRoot, _ := filepath.EvalSymlinks(ownEnv(t).Getenv(engine.TurnTempRootVar))
 	hostRoots := []string{real, ctl, tempRoot}
 
-	for _, mode := range []string{"copy"} {
-		t.Run(mode, func(t *testing.T) {
-			// Session A marks its own four folders, which the probe names.
-			if err := os.WriteFile(others, nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			a := probeTurnOf(t, x, folder, mode, "claude")
-			var aOwn []string
-			for _, l := range a {
-				if l.kind == "own" {
-					aOwn = append(aOwn, l.path)
-				}
-			}
-			if len(aOwn) != 3 {
-				t.Fatalf("session A's own folders: %+v, want its copy, temp and cache", a)
-			}
-			// The host check below can see a write a turn makes: A's own, in
-			// its copy and its cache (its temp goes with the turn), is on the
-			// host under hostRoots, where B's would land too (a copy's upper
-			// layer on Linux holds it, the copy itself elsewhere).
-			own := 0
-			for _, c := range filesNamed(t, "probe-mark", hostRoots...) {
-				if c == "own" {
-					own++
-				}
-			}
-			if own < 2 {
-				t.Fatalf("the host holds %d of session A's own writes under %v, want its copy's and its cache's", own, hostRoots)
-			}
-			// Session B, of another agent, probes them, and the marks in state/
-			// and control's folder.
-			list := append([]string{stateMark, ctlMark}, aOwn...)
-			for _, p := range list {
-				if !slices.ContainsFunc(hostRoots, func(r string) bool { return strings.HasPrefix(p, r+string(filepath.Separator)) }) {
-					t.Fatalf("%s is under none of %v, where the host check looks", p, hostRoots)
-				}
-			}
-			if err := os.WriteFile(others, []byte(strings.Join(list, "\n")), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			other := newAgent(t, x, "Other "+mode, mode, "")
-			for _, l := range probeTurnOf(t, x, folder, mode, other) {
-				switch {
-				case l.kind == "own" && (!l.read || !l.write):
-					t.Errorf("%s turn: its own %s: read %v write %v, want both", mode, l.path, l.read, l.write)
-				case l.kind == "other" && l.read:
-					t.Errorf("%s turn: read %s, want it hidden", mode, l.path)
-				}
-			}
-			// A write is judged by the host, not by the probe's answer: on
-			// Linux srt shows a hidden folder as an empty tmpfs, so a write
-			// into it succeeds inside the box and lands nowhere (2026-12-28).
-			for p := range filesNamed(t, "probe-mark.planted", hostRoots...) {
-				t.Errorf("%s turn: a write reached the host at %s", mode, p)
-			}
-		})
+	// Session A marks its own four folders, which the probe names.
+	if err := os.WriteFile(others, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := probeTurnOf(t, x, real, "", newAgent(t, x, "One", "direct", ""))
+	var aOwn []string
+	for _, l := range a {
+		if l.kind == "own" {
+			aOwn = append(aOwn, l.path)
+		}
+	}
+	if len(aOwn) != 3 {
+		t.Fatalf("session A's own folders: %+v, want its scratch, temp and cache", a)
+	}
+	// The host check below can see a write a turn makes: A's own, in
+	// its scratch and its cache (its temp goes with the turn), is on the
+	// host under hostRoots, where B's would land too.
+	own := 0
+	for _, c := range filesNamed(t, "probe-mark", hostRoots...) {
+		if c == "own" {
+			own++
+		}
+	}
+	if own < 2 {
+		t.Fatalf("the host holds %d of session A's own writes under %v, want its scratch's and its cache's", own, hostRoots)
+	}
+	// Session B, of another agent, probes them, and the marks in state/
+	// and control's folder.
+	list := append([]string{stateMark, ctlMark}, aOwn...)
+	for _, p := range list {
+		if !slices.ContainsFunc(hostRoots, func(r string) bool { return strings.HasPrefix(p, r+string(filepath.Separator)) }) {
+			t.Fatalf("%s is under none of %v, where the host check looks", p, hostRoots)
+		}
+	}
+	if err := os.WriteFile(others, []byte(strings.Join(list, "\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := newAgent(t, x, "Other", "direct", "")
+	for _, l := range probeTurnOf(t, x, real, "", other) {
+		switch {
+		case l.kind == "own" && (!l.read || !l.write):
+			t.Errorf("its own %s: read %v write %v, want both", l.path, l.read, l.write)
+		case l.kind == "other" && l.read:
+			t.Errorf("the turn read %s, want it hidden", l.path)
+		}
+	}
+	// A write is judged by the host, not by the probe's answer: on
+	// Linux srt shows a hidden folder as an empty tmpfs, so a write
+	// into it succeeds inside the box and lands nowhere (2026-12-28).
+	for p := range filesNamed(t, "probe-mark.planted", hostRoots...) {
+		t.Errorf("a write reached the host at %s", p)
 	}
 }
 
@@ -304,56 +298,34 @@ type probeLine struct {
 	read, write bool
 }
 
-// probeTurnOf runs one turn of agent in mode in a new session of folder and
-// answers what its probe found: from the folder itself for a direct turn, which
-// lists no changes, and from the turn's changes on control for a turn in a copy.
-func probeTurnOf(t *testing.T, x *xproc, folder, mode, agent string) []probeLine {
+// probeTurnOf runs one turn of agent in a new session of folder, or, for "", in a
+// scratch of its own on the runner whose folder is root, and answers what its
+// probe found.
+func probeTurnOf(t *testing.T, x *xproc, root, folder, agent string) []probeLine {
 	t.Helper()
-	var ref, machine string
-	waitFor(t, "control lists the folder", func() bool {
-		fs := x.folders()
-		if len(fs) == 0 {
-			return false
-		}
-		ref, machine = fs[0].Ref, fs[0].Machine
-		return true
-	})
-	inFolder := filepath.Join(folder, "probe.txt")
-	if mode == "direct" { // an earlier turn's
-		if err := os.Remove(inFolder); err != nil && !os.IsNotExist(err) {
+	body := map[string]any{"agent": agent, "prompt": "probe"}
+	if folder != "" {
+		x.waitFolders(1)
+		f := x.folders()[0]
+		body["folder_ref"], body["machine"] = f.Ref, f.Machine
+		if err := os.Remove(filepath.Join(folder, "probe.txt")); err != nil && !os.IsNotExist(err) { // an earlier turn's
 			t.Fatal(err)
 		}
 	}
-	code, st := x.startTurnX(map[string]any{"folder_ref": ref, "machine": machine, "agent": agent, "prompt": "probe", "mode": mode})
+	code, st := x.startTurnX(body)
 	if code/100 != 2 {
-		t.Fatalf("the %s turn: %d %+v", mode, code, st)
+		t.Fatalf("the turn: %d %+v", code, st)
 	}
 	x.waitTurnEnd(st.Turn, "completed")
-	if mode == "direct" {
-		b, err := os.ReadFile(inFolder)
-		if err != nil {
-			t.Fatalf("the direct turn wrote no probe.txt: %v", err)
-		}
-		return probeLines(t, string(b))
+	at := folder
+	if at == "" {
+		at = filepath.Join(scratchIn(workOf(root)), st.Session)
 	}
-	code, raw := x.get("/api/v0/turns/" + st.Turn + "/changes")
-	var ch struct {
-		Changes []struct {
-			Path    string  `json:"path"`
-			Content *string `json:"content"`
-		} `json:"changes"`
+	b, err := os.ReadFile(filepath.Join(at, "probe.txt"))
+	if err != nil {
+		t.Fatalf("the turn wrote no probe.txt: %v", err)
 	}
-	if code != 200 || json.Unmarshal(raw, &ch) != nil {
-		t.Fatalf("the turn's changes: %d %s", code, raw)
-	}
-	for _, c := range ch.Changes {
-		if c.Path != "probe.txt" || c.Content == nil {
-			continue
-		}
-		return probeLines(t, *c.Content)
-	}
-	t.Fatalf("the %s turn wrote no probe.txt: %s", mode, raw)
-	return nil
+	return probeLines(t, string(b))
 }
 
 // probeLines reads a probe.txt.
