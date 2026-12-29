@@ -36,7 +36,7 @@ func storageRunner(t *testing.T) (*Runner, string) {
 	}
 	r := &Runner{cfg: Config{Engine: eng, Workdir: filepath.Join(work, "copies"), Logf: t.Logf,
 		Storage: &Storage{State: state, Work: work, Store: filepath.Join(state, "events.db"),
-			BlobCache: filepath.Join(state, "blob-cache"), Logs: filepath.Join(state, "logs"), TestFree: func() (int64, error) { return 1, nil }}},
+			Logs: filepath.Join(state, "logs"), TestFree: func() (int64, error) { return 1, nil }}},
 		meter: meter{kick: make(chan struct{}, 1)}}
 	return r, root
 }
@@ -68,7 +68,8 @@ func count(row queue.StorageKind) int {
 }
 
 // Each kind is counted where the runner keeps it: an agent home and a session
-// home by their record, and the old copies as one, by size. A home or a name in
+// home by their record. What a release before 0.7.7 left in the copies' folder is in
+// the whole only, and in no row. A home or a name in
 // work/ with no record is unrecorded, and is left where it is.
 func TestStorageKinds(t *testing.T) {
 	r, root := storageRunner(t)
@@ -102,9 +103,6 @@ func TestStorageKinds(t *testing.T) {
 
 	rep := r.measureStorage(time.Now())
 	r.disk.fill(rep, r.readDisk(), t.Logf)
-	if c := kindOf(t, rep, queue.StorageCopies); c.Count != nil || c.Bytes < 20000 || c.Bytes >= 1<<20 {
-		t.Errorf("copies %+v, want no count, the bytes of what is there, and nothing behind the link", c)
-	}
 	for _, k := range []string{queue.StorageCaches, queue.StorageTemps, queue.StorageStore, queue.StorageLogs} {
 		if c := kindOf(t, rep, k); c.Bytes <= 0 || c.Count != nil {
 			t.Errorf("%s %+v, want bytes and no count", k, c)
@@ -127,8 +125,8 @@ func TestStorageKinds(t *testing.T) {
 	for _, k := range rep.Kinds {
 		sum += k.Bytes
 	}
-	if rep.Bytes < sum {
-		t.Errorf("bytes %d is less than its kinds' %d", rep.Bytes, sum)
+	if rest := rep.Bytes - sum; rest < 20000 || rest >= 1<<20 {
+		t.Errorf("bytes %d, its kinds' %d: want the old copies in the whole, and nothing behind the link", rep.Bytes, sum)
 	}
 	if !rep.Low || rep.DiskFree != 1 || rep.DiskTotal <= 0 || rep.State != queue.DiskFull || rep.Taking == nil || *rep.Taking {
 		t.Errorf("disk: free %d total %d low %v state %q, want the test's free, the disk's total, low and full, taking no turns", rep.DiskFree, rep.DiskTotal, rep.Low, rep.State)

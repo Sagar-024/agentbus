@@ -101,7 +101,7 @@ func (x *xproc) leaveAsEarlier(left *leftByEarlier) {
 
 // TestXProcNoNewCopyAnExistingOneTakesNoTurns: control and a runner of its own, as
 // after an upgrade to 0.7.7 from a release that left a copy and an agent saved
-// in Copy mode. Control's start names the agent. No new copy is made: a workspace of
+// in Copy mode. Control's start says nothing of either. No new copy is made: a workspace of
 // mode copy, a session of the Copy agent on the folder. The copy that exists
 // takes no more turns, and it and the person's folder stay as they were.
 func TestXProcNoNewCopyAnExistingOneTakesNoTurns(t *testing.T) {
@@ -123,9 +123,8 @@ func TestXProcNoNewCopyAnExistingOneTakesNoTurns(t *testing.T) {
 		copyAgents: []ids.AgentID{copier.ID}}
 	x.leaveAsEarlier(left)
 	ws := left.copies[0].ws
-	waitFor(t, "control to say what Copy left", func() bool { return strings.Contains(x.logText(), copiesLeftAgents) })
-	if log := x.logText(); !strings.Contains(log, `agent "Copier" (`+string(copier.ID)+`)`) {
-		t.Fatalf("control's start did not say what Copy left:\n%s", log)
+	if log := x.logText(); strings.Contains(log, "Copy") || strings.Contains(log, "copies.left") {
+		t.Errorf("control's start speaks of what is past:\n%s", log)
 	}
 
 	// No new copy, by the API or by a Copy agent on the folder; nothing made.

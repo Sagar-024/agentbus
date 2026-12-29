@@ -75,14 +75,7 @@ func TestTheCopysPlaceIsSaidOnlyWhileKnown(t *testing.T) {
 		_, _, err := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "claude", AgentID: "claude", Session: ids.SessionID(session), Prompt: "hi", Isolate: true}, Links{})
 		return mustRefuse(t, "a turn", err)
 	}
-	says := func(q *Queue, want bool) {
-		t.Helper()
-		if got, err := q.CopiesLeft(DefaultTeam); err != nil || got != want {
-			t.Errorf("CopiesLeft: %v %v, want %v", got, err, want)
-		}
-	}
 	q, c := open(t)
-	says(q, false)
 	r, err := q.RegisterRunner(DefaultTeam, "studio mac", nil, HashToken(NewID("tok_")), &Capabilities{Wall: testWall(), Machine: conA})
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +84,6 @@ func TestTheCopysPlaceIsSaidOnlyWhileKnown(t *testing.T) {
 	if why := ask(q, first.Session); !strings.Contains(why, left+` "studio mac".`) {
 		t.Errorf("a copy that is there: %q", why)
 	}
-	says(q, true)
 	if why := ask(q, "s_never_ran"); strings.Contains(why, left) {
 		t.Errorf("a session control has no copy of: %q", why)
 	}
@@ -103,11 +95,9 @@ func TestTheCopysPlaceIsSaidOnlyWhileKnown(t *testing.T) {
 	if why := ask(q, first.Session); strings.Contains(why, left) {
 		t.Errorf("a closed copy: %q", why)
 	}
-	says(q, false)
 	if _, err := q.db.Exec(`DELETE FROM jobs WHERE id = 'job_close'`); err != nil {
 		t.Fatal(err)
 	}
-	says(q, true)
 	c.add(2 * RunnerFresh)
 	if err := q.RemoveRunner(DefaultTeam, r.MachineID()); err != nil {
 		t.Fatal(err)
@@ -115,7 +105,6 @@ func TestTheCopysPlaceIsSaidOnlyWhileKnown(t *testing.T) {
 	if why := ask(q, first.Session); strings.Contains(why, left) {
 		t.Errorf("a removed machine: %q", why)
 	}
-	says(q, false)
 }
 
 // A request sent again whose key made a turn before Copy was retired gets that

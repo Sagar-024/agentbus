@@ -223,7 +223,7 @@ func (x *xproc) directWorkspace(f xFolder) string {
 // temps, its cache and what a close had set aside, is the same to the byte
 // after a runner's start, a tight disk, days without use, its session's
 // archive, and a stop. So are control's blobs and the runner's own, which hold
-// what old changes were made of. The report still says what they take.
+// what old changes were made of.
 func TestXProcAnOldCopyIsNeverTouched(t *testing.T) {
 	t.Parallel()
 	folder := folderWith(t)
@@ -288,12 +288,8 @@ func TestXProcAnOldCopyIsNeverTouched(t *testing.T) {
 
 	d.cmd = x.runRunnerAt(x.base, "far", d.real, folder)
 	ok := waitStorage(t, x, "far", "a first walk", func(s *xStorage) bool {
-		b, _ := s.kind("copies")
-		return s.State == "ok" && b > 0
+		return s.State == "ok" && s.Bytes > 0
 	})
-	if b, _ := ok.kind("blob_cache"); b == 0 {
-		t.Error("the report says nothing of the old blobs")
-	}
 	same("a start")
 
 	d.setFree(tightFree(t, ok))

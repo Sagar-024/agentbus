@@ -1461,9 +1461,6 @@ func start(c config) (*service, error) {
 	}
 	clk.step("gateways")
 	svcLog.Printf("service.start mode=%s listen=%s pid=%d", c.modeName(), addr, os.Getpid())
-	if q != nil && saved != nil {
-		sayCopiesLeft(q, saved.List(), c.logf, svcLog.Printf)
-	}
 	// While control was not running no runner could heartbeat: every attempt
 	// gets a lease from now (control alone decides an attempt's end,
 	// runner/lease.go). Here, once the address is held and before anything is
@@ -1755,11 +1752,8 @@ func (s *service) startRunner(c config, self, enrollToken string, svcLog *logfil
 	if c.work != "" {
 		// The runner sizes its own folder and reports it (runner/storage.go).
 		cfg.Storage = &runner.Storage{State: c.home, Work: c.work, Store: c.storePath(),
-			BlobCache: filepath.Join(c.home, cacheDir), Logs: filepath.Join(c.home, "logs")}
+			Logs: filepath.Join(c.home, "logs")}
 		cfg.Storage.TestFree = c.diskFree
-		if builtinProc {
-			cfg.Storage.OldBlobs = []string{filepath.Join(c.builtin.upHome, "blobs")}
-		}
 	}
 	fs := folderSide(c.home, copiesIn(c.work), s.folders, store)
 	cfg.Folders, cfg.FolderSide, cfg.Lender = s.folders, connector.Jobs{Connector: fs, Home: c.userHome}, fs

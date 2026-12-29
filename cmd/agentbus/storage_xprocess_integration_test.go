@@ -148,7 +148,7 @@ func workspaceOf(t *testing.T, x *xproc, session string) string {
 }
 
 // 7. After a turn of an agent with its own home, storage shows the agent's home
-// and its cache, no copy, and the folder made by hand in work/homes/agents/ as
+// and its cache, and the folder made by hand in work/homes/agents/ as
 // unrecorded, which stays.
 func TestXProcStorageReport(t *testing.T) {
 	t.Parallel()
@@ -166,9 +166,6 @@ func TestXProcStorageReport(t *testing.T) {
 		hb, homes := s.kind("agent_homes")
 		return homes == 1 && hb > 0
 	})
-	if b, _ := open.kind("copies"); b != 0 {
-		t.Errorf("copies: %d bytes, want none made", b)
-	}
 	if b, n := open.kind("unrecorded"); n != 1 || b <= 0 {
 		t.Errorf("unrecorded: %d bytes, count %d, want the planted folder", b, n)
 	}

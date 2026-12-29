@@ -101,40 +101,6 @@ func leftOn(db querier, team string, ws ids.WorkspaceID) (string, error) {
 	return name, nil
 }
 
-// CopiesLeft says whether the queue knows of a copy that is still on a machine
-// that is signed in.
-func (q *Queue) CopiesLeft(team string) (bool, error) {
-	rows, err := q.rd.Query(`SELECT id FROM copies WHERE team = ? AND kind IN ('copy', 'worktree') AND closed IS NULL AND removed IS NULL`, team)
-	if err != nil {
-		return false, fmt.Errorf("queue: read copies: %w", err)
-	}
-	var all []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return false, fmt.Errorf("queue: read copies: %w", err)
-		}
-		all = append(all, id)
-	}
-	if err := closeRows(rows); err != nil {
-		return false, fmt.Errorf("queue: read copies: %w", err)
-	}
-	for _, id := range all {
-		w, err := workspaceOf(q.rd, Job{Team: team, Session: id})
-		if err != nil {
-			return false, err
-		}
-		if w == nil || !CopyLeft(w) {
-			continue
-		}
-		if name, err := leftOn(q.rd, team, ids.WorkspaceID(id)); err != nil || name != "" {
-			return err == nil, err
-		}
-	}
-	return false, nil
-}
-
 // CopyAgentRetired is why a new session of an agent saved in Copy mode is
 // refused on a folder. Nothing was made, and the request's key was not used.
 // The agent is never switched to direct for it: a direct agent edits the

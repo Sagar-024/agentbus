@@ -67,21 +67,18 @@ func homeOf(t *testing.T, root, session string) string {
 	return p
 }
 
-// A copy's ignored build output comes with the clone of the folder it was
-// made from (isolation's copy is one clonefile on APFS), and shares its
-// blocks: the walk counts what is the copy's own, so a cloned file counts
-// next to nothing, where its blocks would count it in full.
+// A cloned file shares its blocks with the one it is a clone of: the walk counts
+// what is the file's own, so it counts next to nothing, where its blocks would
+// count it in full.
 func TestWalkCountsClonedFilesByOwnBytes(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("private bytes are read on APFS only")
 	}
 	r, root := storageRunner(t)
-	copies := filepath.Join(root, "work", "copies")
-	ws := "ws_0123456789abcdef"
-	writeRecord(t, copies, ws, "")
+	r.cfg.Scratch = filepath.Join(root, "work", "scratch")
 	src := filepath.Join(root, "work", "source.bin")
 	writeN(t, src, 4<<20)
-	dst := filepath.Join(copies, ws, "build", "out.bin")
+	dst := filepath.Join(r.cfg.Scratch, "0123456789abcdef", "build", "out.bin")
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -89,27 +86,26 @@ func TestWalkCountsClonedFilesByOwnBytes(t *testing.T) {
 		t.Skipf("no clonefile on this disk: %v", err)
 	}
 	rep := r.measureStorage(time.Now())
-	if b := kindOf(t, rep, queue.StorageCopies).Bytes; b >= 1<<20 {
-		t.Errorf("copies %d bytes with a 4 MB clone, want it counted by its own bytes", b)
+	if b := kindOf(t, rep, queue.StorageScratch).Bytes; b >= 1<<20 {
+		t.Errorf("the scratch: %d bytes with a 4 MB clone, want it counted by its own bytes", b)
 	}
 }
 
 // Nothing the runner does on its own touches a copy an older release left: not a
 // start, not days without use, not a disk under its full mark. Its cache, its
 // temps and what a close had set aside stay too. The old blobs stay as well, in
-// the runner's folder and beside it. The report counts them by size only: one row
-// for the copies, one for the blobs, and no row says it cleared any.
+// the runner's folder and beside it. No row of the report holds any of them.
 func TestOldCopiesAndBlobsAreLeftWhole(t *testing.T) {
 	r, root := storageRunner(t)
 	storageControl(t, r)
 	long := time.Now().Add(-400 * 24 * time.Hour)
 	copies, control := filepath.Join(root, "work", "copies"), filepath.Join(t.TempDir(), "blobs")
+	own := filepath.Join(r.cfg.Storage.State, "blob-cache")
 	copyAt(t, copies, "ws_0123456789abcdef", long)
-	writeN(t, filepath.Join(r.cfg.Storage.BlobCache, "ab", "abcd"), 20000)
+	writeN(t, filepath.Join(own, "ab", "abcd"), 20000)
 	writeN(t, filepath.Join(control, "cd", "cdef"), 30000)
-	ageAll(t, long, r.cfg.Storage.BlobCache, control)
-	r.cfg.Storage.OldBlobs = []string{control}
-	read := func() string { return treeOf(t, copies) + treeOf(t, r.cfg.Storage.BlobCache) + treeOf(t, control) }
+	ageAll(t, long, own, control)
+	read := func() string { return treeOf(t, copies) + treeOf(t, own) + treeOf(t, control) }
 	was := read()
 
 	r.cfg.Storage.TestFree = plentyFree
@@ -121,14 +117,9 @@ func TestOldCopiesAndBlobsAreLeftWhole(t *testing.T) {
 	}
 	rep := r.measureStorage(time.Now())
 	r.disk.fill(rep, r.readDisk(), t.Logf)
-	for k, least := range map[string]int64{queue.StorageCopies: 12000, queue.StorageBlobCache: 50000} {
-		if c := kindOf(t, rep, k); c.Bytes < least || c.Count != nil || c.Freed != 0 {
-			t.Errorf("%s: %+v, want at least %d bytes, no count and nothing cleared", k, c, least)
-		}
-	}
-	for _, k := range []string{queue.StorageCaches, queue.StorageUnrecorded} {
-		if c := kindOf(t, rep, k); c.Bytes != 0 {
-			t.Errorf("%s: %+v, want none of the copies' counted there", k, c)
+	for _, k := range rep.Kinds {
+		if k.Freed != 0 || k.Kind != queue.StorageStore && k.Bytes != 0 {
+			t.Errorf("%+v, want nothing of the copies or the blobs, and nothing cleared", k)
 		}
 	}
 }

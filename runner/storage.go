@@ -6,14 +6,13 @@ package runner
 // walk first reads the disk against the runner's marks, and makes room when
 // it is tight (disk.go).
 //
-// Keeping it cheap. A copy can hold hundreds of thousands of files, so a
-// walk of every copy on every report would cost seconds a minute on a busy
-// machine. So:
+// Keeping it cheap. A home or a scratch can hold hundreds of thousands of
+// files, so a walk of each on every report would cost seconds a minute on a
+// busy machine. So:
 //
 //   - The walk runs on a loop of its own, never in a beat: a beat sends the
 //     last walk's figures (caps), whatever the walk costs.
-//   - Each top-level part (a home, a cache, the logs, the copies a release
-//     before 0.7.7 left) keeps the size its last walk found. A walk
+//   - Each top-level part (a home, a cache, the logs) keeps the size its last walk found. A walk
 //     measures a part again only when a job that names it (its
 //     session or agent) ran since, when it is new, or when its size is
 //     older than storageMaxAge. A part whose job is still running is
@@ -48,23 +47,18 @@ import (
 )
 
 // Storage is the runner's own folder, which the runner sizes and reports.
-// Its copies are in Config.Workdir and its homes where the engine keeps
+// Its homes are where the engine keeps
 // them (run.Engine.HomeFolders), all inside Work.
 type Storage struct {
 	// State is the runner's state folder, and Work its work folder.
 	State, Work string
 	// Store is the runner's record, a file in State; its -wal and -shm
-	// files beside it count with it. BlobCache and Logs are folders in
-	// State.
-	Store, BlobCache, Logs string
+	// files beside it count with it. Logs is a folder in State.
+	Store, Logs string
 	// TestFree, when set, is the free space reported for the disk, in
 	// bytes, in place of the disk's own (AGENTBUS_TEST_DISK_FREE), read at
 	// each reading: a test of the marks needs no full disk. Tests only.
 	TestFree func() (int64, error)
-	// OldBlobs are folders outside the runner's that a release before 0.7.7
-	// kept the content of changes in, on this machine: control's, for up's own
-	// runner. They are measured with the blob cache, and only measured.
-	OldBlobs []string
 }
 
 // storageMaxAge is how old a part's size may grow before a walk measures it
@@ -284,8 +278,7 @@ func (r *Runner) measureStorage(now time.Time) *queue.StorageReport {
 	}
 	var total int64
 
-	// The state folder: the store by its files, the blob cache and the
-	// logs, and the rest of it in the whole only.
+	// The state folder: the store by its files, the logs, and the rest of it in the whole only.
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		if fi, err := os.Lstat(s.Store + suffix); err == nil {
 			add(queue.StorageStore, blocksOf(fi), false)
@@ -297,10 +290,6 @@ func (r *Runner) measureStorage(now time.Time) *queue.StorageReport {
 			p := filepath.Join(s.State, e.Name())
 			switch {
 			case p == s.Store || p == s.Store+"-wal" || p == s.Store+"-shm":
-			case p == s.BlobCache:
-				b := size(p, stateName)
-				add(queue.StorageBlobCache, b, false)
-				total += b
 			case p == s.Logs:
 				b := size(p, stateName)
 				add(queue.StorageLogs, b, false)
@@ -311,15 +300,7 @@ func (r *Runner) measureStorage(now time.Time) *queue.StorageReport {
 		}
 	}
 
-	for _, p := range s.OldBlobs {
-		if _, err := os.Lstat(p); err == nil {
-			b := size(p)
-			add(queue.StorageBlobCache, b, false)
-			total += b
-		}
-	}
-
-	// The work folder: the copies, the homes, and what nobody made.
+	// The work folder: the homes, the caches, and what nobody made.
 	unrecorded := func(path string, names ...string) {
 		b := size(path, names...)
 		add(queue.StorageUnrecorded, b, true)
@@ -351,11 +332,9 @@ func (r *Runner) measureStorage(now time.Time) *queue.StorageReport {
 		p := filepath.Join(s.Work, e.Name())
 		switch {
 		case p == r.cfg.Workdir && e.IsDir():
-			// What releases before 0.7.7 left there: its size only. No record
-			// and no file of it is opened, and nothing in it changes.
-			b := size(p)
-			add(queue.StorageCopies, b, false)
-			total += b
+			// No kind of the runner's: in the whole only, as the rest of the
+			// state folder is.
+			total += size(p)
 		case p == r.cfg.Caches && e.IsDir():
 			keys := isolation.AgentCaches(p)
 			subs, _ := os.ReadDir(p)
