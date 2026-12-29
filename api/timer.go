@@ -410,19 +410,19 @@ func (a *API) checkTimerTurn(w http.ResponseWriter, c *caller, body TurnRequest)
 	}
 	switch {
 	case body.Session != "":
-		in, err := a.maySendTo(made.g, body.Session)
+		why, err := a.sendRefusal(made.g, body.Session)
 		if err != nil {
 			a.internal(w)
 			return ag, false
 		}
-		if !in {
-			writeError(w, http.StatusForbidden, turnSendRefused)
+		if why != "" {
+			writeError(w, http.StatusForbidden, why)
 			return ag, false
 		}
 	case body.Folder == "" && body.FolderRef == "":
 		scratch = ids.SessionID(made.g.Session) // some scratch: which one is nothing to the check
 	case !made.g.InFolder && ag.Mode != policy.Copy:
-		writeError(w, http.StatusForbidden, turnSendRefused)
+		writeError(w, http.StatusForbidden, turnSendFolder)
 		return ag, false
 	}
 	return ag, a.mayAskUnboxed(w, &caller{Grant: made.g, limits: made.agentLimits}, scratch, ag)

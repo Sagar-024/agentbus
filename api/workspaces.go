@@ -572,7 +572,7 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 	// beside the asker, in the same copy) or in one its session made; the main
 	// token names any. The
 	// keys it belongs to are recorded on the session, which say whose turns may
-	// send to it (maySendTo), now that asks share one workspace.
+	// send to it (sendRefusal), now that asks share one workspace.
 	c := callerOf(r)
 	if c.step != nil {
 		body.Report = ReportNone // what a step starts reports to its run

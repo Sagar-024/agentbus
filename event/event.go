@@ -726,7 +726,7 @@ type Event struct {
 	AgentKeyID string `json:"agent_key_id,omitempty" doc:"On a turn's events: the id of the key the turn acts with, its agent's own (key_ and 16 hex digits). key_id beside it is the first key of the turn's request tree. Absent before 0.7.3."`
 	// Owners, on session.created: the keys the session belongs to (queue.Owners),
 	// written once, as it is made. A turn may send work to a session when its
-	// agent's key is one of them (api, maySendTo).
+	// agent's key is one of them (api, sendRefusal).
 	Owners []string `json:"owners,omitempty" names:"key,leave" doc:"On session.created: the ids of the keys the session belongs to: the key that opened it and, when a turn did, every key that turn belongs to, its agent's among them. A turn may send work to a session when its agent's key is one of them. Each is left out for a reader whose own key it is not and who may not read it (getKey). Absent before 0.7.6."`
 	// KeyPolicy and KeyVersion, on key.created and key.updated: the key's own
 	// policy as it was written, and its version. The policy is its JSON as one
