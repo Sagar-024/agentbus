@@ -91,8 +91,6 @@ const MaxNote = 2 << 10
 // MaxNotes bounds a session's notes not yet delivered.
 const MaxNotes = 20
 
-var ()
-
 // Note is one note, as a runner gets it.
 type Note struct {
 	ID   int64  `json:"id"`

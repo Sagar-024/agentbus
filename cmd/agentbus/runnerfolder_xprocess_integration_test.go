@@ -256,7 +256,7 @@ func TestXProcSecondUpIsRefusedTheRunnerFolderOfAnother(t *testing.T) {
 	x, up1 := upWithRunnerFolder(t, bin, home, root, "")
 	addr := strings.TrimPrefix(x.base, "http://")
 	waitAnyWall(t, x)
-	copyTurn(t, x, folder)
+	folderTurn(t, x, folder)
 	real, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		t.Fatal(err)
@@ -292,7 +292,7 @@ func TestXProcSecondUpIsRefusedTheRunnerFolderOfAnother(t *testing.T) {
 	if err := os.Remove(filepath.Join(folder, "made.txt")); err != nil {
 		t.Fatal(err)
 	}
-	st := copyTurn(t, x, folder)
+	st := folderTurn(t, x, folder)
 	if b, err := os.ReadFile(filepath.Join(folder, "made.txt")); err != nil || string(b) != "ran" {
 		t.Fatal("the first control's turn did not run after the second up was refused")
 	}
