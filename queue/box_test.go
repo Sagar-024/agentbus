@@ -13,13 +13,13 @@ import (
 // unboxed is a turn of saved agent id in the folder as it is, that asks for no
 // box.
 func unboxed(id, folder string) Spec {
-	return Spec{Harness: "claude", AgentID: "a_1", AgentMode: ModeDirect, AgentBox: policy.BoxNone, Folder: folder, Prompt: id}
+	return Spec{Harness: "claude", AgentID: "a_1", AgentMode: policy.Direct, AgentBox: policy.BoxNone, Folder: folder, Prompt: id}
 }
 
 // takeStart takes r's next job and starts it, and answers both.
 func takeStart(t *testing.T, q *Queue, r Runner) (Job, error) {
 	t.Helper()
-	j, a, ok, _, err := q.Take(r.ID, lease, LaneInteractive)
+	j, a, ok, err := q.Take(r.ID, lease, LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}
@@ -125,7 +125,7 @@ func TestACommandTakesItsCallersBoxAndKey(t *testing.T) {
 	open := turn("a_open", func(*Spec) {})
 	boxed := turn("a_boxed", func(sp *Spec) { sp.AgentBox = "" })
 	copied := turn("a_copied", func(sp *Spec) { sp.Isolate = true })
-	person, _, err := q.CreateKey(DefaultTeam, "mine", false, policy.Spec{}, nil, "h-mine", q.now())
+	person, err := q.CreateKey(DefaultTeam, "mine", policy.Spec{}, nil, "h-mine", q.now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,14 +191,14 @@ func TestACommandDoesNoMoreThanItsCallersKey(t *testing.T) {
 				}
 				links.Chain.By = asker.Turn
 			} else {
-				k, _, err := q.CreateKey(DefaultTeam, "mine", false, policy.Spec{}, nil, "h-mine", q.now())
+				k, err := q.CreateKey(DefaultTeam, "mine", policy.Spec{}, nil, "h-mine", q.now())
 				if err != nil {
 					t.Fatal(err)
 				}
 				key, links, lane = k.ID, Links{KeyID: k.ID}, LaneInteractive
 			}
 			start := func() (Job, error) {
-				j, a, ok, _, err := q.Take(r.ID, lease, lane)
+				j, a, ok, err := q.Take(r.ID, lease, lane)
 				if err != nil || !ok {
 					t.Fatalf("take: %v %v", ok, err)
 				}
@@ -239,7 +239,7 @@ func TestACommandDoesNoMoreThanItsCallersKey(t *testing.T) {
 			if _, err := q.RevokeKey(DefaultTeam, key); err != nil {
 				t.Fatal(err)
 			}
-			if j, _, ok, _, err := q.Take(r.ID, lease, lane); err != nil || ok {
+			if j, _, ok, err := q.Take(r.ID, lease, lane); err != nil || ok {
 				t.Errorf("took %s %v after its caller's key ended", j.ID, err)
 			}
 			if got := get(t, q, last.ID); got.State != Cancelled {
@@ -249,22 +249,32 @@ func TestACommandDoesNoMoreThanItsCallersKey(t *testing.T) {
 	}
 }
 
-// The take reads the wall in SQL, by the same rule as WallOf.
+// The take reads the wall in SQL, by the same rule as WallOf. A scratch's
+// mark is the job's own until its row is made (scratchBoxed): a turn in a
+// scratch asked for with scratch own, whose agent does not ask for no box.
 func TestWallOfInSQL(t *testing.T) {
 	q, _ := open(t)
-	for _, kind := range []string{KindTurn, KindPutAway} {
-		for _, place := range []Spec{{Folder: "/x"}, {Folder: "/x", Isolate: true}, {RepoRef: "fld_0123456789abcdef"}} {
+	for _, kind := range []string{KindTurn, KindRemove} {
+		for _, place := range []Spec{{Folder: "/x"}, {Folder: "/x", Isolate: true}, {RepoRef: "fld_0123456789abcdef"},
+			{Scratch: "s_1", Workspace: "s_1"}, {Scratch: "s_1", Workspace: "s_1", ScratchOwn: true}} {
 			for _, box := range []string{"", "none", "None", "other"} {
 				sp := place
 				sp.AgentBox = box
 				b, _ := json.Marshal(sp)
 				var wall string
-				var inPlace bool
-				if err := q.db.QueryRow(`SELECT `+wallOf+`, `+boxInPlace+` FROM (SELECT ? AS kind, ? AS spec) j`, kind, string(b)).Scan(&wall, &inPlace); err != nil {
+				var inPlace, boxed bool
+				if err := q.db.QueryRow(`SELECT `+wallOf+`, `+boxInPlace+`, `+scratchBoxed("j")+` FROM (SELECT ? AS kind, ? AS spec, '' AS session, ? AS team) j`,
+					kind, string(b), DefaultTeam).Scan(&wall, &inPlace, &boxed); err != nil {
 					t.Fatal(err)
 				}
+				if want := kind == KindTurn && sp.ScratchOwn && box != "none"; boxed != want {
+					t.Errorf("%s %s: SQL says boxed %v, want %v", kind, b, boxed, want)
+				}
+				sp.ScratchBoxed = boxed
 				want := WallOf(kind, sp)
-				if wall != want || inPlace != (want != "" && TurnMode(kind, sp) == ModeDirect) {
+				// In place is in the box and in no copy: a scratch is no copy.
+				inCopy := sp.Isolate || sp.Repo != "" || sp.RepoRef != ""
+				if wall != want || inPlace != (want != "" && !inCopy) {
 					t.Errorf("%s %s: SQL says wall %q, in place %v; WallOf says %q", kind, b, wall, inPlace, want)
 				}
 			}
@@ -286,16 +296,16 @@ func TestAnOlderRunnerGetsNoBoxedTurnInTheFolder(t *testing.T) {
 	copied.Isolate = true
 	for _, sp := range []Spec{unboxed("none", "/none"), copied} {
 		want := makeJob(t, q, sp)
-		if j, _, ok, _, err := q.Take(old.ID, lease, LaneInteractive); err != nil || !ok || j.ID != want.ID {
+		if j, _, ok, err := q.Take(old.ID, lease, LaneInteractive); err != nil || !ok || j.ID != want.ID {
 			t.Fatalf("the older runner took %q %v %v, want the %s turn", j.ID, ok, err, sp.Prompt)
 		}
 	}
-	if j, _, ok, _, _ := q.Take(old.ID, lease, LaneInteractive); ok {
+	if j, _, ok, _ := q.Take(old.ID, lease, LaneInteractive); ok {
 		t.Fatalf("the older runner took %s, a boxed turn in the folder", j.Spec.Prompt)
 	}
 	// The older one lists the level, and still does not stand in the way.
 	broken := capsRunner(t, q, nil, &Capabilities{Machine: conB, Wall: &WallReport{Engine: "srt", Problem: "x", InPlace: true}})
-	if j, _, ok, _, err := q.Take(broken.ID, lease, LaneInteractive); err != nil || !ok || j.ID != waits.ID || j.Spec.Wall != WallCopy {
+	if j, _, ok, err := q.Take(broken.ID, lease, LaneInteractive); err != nil || !ok || j.ID != waits.ID || j.Spec.Wall != WallCopy {
 		t.Fatalf("this build's runner with no wall took %q %v %v, want the boxed turn, to refuse it", j.ID, ok, err)
 	}
 }

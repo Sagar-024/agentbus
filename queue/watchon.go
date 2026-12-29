@@ -4,7 +4,7 @@ package queue
 // to session T". It is the public on (POST /api/v0/ons, 0.6.8): an event kind
 // on the record and a filter, never one turn. Opening a session with a turn's
 // token registers one for the opener (api/on.go, reportBackOn), which is how
-// ask_agent, review_turn and run_command hear back.
+// ask_agent and run_command hear back.
 //
 // When it delivers is its report (his call, 0.6.11: asked work reports back
 // once, when done). OnReportDone, the default: a turn of S that ends is held, not

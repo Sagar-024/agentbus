@@ -27,10 +27,13 @@ func TestAnAgentsBox(t *testing.T) {
 		return got
 	}
 	const agents = "/api/v0/agents"
-	path := agents + "/" + string(send("POST", agents, `,"mode":"direct","box":"none"`, http.StatusCreated, "none", "").ID)
+	made := send("POST", agents, `,"mode":"direct","box":"none"`, http.StatusCreated, "none", "")
+	path := agents + "/" + string(made.ID)
 	send("PUT", path, ``, http.StatusOK, "none", "")
-	send("PUT", path, `,"mode":"copy"`, http.StatusOK, "none", "works in a copy")
-	send("PUT", path, `,"mode":"direct","box":""`, http.StatusOK, "", "Its key kept")
+	// One saved in Copy mode, by a release before 0.7.7, is edited like any.
+	e.copyAgent(t, made.ID)
+	send("PUT", path, `,"mode":"copy"`, http.StatusOK, "none", "")
+	send("PUT", path, `,"box":""`, http.StatusOK, "", "")
 	if resp, _ := do(t, e.req(t, "DELETE", path, nil)); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("remove: %d", resp.StatusCode)
 	}

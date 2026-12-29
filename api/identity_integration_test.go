@@ -21,20 +21,17 @@ func TestPersonAskAndReviewEventIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Saved in Copy mode before Copy was retired; their asks open in the
+	// root's copy, which exists (copyWorkspace).
 	save := func(name, harness string) string {
 		t.Helper()
-		code, raw := as(t, e, token, "POST", "/api/v0/agents", fmt.Sprintf(`{"name":%q,"harness":%q,"access":"subscription","mode":"copy"}`, name, harness))
-		var a struct{ ID string }
-		if code != 201 || json.Unmarshal([]byte(raw), &a) != nil || a.ID == "" {
-			t.Fatalf("save agent: %d %s", code, raw)
-		}
-		return a.ID
+		return string(saveWorker(t, e, fmt.Sprintf(`{"name":%q,"harness":%q,"access":"subscription","mode":"direct"}`, name, harness)).ID)
 	}
 	caller, worker, reviewer := save("caller", "claude"), save("worker", "claude"), save("reviewer", "codex")
-	root := e.firstTurn(t, t.TempDir(), caller, "root", true)
+	root := e.firstTurn(t, t.TempDir(), caller, "root")
 	tok := tokenOf(t, dir, "root")
 	asked, askedSession := callAskAgent(t, e, tok, fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ask_agent","arguments":{"agent":%q,"prompt":"quick"}}}`, worker))
-	review, reviewSession := callAskAgent(t, e, tok, fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"review_turn","arguments":{"agent":%q,"turn":%q}}}`, reviewer, root.Turn))
+	review, reviewSession := callAskAgent(t, e, tok, fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ask_agent","arguments":{"agent":%q,"prompt":"Review PR #1 at commit abc"}}}`, reviewer))
 	release(dir, "root")
 	for _, turn := range []string{root.Turn, asked, review} {
 		waitEnded(t, e, turn)

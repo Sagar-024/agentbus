@@ -63,8 +63,8 @@ func TestAnEventOfNoSessionIsReadByWhatItHolds(t *testing.T) {
 	t.Parallel()
 	x := newSessionRuleEnv(t)
 	withAgents(t, x.env)
-	secret := saveAgentBody(t, x.env, `{"name":"Secret","harness":"claude","access":"subscription","mode":"copy"}`)
-	gone := saveAgentBody(t, x.env, `{"name":"Gone","harness":"claude","access":"subscription","mode":"copy"}`)
+	secret := saveWorker(t, x.env, `{"name":"Secret","harness":"claude","access":"subscription","mode":"direct"}`).ID
+	gone := saveWorker(t, x.env, `{"name":"Gone","harness":"claude","access":"subscription","mode":"direct"}`).ID
 	if code, raw := with(t, x.env, token, "DELETE", "/api/v0/agents/"+string(gone), ""); code != http.StatusNoContent {
 		t.Fatalf("remove: %d %s", code, raw)
 	}

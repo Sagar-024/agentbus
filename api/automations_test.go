@@ -74,7 +74,7 @@ func newAutoEnv(t *testing.T) *autoEnv {
 	t.Helper()
 	x := &autoEnv{timerEnv: newTimerEnv(t), replies: map[string]string{}, held: map[string]heldTurn{}}
 	for _, name := range []string{"Scout", "Steward"} {
-		saveAgent(t, x.env, "POST", "/api/v0/agents", `{"name":"`+name+`","harness":"claude","access":"subscription","mode":"copy"}`)
+		saveWorker(t, x.env, `{"name":"`+name+`","harness":"claude","access":"subscription","mode":"direct"}`)
 	}
 	x.q.ReadReplyWith(func(_, turn string) (string, error) { return x.replies[turn], nil })
 	x.restart(t, nil)
@@ -226,8 +226,8 @@ func (x *autoEnv) finish(t *testing.T, j queue.Job, reply, why string) {
 				f.Reason = queue.ReasonAgent
 			}
 		}
-		if got.Spec.Isolate {
-			f.Workspace = &queue.Workspace{Kind: queue.WorkspaceCopy, Space: got.ID}
+		if got.Spec.FolderRef != "" {
+			f.Workspace = &queue.Workspace{Kind: queue.WorkspaceFolder, FolderRef: got.Spec.FolderRef}
 		}
 		if _, err := x.q.End(x.runner, a.ID, a.Number, f); err != nil {
 			t.Fatal(err)
@@ -250,7 +250,7 @@ func (x *autoEnv) finish(t *testing.T, j queue.Job, reply, why string) {
 		ok := false
 		for _, lane := range []queue.Lane{queue.LaneInteractive, queue.LaneDelegated} {
 			var err error
-			if got, a, ok, _, err = x.q.Take(x.runner, time.Hour, lane); err != nil {
+			if got, a, ok, err = x.q.Take(x.runner, time.Hour, lane); err != nil {
 				t.Fatal(err)
 			} else if ok {
 				break
@@ -472,13 +472,14 @@ func TestAStepAsksWithTheRunsKey(t *testing.T) {
 	}
 }
 
-// copyTurn is a turn of Writer that works in a copy of the folder ref.
-func (x *autoEnv) copyTurn(t *testing.T, ref, m string) Started {
+// folderTurn is a turn of Writer at work in the folder ref, on its machine.
+func (x *autoEnv) folderTurn(t *testing.T, ref, m string) Started {
 	t.Helper()
-	code, st, raw := postTurnBody(t, x.env, fmt.Sprintf(`{"session":%q,"agent":"Writer","prompt":"hi"}`, x.makeSession(t, x.makeWorkspace(t, ref, m, true))))
+	code, st, raw := postTurnBody(t, x.env, fmt.Sprintf(`{"session":%q,"agent":"Writer","prompt":"hi"}`, x.makeSession(t, x.makeWorkspace(t, ref, m, false))))
 	if code != http.StatusAccepted {
 		t.Fatalf("%d %s", code, raw)
 	}
+	x.finish(t, turnJob(t, x.env, st.Turn), "", atWork)
 	return st
 }
 
@@ -504,104 +505,13 @@ steps:
       body: {agent: "{inputs.agent}", folder_ref: "{inputs.folder}", session: "{inputs.session}", prompt: hi, report: "done"}
 `
 
-// A run a turn in a copy starts reaches what that turn does and no more: no
-// folder as it is, no folder of another, no session not its key's, no
-// agent with no box, in scratch below it neither. What it may start is below
-// its session, reports to the run and not to the turn, and says so.
-func TestARunOfACopyTurnStaysInItsReach(t *testing.T) {
-	t.Parallel()
-	x := newAutoEnv(t)
-	x.add(t, askFile)
-	own, m := x.folderRef(t, namedDir(t, "own"))
-	other, _ := x.folderRef(t, namedDir(t, "other"))
-	person := x.makeSession(t, x.makeWorkspace(t, other, m, true))
-	st := x.copyTurn(t, own, m)
-	tok := "tok_" + st.Turn
-	for _, in := range []string{
-		`{"agent":"Open","folder":"` + own + `"}`,
-		`{"agent":"Writer","folder":"` + other + `"}`,
-		`{"agent":"Writer","session":"` + person + `"}`,
-	} {
-		run := x.run(t, tok, "ask", `{"inputs":`+in+`}`)
-		v := x.want(t, run, "failed", "failed")
-		if len(x.stepJobs(t, run, "ask")) != 0 || !strings.Contains(v.Error, "HTTP 40") {
-			t.Errorf("%s: %+v", in, v)
-		}
-	}
-	// The same is so once the turn has ended, which a run outlives.
-	x.r.stopAt = func(point, _ string) bool { return point == pointStarted }
-	late := x.run(t, tok, "ask", `{"inputs":{"agent":"Open","folder":"`+own+`"}}`)
-	if _, err := x.q.Cancel(queue.DefaultTeam, turnJob(t, x.env, st.Turn).ID); err != nil {
-		t.Fatal(err)
-	}
-	x.restart(t, nil)
-	x.want(t, late, "failed", "failed")
-
-	// Asked beside the turn, an agent that has no box works in the turn's own
-	// copy, in the box, as when the turn asks it by hand.
-	st = x.copyTurn(t, own, m)
-	run := x.run(t, "tok_"+st.Turn, "ask", `{"inputs":{"agent":"Open"}}`)
-	if j := x.theTurn(t, run, "ask"); !j.Spec.Isolate || queue.NoBox(j.Kind, j.Spec) || j.Spec.Workspace != turnJob(t, x.env, st.Turn).Spec.Workspace {
-		t.Errorf("out of the copy, or with no box: %+v", j.Spec)
-	}
-
-	ons := len(x.list(t))
-	run = x.run(t, token, "ask", `{"inputs":{"agent":"Open"}}`)
-	x.want(t, run, "working", "working") // the person's own key may
-
-	st = x.copyTurn(t, own, m)
-	run = x.run(t, "tok_"+st.Turn, "ask", `{"inputs":{"agent":"Writer"}}`)
-	x.want(t, run, "working", "working")
-	j := x.theTurn(t, run, "ask")
-	if by, _, err := x.store.SessionOpening(j.Session); err != nil || by.Session != "" || by.MadeIn != st.Session {
-		t.Errorf("opened below %q, made in %q, want below none, made in %q", by.Session, by.MadeIn, st.Session)
-	}
-	if !j.Spec.Isolate || j.Links.Chain == nil || j.Links.Chain.By != st.Turn {
-		t.Errorf("the turn: %+v %+v", j.Spec, j.Links)
-	}
-	if now := len(x.list(t)); now != ons {
-		t.Errorf("%d ons, was %d: the step's turn reports to the caller", now, ons)
-	}
-	// What the step's turn asks is held as the caller's own asks are.
-	if code, raw := with(t, x.env, "tok_"+j.Turn, "POST", "/api/v0/turns", `{"agent":"Open","prompt":"hi","folder_ref":"`+own+`"}`); code != http.StatusForbidden {
-		t.Errorf("from the step's turn: %d %s", code, raw)
-	}
-}
-
-// In scratch, under a copy: the shape the timer's fault had.
-func TestARunInScratchKeepsTheCopysPromise(t *testing.T) {
-	t.Parallel()
-	x := newAutoEnv(t)
-	x.add(t, askFile)
-	own, m := x.folderRef(t, namedDir(t, "own"))
-	st := x.copyTurn(t, own, m)
-	key := turnJob(t, x.env, st.Turn).Spec.AgentKey
-	v := x.made(t, "tok_"+st.Turn, `{"every":"1h","key":"`+key+`","turn":{"agent":"Writer","prompt":"hi"}}`)
-	if x.after(t, time.Hour) == 0 {
-		t.Fatal("no scratch turn")
-	}
-	inScratch := x.turns(t, v.ID)[0]
-	if inScratch.Spec.Scratch == "" {
-		t.Fatalf("not in scratch: %+v", inScratch.Spec)
-	}
-	run := x.run(t, "tok_"+inScratch.Turn, "ask", `{"inputs":{"agent":"Open"}}`)
-	if v := x.want(t, run, "failed", "failed"); !strings.Contains(v.Error, turnUnboxedRefused) {
-		t.Errorf("%+v", v)
-	}
-	run = x.run(t, "tok_"+inScratch.Turn, "ask", `{"inputs":{"agent":"Writer"}}`)
-	below := x.theTurn(t, run, "ask")
-	if under, err := x.store.UnderCopy(below.Session); err != nil || !under {
-		t.Errorf("the step's session is not under the copy: %v %v", under, err)
-	}
-}
-
 // The result goes to the session whose turn started the run, once, as a notice.
 func TestARunsResultIsDeliveredOnce(t *testing.T) {
 	t.Parallel()
 	x := newAutoEnv(t)
 	x.add(t, gapScan)
 	own, m := x.folderRef(t, namedDir(t, "own"))
-	st := x.copyTurn(t, own, m)
+	st := x.folderTurn(t, own, m)
 	run := x.run(t, "tok_"+st.Turn, "gap_scan", `{}`)
 	delivered := func() (out []queue.Job) {
 		for _, j := range x.jobs(t) {
@@ -818,7 +728,7 @@ func TestAStepGoesOnInAnEarlierSession(t *testing.T) {
 	x := newAutoEnv(t)
 	x.add(t, strings.Replace(gapScan, "      agent: Steward\n", "      agent: Scout\n      session: \"{steps.scan.session}\"\n", 1))
 	own, m := x.folderRef(t, namedDir(t, "own"))
-	st := x.copyTurn(t, own, m)
+	st := x.folderTurn(t, own, m)
 	ons := len(x.list(t))
 	run := x.run(t, "tok_"+st.Turn, "gap_scan", `{}`)
 	scan := x.theTurn(t, run, "scan")
@@ -851,7 +761,7 @@ func TestAutomationsRefused(t *testing.T) {
 		{"two of one id", swap("id: file", "id: scan"), "steps[1].id", "another step's id"},
 		{"no such tool", swap("uses: ask_agent", "uses: ask_nobody"), "steps[0].uses", "GET /api/v0/tools"},
 		{"a tool of several calls", swap("uses: ask_agent", "uses: start_agent"), "steps[0].uses", "no tool package"},
-		{"no such input", swap("agent: Scout", "agent: Scout\n      folder: x"), "steps[0].with.folder", "no input of ask_agent"},
+		{"no such input", swap("agent: Scout", "agent: Scout\n      workspace: x"), "steps[0].with.workspace", "no input of ask_agent"},
 		{"an input left out", swap("      agent: Scout\n", ""), "steps[0].with.agent", "is required by ask_agent"},
 		{"an input of another type", swap("agent: Scout", "agent: Scout\n      timeout_minutes: soon"), "steps[0].with.timeout_minutes", "must be a integer"},
 		{"an input out of its bounds", swap("agent: Scout", "agent: Scout\n      timeout_minutes: 999"), "steps[0].with.timeout_minutes", "from 1 to 240"},
@@ -988,18 +898,11 @@ func TestWhatMayBeCalledAgain(t *testing.T) {
 	if !slices.Equal(kept, []string{"stopRun", "stopTurn"}) {
 		t.Errorf("called again with no key: %v", kept)
 	}
-	x := newAutoEnv(t)
-	for _, act := range []string{"update", "discard", "close", "apply"} {
-		path := "/api/v0/workspaces/{inputs.x}/" + act
-		tool := `{"package":"one_tool","kind":"tool","version":1,"title":"T","description":"D.","inputs":{"type":"object","properties":{"x":{"type":"string"}},"required":["x"]},"call":{"method":"POST","path":"` + path + `"}}`
-		code, raw := with(t, x.env, token, "POST", "/api/v0/packages/check", tool)
-		if !strings.Contains(raw, "takes no idempotency_key") {
-			t.Errorf("a tool of %s: %d %s", path, code, raw)
-		}
-		step := callFile(`{method: POST, path: "/api/v0/workspaces/{steps.scan.session}/` + act + `"}`)
-		if code, raw := x.addAs(t, token, step, false); code != http.StatusBadRequest || !strings.Contains(raw, "steps[1].with.path") || !strings.Contains(raw, "takes no idempotency_key") {
-			t.Errorf("a step of %s: %d %s", path, code, raw)
-		}
+	// A route that is no stop and takes no key, which the API has none of now.
+	made := route{method: http.MethodPost, path: "/api/v0/things/{id}/make", op: "makeThing", level: policy.Write, body: struct{}{}}
+	rs[made.method+" "+made.path] = &made
+	if _, bad := packageRoute(rs, toolreg.Run{Method: made.method, Path: made.path}); bad == nil || !strings.Contains(bad.Why, "takes no idempotency_key") {
+		t.Errorf("a route that takes no key: %v, want it refused", bad)
 	}
 }
 
@@ -1030,7 +933,14 @@ func TestAnAnswerIsNoMoreThanItsAction(t *testing.T) {
 // asks is a turn asked for with the token of turn by, in a session of its own.
 func (x *autoEnv) asks(t *testing.T, by, agent string) queue.Job {
 	t.Helper()
-	code, raw := with(t, x.env, "tok_"+by, "POST", "/api/v0/turns", `{"agent":"`+agent+`","prompt":"below `+by+`"}`)
+	// Where the asker works, as an ask with no place opened it before scratch
+	// own became the default for a turn in a scratch: these tests are of what is
+	// below a turn, not of the place.
+	place := ""
+	if turnJob(t, x.env, by).Spec.Scratch != "" {
+		place = `,"scratch":"asker"`
+	}
+	code, raw := with(t, x.env, "tok_"+by, "POST", "/api/v0/turns", `{"agent":"`+agent+`","prompt":"below `+by+`"`+place+`}`)
 	var st Started
 	if code != http.StatusAccepted || json.Unmarshal([]byte(raw), &st) != nil {
 		t.Fatalf("ask as %s: %d %s", by, code, raw)
@@ -1059,7 +969,7 @@ func TestAStoppedRunLeavesNoTurnBelowIt(t *testing.T) {
 		x := newAutoEnv(t)
 		x.add(t, gapScan)
 		own, m := x.folderRef(t, namedDir(t, "own"))
-		caller := x.copyTurn(t, own, m)
+		caller := x.folderTurn(t, own, m)
 		run := x.run(t, "tok_"+caller.Turn, "gap_scan", `{}`)
 		scan := x.theTurn(t, run, "scan")
 		x.finish(t, scan, "a reply", "")
@@ -1067,6 +977,7 @@ func TestAStoppedRunLeavesNoTurnBelowIt(t *testing.T) {
 		grandchild := x.asks(t, child.Turn, "Writer")
 		beside := x.asks(t, caller.Turn, "Writer")
 		file := x.theTurn(t, run, "file")
+		x.finish(t, file, "", atWork)
 		of := x.asks(t, file.Turn, "Writer")
 		before := x.openTurns(t)
 		for _, j := range []queue.Job{child, grandchild, file, of, beside} {
@@ -1142,7 +1053,7 @@ func TestAWaitingDeliveryHoldsBackNothing(t *testing.T) {
 	x := newAutoEnv(t)
 	x.add(t, gapScan)
 	own, m := x.folderRef(t, namedDir(t, "own"))
-	caller := x.copyTurn(t, own, m)
+	caller := x.folderTurn(t, own, m)
 	one := func() string { return x.run(t, "tok_"+caller.Turn, "gap_scan", `{}`) }
 	first, stopped, last := one(), one(), one()
 	full := true
@@ -1194,7 +1105,7 @@ func TestARefusedDeliveryStaysRefused(t *testing.T) {
 	x := newAutoEnv(t)
 	x.add(t, gapScan)
 	own, m := x.folderRef(t, namedDir(t, "own"))
-	caller := x.copyTurn(t, own, m)
+	caller := x.folderTurn(t, own, m)
 	waits, refused := x.run(t, "tok_"+caller.Turn, "gap_scan", `{}`), x.run(t, "tok_"+caller.Turn, "gap_scan", `{}`)
 	asked := 0
 	x.r.deliver = func(r queue.RunResult) (string, error) {
@@ -1471,7 +1382,7 @@ func TestDeliveredResultsAreReadOnce(t *testing.T) {
 	x := newAutoEnv(t)
 	x.add(t, gapScan)
 	own, m := x.folderRef(t, namedDir(t, "own"))
-	caller := x.copyTurn(t, own, m)
+	caller := x.folderTurn(t, own, m)
 	full, tried := map[string]bool{}, map[string]int{}
 	x.r.deliver = func(r queue.RunResult) (string, error) {
 		tried[r.Run]++
@@ -1579,24 +1490,20 @@ func TestAStepMakesNothingOnceItsKeyEnded(t *testing.T) {
 			t.Fatalf("stop: %d %s", code, raw)
 		}
 	}
-	// A run a key started, and one a turn did, for the route that is a turn's alone.
-	stopped, byKey := step(token)
+	stopped, atStop := step(token)
 	stop(stopped)
-	stopped, byTurn := step("tok_upd_live")
-	stop(stopped)
-	_, endedByKey := step(token)
-	_, endedByTurn := step("tok_upd_live")
+	_, atEnd := step(token)
 	if _, err := e.q.RevokeKey(queue.DefaultTeam, adds.ID); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
-		name          string
-		byKey, byTurn *caller
-		code          int
-		why           string
+		name string
+		who  *caller
+		code int
+		why  string
 	}{
-		{"its automation's key ended", endedByKey, endedByTurn, http.StatusForbidden, keyEndedWhy},
-		{"its run was stopped", byKey, byTurn, http.StatusConflict, runOver},
+		{"its automation's key ended", atEnd, http.StatusForbidden, keyEndedWhy},
+		{"its run was stopped", atStop, http.StatusConflict, runOver},
 	} {
 		for i := range routes {
 			rt := &routes[i]
@@ -1614,10 +1521,6 @@ func TestAStepMakesNothingOnceItsKeyEnded(t *testing.T) {
 				if !there {
 					t.Fatal("no request for this route: add one to newWriteRoutes")
 				}
-				who := c.byKey
-				if tc.turnToken {
-					who = c.byTurn
-				}
 				before := x.state()
 				r := httptest.NewRequest(rt.method, tc.path, strings.NewReader(tc.body))
 				if tc.body == "" {
@@ -1628,7 +1531,7 @@ func TestAStepMakesNothingOnceItsKeyEnded(t *testing.T) {
 					r.Header.Set(k, v)
 				}
 				rec := httptest.NewRecorder()
-				e.api.route(rec, r.WithContext(context.WithValue(r.Context(), stepKey{}, who)), who.Grant)
+				e.api.route(rec, r.WithContext(context.WithValue(r.Context(), stepKey{}, c.who)), c.who.Grant)
 				if rec.Code != c.code || !strings.Contains(rec.Body.String(), c.why) {
 					t.Errorf("%d %s, want %d: %s", rec.Code, rec.Body.String(), c.code, c.why)
 				}

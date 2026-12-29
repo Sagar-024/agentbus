@@ -104,7 +104,7 @@ func startAsker(t *testing.T, x *xproc, folder string) string {
 	x.addRunner("far", folder)
 	fs := x.folders()
 	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder_ref": fs[0].Ref,
-		"machine": fs[0].Machine, "prompt": "ask someone", "isolate": false})
+		"machine": fs[0].Machine, "prompt": "ask someone"})
 	if code/100 != 2 || st.Session == "" {
 		t.Fatalf("POST /api/v0/turns: %d %+v", code, st)
 	}

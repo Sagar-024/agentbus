@@ -170,7 +170,7 @@ func TestTurnWaitFromSentToItsJobsEnd(t *testing.T) {
 	}
 	got := waitOn(e, token, made.Turn)
 	untilWaiting(t, e, 1)
-	j, at, ok, _, err := e.q.Take(r.ID, time.Hour, queue.LaneInteractive)
+	j, at, ok, err := e.q.Take(r.ID, time.Hour, queue.LaneInteractive)
 	if err != nil || !ok || j.ID != made.ID {
 		t.Fatalf("take: %v %v", ok, err)
 	}
@@ -210,7 +210,7 @@ func TestTurnWaitOnAMessageOfferedAsANote(t *testing.T) {
 	if _, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "", spec, queue.Links{}); err != nil {
 		t.Fatal(err)
 	}
-	_, at, ok, _, err := e.q.Take(r.ID, time.Hour, queue.LaneInteractive)
+	_, at, ok, err := e.q.Take(r.ID, time.Hour, queue.LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}
@@ -463,7 +463,7 @@ func BenchmarkRecordWithTurnWaits(b *testing.B) {
 			var toks []string
 			for i := 0; i < n; i += MaxTurnWaitsEach {
 				toks = append(toks, fmt.Sprintf("tok_%d", i))
-				if _, _, err := keys.CreateKey(queue.DefaultTeam, fmt.Sprintf("k%d", i), false, policy.Root(), nil, HashOf(toks[len(toks)-1]), time.Now()); err != nil {
+				if _, err := keys.CreateKey(queue.DefaultTeam, fmt.Sprintf("k%d", i), policy.Root(), nil, HashOf(toks[len(toks)-1]), time.Now()); err != nil {
 					b.Fatal(err)
 				}
 			}

@@ -45,6 +45,16 @@ func errorTail(b []byte, cut bool, hide ...string) string {
 	return out
 }
 
+// tailWith is tail with line, the agent's own error line, as its last one when it
+// does not hold it, within ErrorTailMax bytes and ErrorTailLines lines: the start
+// goes first. Both are cleaned already.
+func tailWith(tail, line string) string {
+	if strings.Contains(tail, line) {
+		return tail
+	}
+	return errorTail([]byte(tail+"\n"+line), false)
+}
+
 // errorReason is why a child that exited with code failed, for its
 // run.ended's error: the line of all of b, its stderr as kept, that
 // says so (event.ErrorLine), cleaned as errorLines cleans it, else its exit

@@ -48,7 +48,7 @@ type eventReader struct {
 
 // eventsFor is c's reads of the events a route serves; action is the route's.
 func (a *API) eventsFor(c *caller, action string) *eventReader {
-	return &eventReader{a: a, c: c, action: action, all: policy.Everything(c.Chain) && c.Direct(), sessions: map[string]bool{}, keys: map[string]string{}, turns: map[string]string{}, runs: map[string]string{}, sent: map[string]any{}}
+	return &eventReader{a: a, c: c, action: action, all: policy.Everything(c.Chain) && c.InFolder, sessions: map[string]bool{}, keys: map[string]string{}, turns: map[string]string{}, runs: map[string]string{}, sent: map[string]any{}}
 }
 
 // serves is the event data holds as the caller is sent it, ok false when it may
@@ -141,9 +141,11 @@ type eventGuard func(r *eventReader, e *event.Event) bool
 // facts on the API.
 var eventGuards = map[event.Kind]eventGuard{
 	// A key's own policy, its name and its version.
-	event.KeyCreated: byKey,
-	event.KeyUpdated: byKey,
-	event.KeyRevoked: byKey,
+	event.KeyCreated:    byKey,
+	event.KeyUpdated:    byKey,
+	event.KeyRevoked:    byKey,
+	event.SignInCreated: byKey,
+	event.SignInEnded:   byKey,
 	// It quotes a line of a key's policy and names the keys above the one that
 	// asked, so it is read as those keys are; and it names an object, so that
 	// one's own read is asked too. No route lists refusals: GET /keys/{id} is

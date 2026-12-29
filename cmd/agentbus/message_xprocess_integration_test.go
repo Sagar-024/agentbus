@@ -39,7 +39,7 @@ func TestXProcAskAndAnswerByMessageID(t *testing.T) {
 	chief, builder := save("chief"), save("builder")
 	fs := x.folders()
 	code, root := x.startTurnX(map[string]any{"agent": chief, "folder_ref": fs[0].Ref, "machine": fs[0].Machine,
-		"prompt": "hello", "isolate": true})
+		"prompt": "hello"})
 	if code/100 != 2 || root.Turn == "" || !strings.HasPrefix(root.Message, "m_") {
 		t.Fatalf("start turn: %d %+v", code, root)
 	}

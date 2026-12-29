@@ -21,7 +21,7 @@ func Open(path string, now func() time.Time, owner ids.OwnerID, agents ...string
 	}
 	has, err := q.HasKeys(queue.DefaultTeam)
 	if err == nil && !has {
-		if _, _, err = q.CreateKey(queue.DefaultTeam, "root", false, policy.Root(), nil, "hash-of-the-test-root", q.Now()); err == nil {
+		if _, err = q.CreateKey(queue.DefaultTeam, "root", policy.Root(), nil, "hash-of-the-test-root", q.Now()); err == nil {
 			if err = General(q, owner); err == nil {
 				err = Agents(q, agents...)
 			}

@@ -17,7 +17,7 @@ import (
 
 func madeKey(t *testing.T, q *Queue, name, by string, spec policy.Spec) Key {
 	t.Helper()
-	k, _, err := q.CreateKey(DefaultTeam, name, false, spec, byRef(by), "h-"+name, time.Unix(1_800_000_000, 0))
+	k, err := q.CreateKey(DefaultTeam, name, spec, byRef(by), "h-"+name, time.Unix(1_800_000_000, 0))
 	if err != nil {
 		t.Fatalf("make %s: %v", name, err)
 	}
@@ -124,7 +124,7 @@ func TestAKeyHandsDownOnlyWhatItHas(t *testing.T) {
 	reader := madeKey(t, q, "reader", root.ID, policy.Spec{Allow: lines("read", "createKey")})
 	below := madeKey(t, q, "below", reader.ID, policy.Spec{})
 	var gap *policy.Gap
-	if _, _, err := q.CreateKey(DefaultTeam, "writer", false, policy.Spec{Allow: lines("write")}, byRef(below.ID), "h-w", time.Now()); !errors.As(err, &gap) || gap.Key != reader.ID {
+	if _, err := q.CreateKey(DefaultTeam, "writer", policy.Spec{Allow: lines("write")}, byRef(below.ID), "h-w", time.Now()); !errors.As(err, &gap) || gap.Key != reader.ID {
 		t.Fatalf("a write key below a read key: %v, want a gap at %s", err, reader.ID)
 	}
 	if _, err := q.KeyByHash("h-w"); !errors.Is(err, ErrNotFound) {
@@ -200,60 +200,6 @@ func TestUpdateKey(t *testing.T) {
 	}
 }
 
-// A sign-in's key holds its maker's key in a browser: it acts as that key as
-// it is now, and what is made with it is made by that key, so its end ends
-// nothing. One no key made acts with the root key; with no root key that
-// works one is made above it, the way back in.
-func TestASignInActsAsItsMaker(t *testing.T) {
-	q := keysQueue(t)
-	now := time.Unix(1_800_000_000, 0)
-	root := testRoot(t, q)
-	narrow := madeKey(t, q, "narrow", root.ID, policy.Spec{Forbid: lines("send")})
-	signIn := func(hash, by string) Key {
-		t.Helper()
-		if _, _, err := q.CreateKey(DefaultTeam, "cockpit, Dec 24", true, policy.Root(), byRef(by), hash, now); err != nil {
-			t.Fatal(err)
-		}
-		k, err := q.KeyByHash(hash)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return k
-	}
-	if k := signIn("h-open", ""); k.MadeBy != root.ID || k.Acts != root.ID || !k.SignIn {
-		t.Fatalf("agentbus open's key: %+v, want it to act as the root", k)
-	}
-	k := signIn("h-code", narrow.ID)
-	if k.Acts != narrow.ID || k.Policy.Allow != nil || len(k.Policy.Forbid) != 0 {
-		t.Fatalf("a code's key: %+v, want it to act as its maker with no lines of its own", k)
-	}
-	if !mayDo(t, q, k.ID, "startTurn", "Agent::x") {
-		t.Fatal("the sign-in starts no turn")
-	}
-	if _, err := q.UpdateKey(DefaultTeam, narrow.ID, byRef(root.ID), 1, policy.Spec{Allow: lines("read", "createKey")}, nil, time.Unix(1_800_000_100, 0)); err != nil {
-		t.Fatal(err)
-	}
-	if mayDo(t, q, k.ID, "startTurn", "Agent::x") {
-		t.Error("its maker is narrowed, and the sign-in still starts turns")
-	}
-	made := madeKey(t, q, "from the cockpit", k.ID, policy.Spec{})
-	if made.MadeBy != narrow.ID {
-		t.Fatalf("a key made with the sign-in is made by %s, want %s", made.MadeBy, narrow.ID)
-	}
-	if _, err := q.RevokeKey(DefaultTeam, k.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := q.Live(DefaultTeam, made.ID); err != nil {
-		t.Errorf("the sign-in ended, and what was made with it too: %v", err)
-	}
-	if _, err := q.RevokeKey(DefaultTeam, root.ID); err != nil {
-		t.Fatal(err)
-	}
-	if k := signIn("h-back", ""); k.MadeBy == "" || k.MadeBy == root.ID || k.Acts != k.MadeBy || !mayDo(t, q, k.ID, "createKey", "Key::x") {
-		t.Errorf("agentbus open with every key revoked: %+v, want a root's lines", k)
-	}
-}
-
 // runningTurn makes a turn asked with key and starts it on a runner.
 func runningTurn(t *testing.T, q *Queue, r Runner, key Key) Job {
 	t.Helper()
@@ -268,7 +214,7 @@ func runningTurn(t *testing.T, q *Queue, r Runner, key Key) Job {
 // startNext takes the runner's next job and starts it.
 func startNext(t *testing.T, q *Queue, r Runner) {
 	t.Helper()
-	_, a, ok, _, err := q.Take(r.ID, lease, LaneInteractive)
+	_, a, ok, err := q.Take(r.ID, lease, LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}
@@ -366,7 +312,7 @@ func TestTheEndOfTheAgentsKeyReachesTheNextTurn(t *testing.T) {
 	if !mayDo(t, q, running.Turn, "startTurn", "Agent::x") {
 		t.Error("the running turn lost its lines")
 	}
-	_, _, err := q.CreateKey(DefaultTeam, "late", false, policy.Spec{}, byRef(running.Turn), "h-late", time.Now())
+	_, err := q.CreateKey(DefaultTeam, "late", policy.Spec{}, byRef(running.Turn), "h-late", time.Now())
 	var ended *KeyEnded
 	if !errors.Is(err, ErrMakerRevoked) || !errors.As(err, &ended) || ended.ID != own {
 		t.Errorf("the running turn makes a key: %v, want refused, naming %s", err, own)
@@ -386,7 +332,7 @@ func TestARevokeBeforeTheStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, a, ok, _, err := q.Take(r.ID, lease, LaneInteractive)
+	_, a, ok, err := q.Take(r.ID, lease, LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}
@@ -632,54 +578,6 @@ func TestOpenWork(t *testing.T) {
 	}
 	if all := strings.Join(plan, " | "); !strings.Contains(all, "SEARCH jobs USING INDEX jobs_maker_key") || strings.Contains(all, "SCAN") {
 		t.Errorf("the plan: %s", all)
-	}
-}
-
-// A cockpit sign-in's key takes no policy, whoever asks: its holder acts as the
-// key it holds, a key above it, and would take the lines off again. The error
-// names the key to change.
-func TestASignInTakesNoPolicy(t *testing.T) {
-	q := keysQueue(t)
-	now := time.Unix(1_800_000_000, 0)
-	root := testRoot(t, q)
-	mid := madeKey(t, q, "mid", root.ID, policy.Spec{})
-	k, _, err := q.CreateKey(DefaultTeam, "cockpit, Dec 24", true, policy.Spec{}, byRef(mid.ID), "h-browser", now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for who, by := range map[string]string{"itself": k.ID, "the key it holds": mid.ID, "the root": root.ID} {
-		_, err := q.UpdateKey(DefaultTeam, k.ID, byRef(by), 1, policy.Spec{Forbid: lines("permissions")}, nil, now)
-		var signIn *SignInKeyPolicy
-		if !errors.As(err, &signIn) || signIn.Holds != mid.ID {
-			t.Errorf("changed by %s: %v, want refused, naming %s", who, err, mid.ID)
-		}
-	}
-	if got, err := q.Key(DefaultTeam, k.ID); err != nil || got.Version != 1 || len(got.Policy.Forbid) != 0 {
-		t.Errorf("after the refusals: %+v %v", got, err)
-	}
-}
-
-// A sign-in's row that holds lines all the same, or some that cannot be read,
-// binds what is made with it: it then acts as itself, and not as its maker.
-func TestASignInsStoredLinesBindWhatItMakes(t *testing.T) {
-	for col, reads := range map[string]bool{`{"allow":[{"action":"read"},{"action":"createKey"}]}`: true, `{"forbid":[null]}`: false} {
-		q := keysQueue(t)
-		root := testRoot(t, q)
-		k, _, err := q.CreateKey(DefaultTeam, "cockpit, Dec 24", true, policy.Spec{}, byRef(root.ID), "h-browser", time.Unix(1_800_000_000, 0))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := q.db.Exec(`UPDATE api_keys SET policy = ? WHERE id = ?`, col, k.ID); err != nil {
-			t.Fatal(err)
-		}
-		if got, err := q.Key(DefaultTeam, k.ID); err != nil || got.Acts != k.ID {
-			t.Errorf("%s: it acts as %s (%v), want itself", col, got.Acts, err)
-		}
-		made := madeKey(t, q, "from the browser", k.ID, policy.Spec{})
-		if made.MadeBy != k.ID || mayDo(t, q, made.ID, "startTurn", "Agent::x") || mayDo(t, q, made.ID, "getVersion", "") != reads {
-			t.Errorf("%s: a key it makes is made by %s; starts turns %v, reads %v", col, made.MadeBy,
-				mayDo(t, q, made.ID, "startTurn", "Agent::x"), mayDo(t, q, made.ID, "getVersion", ""))
-		}
 	}
 }
 

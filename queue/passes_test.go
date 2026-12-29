@@ -15,7 +15,7 @@ import (
 func TestPassesInSQL(t *testing.T) {
 	q, _ := open(t)
 	var jobs []Job
-	for _, kind := range []string{KindTurn, KindExec, KindDiscard, KindUpdate, KindClose, KindPutAway, KindRemove} {
+	for _, kind := range []string{KindTurn, KindExec, KindRemove} {
 		for _, name := range []string{"", "claude", harness.Shell} {
 			for _, scratch := range []ids.SessionID{"", "s_1"} {
 				for _, session := range []string{"", "s_1", "s_2"} {
@@ -63,7 +63,7 @@ func commandTurn(t *testing.T, q *Queue, asking Job) Job {
 	t.Helper()
 	s := asking.Spec
 	return laneTurn(t, q, Spec{Harness: harness.Shell, Access: harness.None, Session: ids.SessionID(NewID("s_")), Workspace: s.Workspace, Scratch: s.Scratch,
-		FolderRef: s.FolderRef, Machine: s.Machine, Isolate: s.Isolate}, asked(asking.Session, asking.Turn, asking.Session, 1))
+		FolderRef: s.FolderRef, Machine: s.Machine}, asked(asking.Session, asking.Turn, asking.Session, 1))
 }
 
 func laneTurn(t *testing.T, q *Queue, sp Spec, l Links) Job {
@@ -90,71 +90,60 @@ func waitsBehind(t *testing.T, q *Queue, what string, j Job, want ...string) {
 // A command waits for the turn that handed it over. While it runs, a turn the
 // person sends to that session passes it, and so does a result an agent's work
 // brings there. A second command waits, and a close. The same once control has
-// started again. In a copy and in a folder as it is.
+// started again.
 func TestATurnPassesACommand(t *testing.T) {
-	for _, isolate := range []bool{true, false} {
-		_, c := open(t)
-		path := filepath.Join(t.TempDir(), "jobs.db")
-		q, err := openRooted(path, c.now, "own_0123456789abcdef")
-		if err != nil {
-			t.Fatal(err)
+	_, c := open(t)
+	path := filepath.Join(t.TempDir(), "jobs.db")
+	q, err := openRooted(path, c.now, "own_0123456789abcdef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rn := setAtOnce(t, q, capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conA}), 8)
+	place := Spec{Harness: "claude", AgentID: "a_1", FolderRef: refX, Machine: conA, Workspace: "ws_1", Session: "s_1"}
+	asking := laneTurn(t, q, place, Links{})
+	_, aa := startTaken(t, q, rn)
+	cmd := commandTurn(t, q, asking)
+	waitsBehind(t, q, "the command", cmd, asking.ID)
+	if got := takes(t, q, rn); got != "" {
+		t.Fatalf("took %s beside the turn that asked", got)
+	}
+	endTurn(t, q, rn, aa, Finish{Status: Finished})
+	cj, ca := startTaken(t, q, rn)
+	if cj.ID != cmd.ID {
+		t.Fatalf("took %s, want the command", cj.ID)
+	}
+	result := Links{ResultOf: &ResultOf{Job: asking.ID, Kind: KindTurn}}
+	for name, l := range map[string]Links{"the person's turn": {}, "a result": result} {
+		next := laneTurn(t, q, place, l)
+		waitsBehind(t, q, name, next)
+		j, a := startTaken(t, q, rn)
+		if j.ID != next.ID {
+			t.Fatalf("took %s, want %s", j.ID, name)
 		}
-		withRecord(t, q)
-		rn := setAtOnce(t, q, capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conA}), 8)
-		place := Spec{Harness: "claude", AgentID: "a_1", FolderRef: refX, Machine: conA, Isolate: isolate, Workspace: "ws_1", Session: "s_1"}
-		asking := laneTurn(t, q, place, Links{})
-		_, aa := startTaken(t, q, rn)
-		cmd := commandTurn(t, q, asking)
-		waitsBehind(t, q, "the command", cmd, asking.ID)
-		if got := takes(t, q, rn); got != "" {
-			t.Fatalf("took %s beside the turn that asked", got)
-		}
-		endTurn(t, q, rn, aa, Finish{Status: Finished})
-		cj, ca := startTaken(t, q, rn)
-		if cj.ID != cmd.ID {
-			t.Fatalf("took %s, want the command", cj.ID)
-		}
-		result := Links{ResultOf: &ResultOf{Job: asking.ID, Kind: KindTurn}}
-		for name, l := range map[string]Links{"the person's turn": {}, "a result": result} {
-			next := laneTurn(t, q, place, l)
-			waitsBehind(t, q, name, next)
-			j, a := startTaken(t, q, rn)
-			if j.ID != next.ID {
-				t.Fatalf("isolate %v: took %s, want %s", isolate, j.ID, name)
-			}
-			endTurn(t, q, rn, a, Finish{Status: Finished})
-		}
-		second := commandTurn(t, q, asking)
-		if err := q.Close(); err != nil {
-			t.Fatal(err)
-		}
-		if q, err = openRooted(path, c.now, "own_0123456789abcdef"); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { q.Close() })
-		withRecord(t, q)
-		waitsBehind(t, q, "a second command", second, cmd.ID)
-		next := laneTurn(t, q, place, Links{})
-		waitsBehind(t, q, "the person's turn after a restart", next)
-		if j, a := startTaken(t, q, rn); j.ID != next.ID {
-			t.Fatalf("took %s, want the person's turn", j.ID)
-		} else {
-			endTurn(t, q, rn, a, Finish{Status: Finished})
-		}
-		if isolate {
-			cl, _, err := q.CloseWorkspace(DefaultTeam, "ws_1", conA, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			waitsBehind(t, q, "a close", cl, cmd.ID, second.ID)
-		}
-		if got := takes(t, q, rn); got != "" {
-			t.Fatalf("took %s beside the running command", got)
-		}
-		endTurn(t, q, rn, ca, Finish{Status: Finished})
-		if j, _ := startTaken(t, q, rn); j.ID != second.ID {
-			t.Fatalf("took %s, want the second command", j.ID)
-		}
+		endTurn(t, q, rn, a, Finish{Status: Finished})
+	}
+	second := commandTurn(t, q, asking)
+	if err := q.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if q, err = openRooted(path, c.now, "own_0123456789abcdef"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { q.Close() })
+	waitsBehind(t, q, "a second command", second, cmd.ID)
+	next := laneTurn(t, q, place, Links{})
+	waitsBehind(t, q, "the person's turn after a restart", next)
+	if j, a := startTaken(t, q, rn); j.ID != next.ID {
+		t.Fatalf("took %s, want the person's turn", j.ID)
+	} else {
+		endTurn(t, q, rn, a, Finish{Status: Finished})
+	}
+	if got := takes(t, q, rn); got != "" {
+		t.Fatalf("took %s beside the running command", got)
+	}
+	endTurn(t, q, rn, ca, Finish{Status: Finished})
+	if j, _ := startTaken(t, q, rn); j.ID != second.ID {
+		t.Fatalf("took %s, want the second command", j.ID)
 	}
 }
 

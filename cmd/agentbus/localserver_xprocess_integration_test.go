@@ -201,7 +201,7 @@ func TestXProcALocalServerIsCalledByTheTurnsRunner(t *testing.T) {
 	p := newDeskProxy(t, x.base)
 	x.addRunnerVia(p.srv.URL, "far", t.TempDir())
 	f.fs = x.folders()
-	st, rep := f.turn(t, "copy")
+	st, rep := f.turn(t, "direct")
 	if n := d.got.Load(); n != 0 {
 		t.Fatalf("%d requests reached the server before a turn listed its tools", n)
 	}
@@ -256,8 +256,8 @@ func TestXProcALocalServerIsCalledByTheTurnsRunner(t *testing.T) {
 
 	// A key that only reads lists only the reading tools, and its call of another
 	// is refused before a runner hears of it.
-	reader := f.agent(t, "Reader", "copy", map[string]any{"allow": []any{map[string]any{"action": "read"}}})
-	st, rep = f.turnOf(t, reader, "copy")
+	reader := f.agent(t, "Reader", "direct", map[string]any{"allow": []any{map[string]any{"action": "read"}}})
+	st, rep = f.turnOf(t, reader, "direct")
 	tok, was = rep.ToolsToken, d.got.Load()
 	if got := deskLists(t, x.base, tok); len(got) != 3 || hasName(got, "shout") {
 		t.Errorf("a reading agent lists %v", got)
@@ -283,7 +283,7 @@ func TestXProcTheRunnerGoesAwayDuringALocalCall(t *testing.T) {
 	f, d := deskFixture(t)
 	runner := f.x.startRunner(f.x.base, "far", t.TempDir())
 	f.fs = f.x.folders()
-	st, rep := f.turn(t, "copy")
+	st, rep := f.turn(t, "direct")
 	deskLists(t, f.x.base, rep.ToolsToken)
 	done := make(chan string, 1)
 	go func() {
@@ -324,7 +324,8 @@ func localCallGoesNoFurther(t *testing.T, keyEnds bool) {
 	t.Helper()
 	f, d := deskFixture(t)
 	x := f.x
-	saveAgentOf(t, x, "Copier", "copy")
+	// Direct: a step's turn on a folder makes no copy (Copy is retired).
+	saveAgentOf(t, x, "Copier", "direct")
 	x.addRunner("far", t.TempDir())
 	f.fs = x.folders()
 	file := `package: at_desk

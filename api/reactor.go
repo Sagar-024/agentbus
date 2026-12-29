@@ -957,7 +957,7 @@ func (a *API) serveCall(ctx context.Context, who *caller, c filledCall) (code in
 	if c.body != nil {
 		r.Header.Set("Content-Type", "application/json")
 	}
-	a.noteKeyUse(who.step.key)
+	a.noteKeyUse(who.step.key, "")
 	a.route(rec, r, who.Grant)
 	if rec.code == 0 {
 		rec.code = http.StatusOK
@@ -970,7 +970,7 @@ func (a *API) serveCall(ctx context.Context, who *caller, c filledCall) (code in
 // secret nothing here sees. why says that it failed: of the
 // service's, text is its words.
 func (a *API) serveTool(ctx context.Context, who *caller, c filledCall) (text string, why reason) {
-	a.noteKeyUse(who.step.key)
+	a.noteKeyUse(who.step.key, "")
 	var rec integration.Record
 	there := false
 	if a.cfg.Integrations != nil {
@@ -980,7 +980,18 @@ func (a *API) serveTool(ctx context.Context, who *caller, c filledCall) (text st
 		return "", because(event.WhyNotFound, "the integration "+c.service+" is not added here; POST /api/v0/integrations adds it")
 	}
 	name := integration.ToolName(rec.Name, c.tool)
+	r, err := http.NewRequestWithContext(context.WithValue(ctx, callerKey{}, who), http.MethodPost, "/", http.NoBody)
+	if err != nil {
+		return "", because(event.WhyFailed, "the call could not be made")
+	}
 	tool, served := rec.ServedTool(name)
+	if !served && a.readAgain(r, name) {
+		// Its package offers it, and the service lists it now (readAgain).
+		if now, kept := a.cfg.Integrations.Get(c.service); kept {
+			rec = now
+			tool, served = rec.ServedTool(name)
+		}
+	}
 	if !served {
 		res, known, err := a.unserved(who, name)
 		switch {
@@ -995,10 +1006,6 @@ func (a *API) serveTool(ctx context.Context, who *caller, c filledCall) (text st
 		if _, bad := inputValues(schema, c.with); bad != "" {
 			return "", because(event.WhyRefused, c.service+"/"+c.tool+": "+bad)
 		}
-	}
-	r, err := http.NewRequestWithContext(context.WithValue(ctx, callerKey{}, who), http.MethodPost, "/", http.NoBody)
-	if err != nil {
-		return "", because(event.WhyFailed, "the call could not be made")
 	}
 	res := a.runIntegration(r, servedTool{def: toolreg.Tool{Name: name, Run: toolreg.Run{Integration: rec.Name}}}, c.with)
 	switch {

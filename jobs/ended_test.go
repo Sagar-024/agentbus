@@ -37,7 +37,7 @@ func endTurn(t *testing.T, q *queue.Queue, r queue.Runner, status, reason string
 	if _, _, err := q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi"}, queue.Links{}); err != nil {
 		t.Fatal(err)
 	}
-	jb, a, ok, _, err := q.Take(r.ID, testLease, queue.LaneInteractive)
+	jb, a, ok, err := q.Take(r.ID, testLease, queue.LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: ok=%v err=%v", ok, err)
 	}
@@ -191,16 +191,13 @@ func TestQueuedTurnStoppedEnds(t *testing.T) {
 	}
 }
 
-// A turn stopped before it started (here while still queued; on a runner,
-// while its copy was being made) has no turn.started. Its turn.ended names the
-// workspace control gave its job, so the put-away its end queues for an asked
-// or forked workspace finds it (store.EventsOfKind). Before, the end named no
-// workspace, its put-away was never queued, and the asked workspace was
-// neither put away nor kept (12-16, TestXProcStoppedAskIsPutAway).
+// A turn stopped before it started has no turn.started. Its turn.ended names the
+// workspace control gave its job, so what reads the end finds where it was to run
+// (store.EventsOfKind).
 func TestTurnStoppedBeforeItStartedNamesItsWorkspace(t *testing.T) {
 	q, st := openQS(t)
 	const ws = ids.WorkspaceID("ws_a000000000000001")
-	j, _, err := q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi", Workspace: ws, Isolate: true, Asked: true}, queue.Links{})
+	j, _, err := q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi", Workspace: ws}, queue.Links{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +215,7 @@ func TestTurnStoppedBeforeItStartedNamesItsWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(evs) != 1 || evs[0].Turn != j.Turn || evs[0].Workspace != string(ws) {
-		t.Fatalf("turn.ended as the put-away reads it: %+v, want turn %s in workspace %s", evs, j.Turn, ws)
+		t.Fatalf("turn.ended: %+v, want turn %s in workspace %s", evs, j.Turn, ws)
 	}
 }
 
@@ -278,7 +275,7 @@ func TestTurnEndedCarriesEndNumber(t *testing.T) {
 	if _, _, err := q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "again", Session: ids.SessionID(session)}, queue.Links{}); err != nil {
 		t.Fatal(err)
 	}
-	jb, a, ok, _, err := q.Take(r.ID, testLease, queue.LaneInteractive)
+	jb, a, ok, err := q.Take(r.ID, testLease, queue.LaneInteractive)
 	if err != nil || !ok || jb.ID != first.ID {
 		t.Fatalf("take: %s ok=%v err=%v", jb.ID, ok, err)
 	}

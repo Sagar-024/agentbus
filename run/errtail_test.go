@@ -296,3 +296,19 @@ func TestErrorReasonSaysWhoseItIs(t *testing.T) {
 		}
 	}
 }
+
+// The line our words replace is the tail's last, once, and the tail keeps its bounds.
+func TestTailWithKeepsTheLineWithinItsBounds(t *testing.T) {
+	for _, c := range [][3]string{{"", "why", "why"}, {"a\nb", "why", "a\nb\nwhy"}, {"a\nwhy\nb", "why", "a\nwhy\nb"}} {
+		if got := tailWith(c[0], c[1]); got != c[2] {
+			t.Errorf("tailWith(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+	got := tailWith(strings.Repeat("x\n", ErrorTailLines), "why")
+	if n := len(strings.Split(got, "\n")); n > ErrorTailLines || !strings.HasSuffix(got, "\nwhy") {
+		t.Errorf("a full tail: %d lines, %q", n, got)
+	}
+	if got := tailWith(strings.Repeat("y", ErrorTailMax), "why"); len(got) > ErrorTailMax || !strings.HasSuffix(got, "why") {
+		t.Errorf("a long tail: %d bytes", len(got))
+	}
+}

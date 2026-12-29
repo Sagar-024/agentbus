@@ -12,12 +12,6 @@ package queue
 //	on a time that comes -> start a saved turn (timer.go): POST /api/v0/ons.
 //	on a time that comes, or turn.completed of any turn a filter names ->
 //	   start a run of an automation (starts.go): made with the automation.
-//	on <a kind on the record> -> queue a job (recordon.go), such as the
-//	   built-in put-away of a workspace whose work was applied or discarded.
-//
-// This is what today's delivery already does (asked.go, Deliver); the on row
-// generalises it so later events (apply, before-apply) are the same
-// primitive with another event, not another mechanism.
 //
 // An on over one turn is one-shot: it fires once, when its subject turn ends,
 // and is then off. An on over a session repeats until it is removed, and may
@@ -33,12 +27,10 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/ids"
-	"github.com/staysup/agentbus/workspace"
 )
 
 // OnTurnCompleted is the turn's event: the subject turn has ended. Its action
-// is to deliver the turn's reply. The other events an on may watch are kinds
-// on the record (RecordEvents, recordon.go), whose action is to queue a job.
+// is to deliver the turn's reply.
 const OnTurnCompleted = "turn.completed"
 
 // OnCommandEnded is a command's event: the subject command (an exec job, by
@@ -48,7 +40,7 @@ const OnTurnCompleted = "turn.completed"
 const OnCommandEnded = "command.ended"
 
 // Delivers says an on of event delivers a result to a session (a turn's or a
-// command's), as opposed to one over a kind on the record, which queues a job.
+// command's).
 func Delivers(event string) bool { return event == OnTurnCompleted || event == OnCommandEnded }
 
 // ErrUnknownEvent: RegisterOn was given an event it does not know. Caught at
@@ -64,6 +56,9 @@ type Maker struct {
 	// Key: the API key that registered it, when no turn did. A delivery it
 	// makes is made by its maker (Links.MadeBy, Ref).
 	Key string `json:"key,omitempty"`
+	// SignIn: the cockpit sign-in of Key it was registered through, "" for none.
+	// For the record alone: it owns and decides nothing.
+	SignIn string `json:"signin,omitempty"`
 	// from is what else caused what it makes, such as the run a step is of. Kept
 	// as what the on carries (carries.go), and set by MakerOf alone.
 	from Cause
@@ -73,6 +68,12 @@ type Maker struct {
 // is the one way to a Maker outside this package (TestAllWorkCarriesItsRuns).
 func MakerOf(c Cause, session, turn, key string) Maker {
 	return Maker{Session: session, Turn: turn, Key: key, from: c}
+}
+
+// Through is m, asking through sign-in signIn of its key, "" for none.
+func (m Maker) Through(signIn string) Maker {
+	m.SignIn = signIn
+	return m
 }
 
 // Ref is who made it, by id: its turn, else its key.
@@ -387,16 +388,16 @@ func (q *Queue) ListOns(team string) ([]On, error) {
 // is false for a session the record places in no workspace.
 type DeliverTo struct {
 	Workspace, FolderRef, Machine string
-	// Folders, in place of FolderRef, for a workspace with several folders.
-	Folders []workspace.Place
+	// Isolate: the workspace is an old copy, so nothing is delivered there
+	// (WorksInCopy).
 	Isolate bool
-	// Fork: the workspace is made from another workspace's copy (Spec.Fork).
-	Fork *Fork
-	// Asked: AgentBus made the workspace for an asked session.
-	Asked bool
 	// Scratch, for a session with no working folder: the session whose scratch
-	// it runs in (Spec.Scratch). Workspace is then that session's id.
+	// it runs in (Spec.Scratch). Workspace is then that session's id, and
+	// Machine the one the scratch was put on as it was made, if any.
 	Scratch ids.SessionID
+	// ScratchOwn: that scratch was asked for with scratch own (Spec.ScratchOwn).
+	// A delivery can be the first turn there, which marks the scratch.
+	ScratchOwn bool
 }
 
 func (q *Queue) FireOns(team string, ended func(turn string) (bool, error), to func(session string) (DeliverTo, bool, error), name func(id string) string, agent AgentOf) (int, error) {
@@ -486,11 +487,3 @@ func (q *Queue) FireOns(team string, ended func(turn string) (bool, error), to f
 	}
 	return n, nil
 }
-
-// An asked session is not closed here. Closing it (which retires its workspace
-// copy) safely needs more than a delivered turn's change count: the session
-// must be an asked one, every turn ended, with no unapplied changes anywhere
-// (an unreadable diff counts as changes) and no reply still owed to it.
-// Deciding that from one turn in the delivery sweep closed sessions that had
-// changes or pending replies, so it is a separate "safe to retire" check, a
-// follow-up with those cases as its tests. Until then nothing auto-closes.

@@ -12,10 +12,8 @@ import (
 // the two to one answer.
 
 // HandedOver says j is a command an agent's turn handed over (run_command). It
-// only runs in its workspace: its end says nothing of the copy, and what it wrote
-// is recorded by the next turn's end (applied.Fold.CommandStarted). A person's
-// "!" line is none, nor is a command of an automation's step: each is a turn of
-// its session, and records its changes. An exec job, a command of a build before
+// only runs in its workspace. A person's "!" line is none, nor is a command of an
+// automation's step: each is a turn of its session. An exec job, a command of a build before
 // 0.6.10, which nothing makes any more, was always one.
 func HandedOver(j Job) bool {
 	return j.Kind == KindExec || j.Kind == KindTurn && isCommand(j.Spec) && j.Links.Step == nil && j.Links.AskedBy() != ""
@@ -25,8 +23,7 @@ func HandedOver(j Job) bool {
 // of it: j is a turn that runs an agent, and o is a command a turn handed over.
 // So the person can talk to a session while its long command runs. Nothing else
 // passes anything: a command waits for every turn and command ahead of it, and
-// a discard, an update, a close, a put-away or a removal for a command too,
-// since it changes or removes the files under it. In one session nothing passes
+// a removal for a command too, since it removes the files under it. In one session nothing passes
 // either: a session runs one turn at a time (run/slots.go). In a scratch the
 // next turn waits, as in 0.7.5.
 func Passes(j, o Job) bool {

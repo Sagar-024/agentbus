@@ -208,7 +208,7 @@ func forbiddenSites(t *testing.T) map[string]string {
 					}
 				case *ast.ReturnStmt:
 					switch name {
-					case "agentLimits.route", "agentLimits.refusal":
+					case "agentLimits.route", "agentLimits.refusal", "API.sendRefusal":
 						if len(n.Results) > 0 {
 							if lit, ok := n.Results[0].(*ast.BasicLit); !ok || lit.Value != `""` {
 								add(n, n.Results[0])
@@ -268,13 +268,23 @@ var agentRefusals = map[string]string{
 	`API.updateKey: "only the key itself, or a key above it, changes its policy"`: limOwn,
 	`API.updateKey: "only the root key changes its own policy"`:                   limOwn,
 	// Asking and its results.
-	`API.askChecks: msg`:                           limPass,
-	`API.askChecks: turnSendRefused`:               limWhere, // its own session, and its key's
-	`API.firstTurn: turnSendRefused`:               limWhere, // the same, on the session it opens
-	`API.checkTimerTurn: turnSendRefused`:          limWhere, // the same, on a timer a turn makes
+	`API.askChecks: msg`:      limPass,
+	`API.askChecks: why`:      limPass, // sendRefusal's
+	`API.checkTimerTurn: why`: limPass, // sendRefusal's, on a timer a turn makes
+	// Its own session, and its key's (sendRefusal): each says the one rule.
+	`API.sendRefusal: turnSendRefused`:             limWhere,
+	`API.sendRefusal: turnSendNoSession`:           limWhere,
+	`API.sendRefusal: turnSendNoOwner`:             limWhere,
+	`API.sendRefusal: turnSendNotKeys`:             limWhere,
+	`API.sendRefusal: turnSendCopy`:                limWhere,
+	`API.sendRefusal: turnSendFolder`:              limWhere,
+	`API.firstTurn: turnSendFolder`:                limWhere, // the same, on the session it opens
+	`API.checkTimerTurn: turnSendFolder`:           limWhere, // the same, on a timer a turn makes
 	`API.timerCaller: "the timer's key has ended"`: limBrake,
 	// A copy's promise: no turn it asks for in scratch goes without the box.
 	`API.mayAskUnboxed: turnUnboxedRefused`: limWhere,
+	// A copy's scratch own goes on no machine but its own.
+	`API.scratchMachine: scratchOtherMachine`: limWhere,
 	// A push through an integration that the edge refuses: a ref other than
 	// the branches its package names, a delete or a non-fast-forward. The
 	// owner's rules for that integration, set in its package.
@@ -288,24 +298,15 @@ var agentRefusals = map[string]string{
 	`API.updateSession: turnArchiveRefused`:                                    limWhere,
 	`API.folderPlace: agentPathRefused`:                                        limWhere, // a typed folder, as a folder.check
 	`agentLimits.home: "a turn token has no workspace to create a session in"`: limWhere,
-	`API.workspaceAuthority: msg`:                                              limPass,
-	`API.workspaceAuthority: agentDirectRefused`:                               limWhere,
-	// A Sandbox agent that made a Copy workspace would work on without the
-	// person's permission rules: it would take its own brakes off.
-	`API.workspaceAuthority: agentFolderRefused`:  limWhere,
-	`API.workspaceAuthority: agentMachineRefused`: limWhere,
-	`API.workspaceAuthority: agentNoWorkspace`:    limWhere,
-	`API.workspaceAuthority: agentPathRefused`:    limWhere,
-	`API.homeFiles: homeRefused`:                  limWhere,
-	`API.startMachineAction: agentPathRefused`:    limWhere, // a machine acts only for a reach of the whole machine
-	`API.foldersOf: agentNoWorkspace`:             limWhere,
-	`API.workspaceAuthority: fromOutsideReach`:    limWhere, // an asked workspace made from a copy it may not read
+	`API.workspaceAuthority: agentNoWorkspace`:                                 limWhere,
+	`API.homeFiles: homeRefused`:                                               limWhere,
+	`API.startMachineAction: agentPathRefused`:                                 limWhere, // a machine acts only for a reach of the whole machine
+	`API.foldersOf: agentNoWorkspace`:                                          limWhere,
 	// A shell turn (run_command): what POST /api/v0/commands held a command to.
 	`API.shellTurn: commandLimitUnknown`: limWhere,
 	`API.shellTurn: commandNoStart`:      limWhere,
 	// Commands an agent hands to AgentBus (H1).
-	`refuseLimit: commandBeyondTurn + limit`: limWhere,   // the turn's shell wall the command would leave
-	`API.askUpdate: updateOnlyTurns`:         limNoAgent, // the main token and the turns token: no turn of their own to update
+	`refuseLimit: commandBeyondTurn + limit`: limWhere, // the turn's shell wall the command would leave
 }
 
 // O2.3: every refusal an agent's turn can get is one of the three limits. A
@@ -372,12 +373,6 @@ func TestAgentMayWhatOwnerMay(t *testing.T) {
 	// A Direct agent reaches what the person reaches: every machine.
 	lists(may("abr_direct", "GET", "/api/v0/sessions", ""), []string{"s_d", "s_e", "s_asker", "s_other", "s_f"}, nil)
 	lists(may("abr_direct", "GET", "/api/v0/workspaces", ""), []string{"ws_d", "ws_e", "ws_a", "ws_f"}, nil)
-	// Discard, update and close of a copy its session made, and of any copy
-	// on a Direct agent's machine.
-	for _, op := range []string{"discard", "update", "close"} {
-		may("abr_copy", "POST", "/api/v0/workspaces/ws_made/"+op, "")
-		may("abr_direct", "POST", "/api/v0/workspaces/ws_e/"+op, "")
-	}
 	// Rename a session or bring one back, start or continue a turn in one, write a program
 	// event there (its origin names the agent), read the tools, runners,
 	// version, settings and approvals.
@@ -411,25 +406,13 @@ func TestAgentMayWhatOwnerMay(t *testing.T) {
 	may("abr_copy", "POST", "/api/v0/events", `{"kind":"x.prog.note","session":"s_other"}`)
 	may("abr_copy", "GET", "/api/v0/sessions/s_e/events", "")
 	refused("abr_copy", "PATCH", "/api/v0/sessions/s_other", `{"archived":true}`, turnArchiveRefused)
-	// Limit 1, where its edits land: a turn that works in a copy changes no
-	// copy but its own and those its session made. A Direct agent works
+	// Limit 1, where its edits land: a turn that works in a copy opens no
+	// session in a place but its own. A Direct agent works
 	// anywhere (his call, 2026-12-10).
-	for _, op := range []string{"discard", "update", "close"} {
-		refused("abr_copy", "POST", "/api/v0/workspaces/ws_other/"+op, "", turnEditsRefused)
-	}
-	refused("abr_copy", "POST", "/api/v0/workspaces/ws_d/update", "", turnEditsRefused)
 	refused("abr_copy", "POST", "/api/v0/sessions", `{"workspace":"ws_other"}`, turnWorkspaceRefused)
-	refused("abr_copy", "POST", "/api/v0/workspaces", `{"folder_ref":"fld_ws_a","mode":"direct"}`, agentDirectRefused)
-	refused("abr_copy", "POST", "/api/v0/workspaces", `{"folder":"/f/x"}`, agentPathRefused)
-	may("abr_direct", "POST", "/api/v0/workspaces/ws_f/close", "")
+	refused("abr_copy", "POST", "/api/v0/workspaces", `{"folder_ref":"fld_ws_a","mode":"direct"}`, agentNoWorkspace)
 	may("abr_direct", "GET", "/api/v0/sessions/s_f", "")
-	may("abr_direct", "POST", "/api/v0/workspaces", `{"folder":"/f/x","machine":"`+reachM2+`"}`)
-
-	// An apply is its key's to say, for any workspace: the key of an agent that
-	// works in a copy forbids it, and a Direct agent's does not.
-	refused("abr_copy", "POST", "/api/v0/workspaces/ws_made/apply", "{}", "key_copy forbid applyWorkspace")
-	may("abr_direct", "POST", "/api/v0/workspaces/ws_dmade/apply", "{}")
-	may("abr_direct", "POST", "/api/v0/workspaces/ws_e/apply", "{}")
+	may("abr_direct", "POST", "/api/v0/workspaces", `{"folder":"/f/x","machine":"`+reachM2+`","mode":"direct"}`)
 
 	// Limit 2, never its own brakes: no saved agents, tools, runners, keys or
 	// sign-ins, from a Copy agent. A Direct

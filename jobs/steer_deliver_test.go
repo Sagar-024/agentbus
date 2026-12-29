@@ -49,7 +49,7 @@ func TestSteerDeliversToAnAskerOnlyAsATurn(t *testing.T) {
 				var ok bool
 				var err error
 				for range 3 {
-					if jb, at, ok, _, err = q.Take(r.ID, testLease, queue.LaneInteractive); err != nil || !ok || jb.ID == j.ID {
+					if jb, at, ok, err = q.Take(r.ID, testLease, queue.LaneInteractive); err != nil || !ok || jb.ID == j.ID {
 						break
 					}
 				}
@@ -66,7 +66,7 @@ func TestSteerDeliversToAnAskerOnlyAsATurn(t *testing.T) {
 				t.Helper()
 				f := queue.Finish{Status: queue.Finished, Notes: notes}
 				if j.ID == a.ID {
-					f.Session, f.Workspace = j.Session, &queue.Workspace{Kind: queue.WorkspaceCopy, Space: j.ID}
+					f.Session, f.Workspace = j.Session, &queue.Workspace{Kind: queue.WorkspaceFolder, FolderRef: "fld_0123456789abcdef"}
 				}
 				if _, err := q.End(r.ID, at.ID, at.Number, f); err != nil {
 					t.Fatal(err)

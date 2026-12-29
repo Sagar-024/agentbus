@@ -35,7 +35,7 @@ func TestACommandsReplyIsItsOutput(t *testing.T) {
 		if err != nil || got != c.first+c.out {
 			t.Errorf("%s: %q %v", name, got, err)
 		}
-		if notice := ResultPrompt(j, nil, got, 0, nil); c.out != "" && !strings.Contains(notice, quoteBlock(c.out)) || strings.Contains(notice, "[cut here") {
+		if notice := ResultPrompt(j, got, 0, nil); c.out != "" && !strings.Contains(notice, quoteBlock(c.out)) || strings.Contains(notice, "[cut here") {
 			t.Errorf("%s, the notice: %s", name, notice)
 		}
 	}

@@ -18,10 +18,10 @@ package api
 // A call through an integration is one action, use, on Integration::<name>, at
 // the level of the call's kind (integrations.go, useOf).
 //
-// A turn's mode says one thing: its edits land in a copy, or in place. A turn
-// whose edits land in a copy puts work only in the copies that are its own
-// (worksIn), and has the folders of its own workspace, no more of the machine
-// (agentLimits.machines). That goes with the modes, in 0.7.9.
+// A turn works in a folder of the person's or in none (run.Grant.InFolder). One
+// that works in none, in scratch, puts work only in its own scratch and the
+// workspaces its session made (worksIn), and has no folder of a machine
+// (agentLimits.machines).
 
 import (
 	"context"
@@ -87,7 +87,7 @@ func (c *caller) maker() queue.Maker {
 	if c.Turn == "" {
 		key = c.Acts
 	}
-	return queue.MakerOf(c.cause(), c.Session, c.Turn, key)
+	return queue.MakerOf(c.cause(), c.Session, c.Turn, key).Through(c.SignIn)
 }
 
 // ownersOf are the keys a session c opens belongs to.
@@ -102,7 +102,7 @@ func (a *API) ownersOf(c *caller) ([]string, error) {
 // queue.Cause is made (queue/carries.go).
 func (c *caller) cause() queue.Cause {
 	by := c.from
-	by.Turns = append([]string{c.Turn, c.KeyID}, by.Turns...) // a sign-in's own id too, which may ask only while it lasts
+	by.Turns = append([]string{c.Turn, c.KeyID}, by.Turns...)
 	return by
 }
 
@@ -134,8 +134,8 @@ func callerOf(r *http.Request) *caller {
 func (c *caller) actor() *queue.By {
 	if c.Turn == "" {
 		// The person, through the API key named from control's table
-		// (never from the request).
-		return queue.PersonBy(c.cause(), c.KeyID, c.KeyName)
+		// (never from the request), and the sign-in of it, if one.
+		return queue.PersonBy(c.cause(), c.KeyID, c.KeyName, c.SignIn)
 	}
 	return queue.AgentBy(c.cause(), c.Session, c.Turn, c.Agent)
 }
@@ -307,8 +307,8 @@ type limits interface {
 	watch(a *API, w http.ResponseWriter, body *OnRequest) (to string, ok bool)
 	// machines is the machine reach of the grant, for what is a machine's
 	// rather than a workspace's (its folders, its home): every machine, one
-	// machine (a Direct session's), or only the folders of its own workspace
-	// (a Copy session's).
+	// machine, or only the folders of its own workspace: none, for a turn in
+	// scratch.
 	machines(a *API) (machineReach, error)
 	// makes checks a workspace the body asks for. ok false has answered.
 	makes(a *API, w http.ResponseWriter, body *WorkspaceRequest) bool
@@ -367,11 +367,11 @@ func (l agentLimits) watch(a *API, w http.ResponseWriter, body *OnRequest) (stri
 }
 
 // machines: a turn that works in the folder as it is has every machine, as the
-// person does. One whose edits land in a copy has the folders of its own
-// workspace only, never the machine's home: a runner looks at a disk with no
+// person does. One in scratch has the folders of its own workspace only,
+// so none, and never the machine's home: a runner looks at a disk with no
 // box, so this is what keeps the box's folders the turn's own there too.
 func (l agentLimits) machines(a *API) (machineReach, error) {
-	if l.g.Direct() {
+	if l.g.InFolder {
 		return machineReach{every: true}, nil
 	}
 	ownID, found, err := a.workspaceOf(l.g.Session)
@@ -447,10 +447,8 @@ func (a *API) callerFor(g run.Grant) *caller {
 }
 
 // allow is the one door: it asks policy.Decide whether r's grant may do rt's
-// action on the object r names (askOf), and says why not. For a route that
-// changes what a copy holds (route.edits) it then asks whether the caller's
-// edits may land there (worksIn). The request it returns carries the caller,
-// for the handler.
+// action on the object r names (askOf), and says why not. The request it returns
+// carries the caller, for the handler.
 func (a *API) allow(w http.ResponseWriter, r *http.Request, rt *route, id string, g run.Grant) (*http.Request, bool) {
 	c, step := r.Context().Value(stepKey{}).(*caller)
 	if !step {
@@ -473,9 +471,6 @@ func (a *API) allow(w http.ResponseWriter, r *http.Request, rt *route, id string
 			return nil, false
 		}
 	case !c.decideAsk(a, w, ask):
-		return nil, false
-	}
-	if rt.edits && !a.mayWorkIn(w, c, ids.WorkspaceID(id), turnEditsRefused) {
 		return nil, false
 	}
 	return r.WithContext(context.WithValue(r.Context(), callerKey{}, c)), true

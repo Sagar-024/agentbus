@@ -24,17 +24,33 @@ import (
 	"github.com/staysup/agentbus/queue"
 )
 
-// saveAgentOf saves an agent of mode on control and answers its id.
-func saveAgentOf(t *testing.T, x *xproc, name, mode string) string {
+// saveAgentOf saves an agent on control and answers its id: as how says, "direct"
+// with no box, as the upgrade leaves a Direct agent, or "boxed", in the box and
+// on a key that forbids permissions and applies.
+func saveAgentOf(t *testing.T, x *xproc, name, how string) string {
 	t.Helper()
-	body := map[string]any{"mode": mode, "name": name, "harness": "claude", "access": "subscription"}
-	if mode == "direct" {
-		body["box"] = "none" // a Direct agent as the upgrade leaves it
+	body := map[string]any{"mode": "direct", "name": name, "harness": "claude", "access": "subscription"}
+	if how == "boxed" {
+		body["policy"] = map[string]any{"forbid": []map[string]string{{"action": "permissions"}, {"action": "applyWorkspace"}}}
+	} else {
+		body["box"] = "none"
 	}
 	code, raw := x.post("/api/v0/agents", body)
 	var a struct{ ID string }
 	if code != 201 || json.Unmarshal(raw, &a) != nil || a.ID == "" {
 		t.Fatalf("save agent %s: %d %s", name, code, raw)
+	}
+	return a.ID
+}
+
+// boxedAgent saves body as an agent that works in the box, and answers its id.
+func boxedAgent(t *testing.T, x *xproc, body map[string]any) string {
+	t.Helper()
+	body["mode"] = "direct"
+	code, raw := x.post("/api/v0/agents", body)
+	var a struct{ ID string }
+	if code != 201 || json.Unmarshal(raw, &a) != nil || a.ID == "" {
+		t.Fatalf("save agent %v: %d %s", body, code, raw)
 	}
 	return a.ID
 }
@@ -61,17 +77,14 @@ func doAs(t *testing.T, x *xproc, tok, method, path string, body any) (int, []by
 	return resp.StatusCode, b
 }
 
-// sessionIn makes a workspace of mode on folder ref and a session in it,
-// with the main token, and answers the session and the workspace.
-func sessionIn(t *testing.T, x *xproc, f xFolder, mode string) (session, workspace string) {
+// sessionIn makes a workspace on folder f and a session in it, with the main
+// token, and answers the session and the workspace.
+func sessionIn(t *testing.T, x *xproc, f xFolder) (session, workspace string) {
 	t.Helper()
-	code, wb := x.postWorkspace(map[string]any{"folder_ref": f.Ref, "machine": f.Machine, "mode": mode})
 	var ws struct {
 		Workspace string `json:"workspace"`
 	}
-	if code != 201 || json.Unmarshal(wb, &ws) != nil {
-		t.Fatalf("a %s workspace: %d %s", mode, code, wb)
-	}
+	ws.Workspace = x.directWorkspace(f)
 	code, sb := x.post("/api/v0/sessions", map[string]any{"workspace": ws.Workspace})
 	var sc struct {
 		Session string `json:"session"`
@@ -155,17 +168,17 @@ func readOut(t *testing.T, path string) (string, []byte) {
 
 // A Direct agent as the upgrade leaves it (box: none), and a Copy one. The Direct
 // turn acts with its agent's key, which narrows nothing: it saves an agent and
-// makes a key below its own, and runs with no wall. The Copy turn may do
-// neither, since its mode takes permissions away, and runs in the Copy wall the runner, a process of
+// makes a key below its own, and runs with no wall. The boxed turn may do
+// neither, since its key takes permissions away, and runs in the wall the runner, a process of
 // its own, built.
 func TestXProcPolicyGivesTheWallAndTheGrant(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	out := func(n string) string { return filepath.Join(dir, n) }
 	steps := map[string]any{}
-	for _, m := range []string{"direct", "copy"} {
+	for _, m := range []string{"direct", "boxed"} {
 		steps[m] = []map[string]any{
-			{"post": `/api/v0/agents {"name":"made by ` + m + `","harness":"claude","access":"subscription","mode":"copy"}`, "out": out(m + ".agent")},
+			{"post": `/api/v0/agents {"name":"made by ` + m + `","harness":"claude","access":"subscription","mode":"direct"}`, "out": out(m + ".agent")},
 			{"post": `/api/v0/keys {"name":"made by ` + m + `"}`, "out": out(m + ".key")},
 		}
 	}
@@ -174,15 +187,15 @@ func TestXProcPolicyGivesTheWallAndTheGrant(t *testing.T) {
 	x.setAgentEnv("ABTEST_FAKE_STEPS="+string(raw), `ABTEST_FAKE_STDOUT={"type":"result","session_id":"policy","result":"done"}`)
 	x.addRunner("far", t.TempDir())
 	f := x.folders()[0]
-	agents := map[string]string{"direct": saveAgentOf(t, x, "Lead", "direct"), "copy": saveAgentOf(t, x, "Builder", "copy")}
+	agents := map[string]string{"direct": saveAgentOf(t, x, "Lead", "direct"), "boxed": saveAgentOf(t, x, "Builder", "boxed")}
 	turns := map[string]string{}
-	for _, mode := range []string{"direct", "copy"} {
-		session, _ := sessionIn(t, x, f, mode)
+	for _, mode := range []string{"direct", "boxed"} {
+		session, _ := sessionIn(t, x, f)
 		st := startAs(t, x, x.tok, session, agents[mode], mode)
 		turns[mode] = st.Turn
 		waitFor(t, "the "+mode+" turn ended", func() bool { return x.turnState(st.Turn) == queue.TurnCompleted })
 		want := "201"
-		if mode == "copy" {
+		if mode == "boxed" {
 			want = "403"
 		}
 		for _, what := range []string{"agent", "key"} {
@@ -192,7 +205,7 @@ func TestXProcPolicyGivesTheWallAndTheGrant(t *testing.T) {
 		}
 		code, ev := x.get("/api/v0/sessions/" + session + "/events")
 		wall := `"wall":{"level":"direct"}`
-		if mode == "copy" {
+		if mode == "boxed" {
 			wall = `"wall":{"level":"copy","engine":"srt"`
 		}
 		if code != 200 || !strings.Contains(string(ev), wall) {
@@ -217,14 +230,14 @@ func TestXProcPolicyGivesTheWallAndTheGrant(t *testing.T) {
 			if k.Policy == nil || k.ByTurn != turns["direct"] || !agentKeys[k.MadeBy] {
 				t.Errorf("the Direct turn's key: %+v, want a policy, made by its agent's key for %s", k, turns["direct"])
 			}
-		case "made by copy":
-			t.Errorf("the Copy turn made a key: %+v", k)
+		case "made by boxed":
+			t.Errorf("the boxed turn made a key: %+v", k)
 		}
 	}
 	if !found {
 		t.Errorf("no key made by the Direct turn: %s", kb)
 	}
-	if _, ab := x.get("/api/v0/agents"); !strings.Contains(string(ab), `"made by direct"`) || strings.Contains(string(ab), `"made by copy"`) {
+	if _, ab := x.get("/api/v0/agents"); !strings.Contains(string(ab), `"made by direct"`) || strings.Contains(string(ab), `"made by boxed"`) {
 		t.Errorf("the saved agents: %s, want the Direct turn's alone", ab)
 	}
 }
@@ -268,13 +281,13 @@ func TestXProcRevokedKeysTurnsFinish(t *testing.T) {
 		"root": []map[string]any{
 			{"post": `/api/v0/keys {"name":"below"}`, "out": out("below")},
 			{"wait": gate},
-			{"post": `/api/v0/agents {"name":"made late","harness":"claude","access":"subscription","mode":"copy"}`, "out": out("own")},
+			{"post": `/api/v0/agents {"name":"made late","harness":"claude","access":"subscription","mode":"direct"}`, "out": out("own")},
 			{"post": "/api/v0/mcp " + string(ask), "out": out("ask")},
 		},
 		"waits for root": []map[string]any{{"post": `/api/v0/keys {"name":"ran"}`, "out": out("ran")}},
 		"by below": []map[string]any{
 			{"wait": gate2},
-			{"post": `/api/v0/agents {"name":"too late","harness":"claude","access":"subscription","mode":"copy"}`, "out": out("late")},
+			{"post": `/api/v0/agents {"name":"too late","harness":"claude","access":"subscription","mode":"direct"}`, "out": out("late")},
 		},
 		"waits for below": []map[string]any{{"post": `/api/v0/keys {"name":"never too"}`, "out": out("never2")}},
 	}
@@ -328,7 +341,7 @@ func TestXProcRevokedKeysTurnsFinish(t *testing.T) {
 		})
 	}
 
-	rootSession, rootWS := sessionIn(t, x, by[folders.Ref(a)], "direct")
+	rootSession, rootWS := sessionIn(t, x, by[folders.Ref(a)])
 	root := startAs(t, x, k.Key, rootSession, lead, "root")
 	status, below := readOut(t, out("below"))
 	var k2 struct{ ID, Key string }
@@ -368,7 +381,7 @@ func TestXProcRevokedKeysTurnsFinish(t *testing.T) {
 	}
 
 	// The same for the end of an agent's own key, by its removal.
-	belowSession, belowWS := sessionIn(t, x, by[folders.Ref(b)], "direct")
+	belowSession, belowWS := sessionIn(t, x, by[folders.Ref(b)])
 	byBelow := startAs(t, x, x.tok, belowSession, lead, "by below")
 	working(byBelow)
 	queued := startAs(t, x, x.tok, beside(belowWS), lead, "waits for below")
@@ -445,8 +458,8 @@ func TestXProcAskAgentContinuesASession(t *testing.T) {
 		"ABTEST_FAKE_AFTER_UNTIL="+stop, "ABTEST_FAKE_AFTER_PROMPT=one", "ABTEST_FAKE_STEPS="+string(steps))
 	x.addRunner("far", t.TempDir())
 	f := x.folders()[0]
-	lead, builder := saveAgentOf(t, x, "Lead", "direct"), saveAgentOf(t, x, "Builder", "copy")
-	rootSession, rootWorkspace := sessionIn(t, x, f, "direct")
+	lead, builder := saveAgentOf(t, x, "Lead", "direct"), saveAgentOf(t, x, "Builder", "boxed")
+	rootSession, rootWorkspace := sessionIn(t, x, f)
 	startAs(t, x, x.tok, rootSession, lead, "root")
 	var rep fakeReport
 	waitFor(t, "the root turn's token", func() bool {

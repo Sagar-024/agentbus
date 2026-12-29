@@ -115,7 +115,7 @@ func TestMCPInitialize(t *testing.T) {
 }
 
 // B15 (his call, 2026-11-19): apps are for agents only. A turn token sees the
-// apps (ask_agent, review_turn); the MAIN token does not — it reaches the API
+// apps (ask_agent, start_agent); the MAIN token does not — it reaches the API
 // directly. The read-tool copies are gone (read via call_api), so none of
 // those is listed, nor continue_session.
 func TestMCPToolListFollowsTheToken(t *testing.T) {
@@ -123,14 +123,14 @@ func TestMCPToolListFollowsTheToken(t *testing.T) {
 	e := mcpEnv(t)
 	// A turn token sees the apps.
 	turn := toolNames(t, e, mcpWriteTok)
-	for _, app := range []string{"ask_agent", "review_turn"} {
+	for _, app := range []string{"ask_agent", "start_agent"} {
 		if !slices.Contains(turn, app) {
 			t.Errorf("turn token: %s missing from %v", app, turn)
 		}
 	}
 	// The main token sees no app.
 	main := toolNames(t, e, token)
-	for _, app := range []string{"ask_agent", "review_turn"} {
+	for _, app := range []string{"ask_agent", "start_agent"} {
 		if slices.Contains(main, app) {
 			t.Errorf("main token lists the app %s; apps are for agents only: %v", app, main)
 		}
@@ -181,10 +181,12 @@ func TestMCPCallSendsTheRoute(t *testing.T) {
 		return dig(v, "result", "isError") == true, c[0].(map[string]any)["text"].(string)
 	}
 	for params, want := range map[string]string{
-		`{"name":"ask_agent","arguments":{"prompt":"x"}}`:                             "agent is required",
-		`{"name":"ask_agent","arguments":{"agent":"a_x","prompt":"x","folder":"/x"}}`: "no input of that name",
-		// No folder: the asking session's folder, always.
-		`{"name":"ask_agent","arguments":{"agent":"a_x","folder":"/x","prompt":"x"}}`: "no input of that name",
+		`{"name":"ask_agent","arguments":{"prompt":"x"}}`:                                  "agent is required",
+		`{"name":"ask_agent","arguments":{"agent":"a_x","prompt":"x","workspace":"ws_x"}}`: "no input of that name",
+		// folder and scratch go on to the route, which says what it makes of them
+		// (here: no queue).
+		`{"name":"ask_agent","arguments":{"agent":"a_x","folder":"x","prompt":"x"}}`:    "keeps no queue",
+		`{"name":"ask_agent","arguments":{"agent":"a_x","scratch":"own","prompt":"x"}}`: "keeps no queue",
 		// read_only retired (B12): ask_agent no longer takes it.
 		`{"name":"ask_agent","arguments":{"agent":"a_x","prompt":"x","read_only":true}}`: "no input of that name",
 		// A session that is not a string is refused, never read as none
@@ -242,18 +244,12 @@ func TestOpenAPINamesTools(t *testing.T) {
 		t.Errorf("start turn still names ask_agent as a route tool; it is an app now: %s", b)
 	}
 	// The read-tool copies retired in 0.6 (B12): the read routes name no tool.
-	for _, p := range []string{"/api/v0/turns/{id}/diff", "/api/v0/turns/{id}/changes"} {
+	for _, p := range []string{"/api/v0/turns/{id}/calls", "/api/v0/turns/{id}/tools"} {
 		op := doc.Paths.Value(p).Get
 		b, _ := json.Marshal(op.Extensions["x-agentbus-tools"])
 		if strings.Contains(string(b), "turn_") {
 			t.Errorf("%s still names a tool: %s", p, b)
 		}
-	}
-	// The removed write route copies no longer name a tool.
-	op = doc.Paths.Value("/api/v0/workspaces/{id}/apply").Post
-	b, _ = json.Marshal(op.Extensions["x-agentbus-tools"])
-	if strings.Contains(string(b), "apply_turn") {
-		t.Errorf("apply still names apply_turn: %s", b)
 	}
 }
 

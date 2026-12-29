@@ -88,11 +88,11 @@ func TestASessionWithNoFolderOpensOneWay(t *testing.T) {
 	// Again once that agent has another name, and once another agent has its
 	// old one: the same session, still its own agent's.
 	writer := agentIDOf(t, e, "Writer")
-	saveAgent(t, e, "PUT", "/api/v0/agents/"+string(writer), `{"name":"Author","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveAgent(t, e, "PUT", "/api/v0/agents/"+string(writer), `{"name":"Author","harness":"claude","access":"subscription","mode":"direct"}`)
 	if again, _ := open(body, http.StatusCreated); again.Session != s.Session {
 		t.Fatalf("the same request after the rename made %s, want %s", again.Session, s.Session)
 	}
-	saveAgentBody(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveWorker(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"direct"}`)
 	if again, _ := open(body, http.StatusCreated); again.Session != s.Session {
 		t.Fatalf("the same request after the name moved made %s, want %s", again.Session, s.Session)
 	}

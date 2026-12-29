@@ -237,7 +237,7 @@ func TestAnAgentShowsItsPackagesNeeds(t *testing.T) {
 	if a := read(); !a.Ready {
 		t.Errorf("its package not in this release: %+v", a)
 	}
-	if a := saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Own","harness":"claude","access":"subscription","mode":"copy"}`); !a.Ready || a.Why != "" {
+	if a := saveWorker(t, e, `{"name":"Own","harness":"claude","access":"subscription","mode":"direct"}`); !a.Ready || a.Why != "" {
 		t.Errorf("from no package: %+v", a)
 	}
 }

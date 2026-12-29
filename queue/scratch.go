@@ -1,9 +1,16 @@
 package queue
 
-// The turns of a session with no working folder. Such a turn names no folder
-// and no machine. It runs in its session's scratch, a folder the runner makes
-// under its own work folder (runner/scratch.go), and any runner that can run
-// its agent may take the first one.
+// The turns of a session with no working folder. Such a turn names no folder,
+// and no machine unless its scratch was put on one as its session was made
+// (scratch own, api/scratch.go): then only that machine takes it (machineTake).
+// It runs in its session's scratch, a folder the runner makes under its own
+// work folder (runner/scratch.go), and with no machine named any runner that
+// can run its agent may take the first one.
+//
+// A scratch asked for with scratch own whose first agent runs in the box is
+// boxed (scratchBoxed): its row says so from its first start, and never
+// changes. Everything that runs in it runs in the box, and git works in it
+// as in any folder (#849), whatever builds the box.
 //
 // From then on the session belongs to that runner's machine. The fact is the
 // copies row of the scratch's id, as a copy's place is: the row that already
@@ -19,6 +26,7 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/ids"
+	"github.com/staysup/agentbus/policy"
 )
 
 // scratchTake: a turn in scratch goes only to a runner that says it makes one
@@ -38,14 +46,34 @@ var scratchMachine = `CASE WHEN jobs.kind = '` + KindRemove + `' AND json_extrac
 	(SELECT ` + copyMachine("sm") + ` FROM copies sm WHERE sm.id = ` + jobCopyKey("jobs") + ` AND sm.team = jobs.team),
 	(SELECT ` + machineColOf("sr") + ` FROM attempts sa JOIN runners sr ON sr.id = sa.runner WHERE sa.id = jobs.attempt), '') ELSE '' END`
 
+// scratchBoxed is, in SQL, whether job a (the alias of a jobs row) works in a
+// boxed scratch: the one rule of the mark, read for every job (jobCols, then
+// Spec.ScratchBoxed), routed by (boxInPlace) and written once
+// (pinScratch).
+//
+// The scratch's row decides once it is made. Before that, the job that makes
+// it decides: a turn in a scratch asked for with scratch own whose agent
+// does not ask for no box. Every other scratch is unmarked, as before: a
+// scratch shared with its asker, an API key's own scratch with no scratch
+// own, and one whose first agent runs with no box. A job of no scratch is
+// never in one.
+func scratchBoxed(a string) string {
+	return `(COALESCE((SELECT sb.boxed FROM copies sb WHERE sb.id = ` + jobCopyKey(a) + ` AND sb.team = ` + a + `.team AND sb.kind = '` + WorkspaceScratch + `'),
+		` + a + `.kind = '` + KindTurn + `' AND COALESCE(json_extract(` + a + `.spec, '$.scratch'), '') != ''
+		AND COALESCE(json_extract(` + a + `.spec, '$.scratch_own'), 0) != 0
+		AND COALESCE(json_extract(` + a + `.spec, '$.agent_box'), '') != '` + policy.BoxNone + `') != 0)`
+}
+
 // pinScratch records, as turn job j starts on runnerID, that its scratch is on
-// that runner's machine. The first start says it; a later one changes nothing.
+// that runner's machine, and whether it is boxed (scratchBoxed). The first
+// start says both; a later one changes nothing.
 func pinScratch(tx *sql.Tx, j Job, runnerID string, now time.Time) error {
 	if j.Kind != KindTurn || j.Spec.Scratch == "" {
 		return nil
 	}
-	if _, err := tx.Exec(`INSERT INTO copies(id, team, runner, kind, folder, created) VALUES(?,?,?,?,'',?) ON CONFLICT DO NOTHING`,
-		string(CopyKey(j.Spec.Workspace, j.Session)), j.Team, runnerID, WorkspaceScratch, nanos(now)); err != nil {
+	if _, err := tx.Exec(`INSERT INTO copies(id, team, runner, kind, folder, created, boxed)
+		SELECT ?, ?, ?, ?, '', ?, `+scratchBoxed("jobs")+` FROM jobs WHERE jobs.id = ? ON CONFLICT DO NOTHING`,
+		string(CopyKey(j.Spec.Workspace, j.Session)), j.Team, runnerID, WorkspaceScratch, nanos(now), j.ID); err != nil {
 		return fmt.Errorf("queue: write scratch: %w", err)
 	}
 	return nil
@@ -54,7 +82,9 @@ func pinScratch(tx *sql.Tx, j Job, runnerID string, now time.Time) error {
 // unpinScratch lets a scratch go to another machine again when turn job j, which
 // was refused at its setup, is the only one that ever started there: nothing
 // ran, so the scratch is empty, and the next turn may find a runner that can
-// run it. Once another turn of its line has started, the machine stays.
+// run it. Once another turn of its line has started, the machine stays. A
+// scratch whose machine was named as its session was made stays there all the
+// same: each of its jobs names that machine (machineTake).
 func unpinScratch(tx *sql.Tx, j Job) error {
 	if j.Kind != KindTurn || j.Spec.Scratch == "" {
 		return nil

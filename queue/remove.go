@@ -38,7 +38,7 @@ import (
 )
 
 // KindRemove removes an archived session's home and its workspace's copy, or
-// a removed agent's home, from one machine (Spec.Remove). It starts no turn. A
+// a removed agent's home and cache, from one machine (Spec.Remove). It starts no turn. A
 // runner of a build before it refuses it, as any kind it does not run.
 const KindRemove = "remove"
 
@@ -64,8 +64,11 @@ type Removal struct {
 	// Shared: the copy stays because another session of the workspace is open,
 	// or the scratch because one that works in it is.
 	Shared bool `json:"shared,omitempty"`
-	// Agent, in place of Session, is the removed agent, whose home goes.
+	// Agent, in place of Session, is the removed agent, whose home goes. Key is
+	// the key it acted with, which names its cache on a machine
+	// (Spec.AgentKey): the cache goes too. QueueRemoval fills it.
 	Agent ids.AgentID `json:"agent,omitempty"`
+	Key   string      `json:"key,omitempty"`
 }
 
 // RemovedFiles is what a remove job's runner removed (Result.Removed).
@@ -138,6 +141,12 @@ func (q *Queue) QueueRemoval(team string, r Removal, machine string) (n int, gon
 	copyOn := ""
 	if r.Session != "" {
 		if copyOn, err = q.machineOfCopy(team, CopyKey(r.Workspace, r.Session)); err != nil {
+			return 0, nil, err
+		}
+	}
+	if r.Agent != "" {
+		// The row stays once the agent is removed (agents.go).
+		if r.Key, err = keyOfAgent(q.db, Spec{AgentID: r.Agent}); err != nil && !errors.Is(err, ErrNoAgentKey) {
 			return 0, nil, err
 		}
 	}
@@ -246,15 +255,17 @@ func (q *Queue) machineOfCopy(team string, ws ids.WorkspaceID) (string, error) {
 	return m, nil
 }
 
-// ranOn are the machines a turn of r's session was taken on, or a turn in the
-// own home of r's agent.
+// ranOn are the machines a turn of r's session was taken on, or one that may
+// hold something of r's agent: a turn in its own home, or a turn in the box
+// that acted with its key, a command it handed over too, which used its cache.
 func (q *Queue) ranOn(team string, r Removal) ([]string, error) {
-	where, arg := `j.session = ?`, r.Session
+	where, args := `j.session = ?`, []any{team, r.Session}
 	if r.Agent != "" {
-		where, arg = `json_extract(j.spec, '$.agent_id') = ? AND json_extract(j.spec, '$.agent_home') = '`+HomeAgent+`'`, string(r.Agent)
+		where, args = `(json_extract(j.spec, '$.agent_id') = ? AND json_extract(j.spec, '$.agent_home') = '`+HomeAgent+`'
+			OR json_extract(j.spec, '$.agent_key') = ? AND COALESCE(json_extract(j.spec, '$.wall'), '') <> '')`, []any{team, string(r.Agent), r.Key}
 	}
 	rows, err := q.db.Query(`SELECT DISTINCT `+machineColOf("r")+` FROM jobs j JOIN attempts a ON a.job = j.id JOIN runners r ON r.id = a.runner
-		WHERE j.team = ? AND j.kind = 'turn' AND `+where+` ORDER BY 1`, team, arg)
+		WHERE j.team = ? AND j.kind = 'turn' AND `+where+` ORDER BY 1`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("queue: read machines: %w", err)
 	}
@@ -282,17 +293,6 @@ func (q *Queue) machineLive(team, machine string) (bool, error) {
 	return live, nil
 }
 
-// copyGone is, in SQL, that the ended job of alias a left its workspace with no
-// copy: a close or put-away that finished and did not keep it, or a removal
-// of the copy that says so (Result.CopyGone), however the rest of it ended.
-// Control's own spec says whether a removal takes the copy, so a runner's
-// answer closes no workspace it was not asked to.
-func copyGone(a string) string {
-	return `(` + a + `.kind IN ('close', 'put_away') AND ` + a + `.state = 'finished' AND COALESCE(json_extract(` + a + `.result, '$.kept'), '') = ''
-		OR ` + a + `.kind = '` + KindRemove + `' AND json_extract(` + a + `.spec, '$.remove.copy') = 1
-			AND json_extract(` + a + `.result, '$.copy_gone') = 1)`
-}
-
 // Why a turn ends that a full disk held while the removal of what it would run
 // in went first (heldForDisk, endClosedTx): it is older than the decision, so
 // it never makes that again.
@@ -305,21 +305,14 @@ const (
 //
 //   - an agent's home: every turn of the agent that has not ended, in any
 //     workspace, unless a full disk holds it. A removed agent gets no new
-//     ones, and a held one ends with the removal (endClosedTx);
-//   - a copy: a turn that makes its own workspace from this copy (Spec.Fork)
-//     and has not made it yet, unless a full disk holds that turn, which the
-//     removal may free.
+//     ones, and a held one ends with the removal (endClosedTx).
 //
 // And a turn waits while its agent's home is being removed: only one that was
 // held can be left then, and it ends with the removal.
 var removeTake = `(j.kind = 'turn' AND NOT EXISTS (SELECT 1 FROM jobs rr WHERE rr.team = j.team AND rr.kind = '` + KindRemove + `' AND rr.state IN ('taken','running')
 		AND json_extract(rr.spec, '$.remove.agent') = json_extract(j.spec, '$.agent_id'))) OR j.kind NOT IN ('turn', '` + KindRemove + `') OR (j.kind = '` + KindRemove + `' AND
 	NOT EXISTS (SELECT 1 FROM jobs ra WHERE ra.team = j.team AND ra.kind = 'turn' AND ra.ended IS NULL
-		AND json_extract(ra.spec, '$.agent_id') = json_extract(j.spec, '$.remove.agent') AND NOT ` + heldForDisk("ra") + `)
-	AND NOT EXISTS (SELECT 1 FROM jobs rf WHERE rf.team = j.team AND rf.kind = 'turn' AND rf.ended IS NULL
-		AND json_extract(j.spec, '$.remove.copy') = 1 AND json_extract(rf.spec, '$.fork.workspace') = ` + jobCopyKey("j") + `
-		AND NOT EXISTS (SELECT 1 FROM copies rc WHERE rc.id = ` + jobCopyKey("rf") + ` AND rc.team = rf.team)
-		AND NOT ` + heldForDisk("rf") + `))`
+		AND json_extract(ra.spec, '$.agent_id') = json_extract(j.spec, '$.remove.agent') AND NOT ` + heldForDisk("ra") + `))`
 
 // endRemovalsTx ends every queued remove job of a machine that was removed: no
 // runner will take it. Its outcome is due, so the record says so.

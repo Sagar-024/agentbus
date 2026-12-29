@@ -1,9 +1,14 @@
 package store
 
 import (
+	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/staysup/agentbus/event"
 )
 
 // planOf is SQLite's plan for q, one line per step.
@@ -70,13 +75,6 @@ func TestHotReadsUseTheirIndexes(t *testing.T) {
 		{"RunPage of one", runPageSQL(true), []any{9, "a"}, []string{"SEARCH s USING INDEX events_automation_run (<expr>=? AND seq<?)", "SEARCH e USING INDEX events_id (session=? AND turn=? AND <expr>=?)"}, ""},
 		{"RunTitles", runTitlesSQL, []any{`["ar_x"]`}, []string{"SEARCH s USING INDEX events_id (session=? AND turn=? AND <expr>=?)", "SEARCH a USING INDEX events_id (session=? AND turn=? AND <expr>=?)"}, ""},
 		{"EventsByID", eventsByIDsSQL(2), []any{"x", "y"}, []string{"INDEX events_id (session=? AND turn=? AND <expr>=?)"}, ""},
-		{"WorkspaceOutcome", workspaceOutcomeSQL, []any{"ws", "x"}, []string{"INDEX events_workspace"}, ""},
-		{"copyEnds", copyEndsSQL, []any{"s"},
-			[]string{"INDEX events_session_kind (session=? AND kind=?)", "INDEX events_workspace (<expr>=? AND kind=? AND rowid>?)"}, ""},
-		{"Continuation's told", lastToldSQL, []any{"s"},
-			[]string{"INDEX events_session_kind (session=? AND kind=?)", "INDEX events_turn_kind (session=? AND turn=? AND kind=?)"}, ""},
-		{"lastAction", lastActionSQL, []any{"ws"}, []string{"INDEX events_workspace"}, ""},
-		{"Applied", appliedSQL, []any{"ws"}, []string{"INDEX events_turn_workspace", "INDEX events_turn_kind", "INDEX events_workspace", "INDEX events_session_kind"}, ""},
 		// The page of a session's turns: its calls by events_turn_kind, its
 		// number by events_turn_started, each covering, not row by row.
 		{"Turns", turnsSQL(session), []any{9, 9, 9, 9, "s", 101, 9},
@@ -148,5 +146,49 @@ func TestRunsStartedBetweenUsesItsIndex(t *testing.T) {
 	all := strings.Join(planOf(t, s, runsStartedSQL, 5, 9), " | ")
 	if !strings.HasPrefix(all, "SEARCH events USING INDEX events_kind (kind=? AND seq>? AND seq<?)") {
 		t.Fatalf("plan %q, want a search of events_kind between the two seqs", all)
+	}
+}
+
+// A turn's events of some kinds are read a page at a time, in order, and
+// found by events_turn_kind alone: no event of another kind, turn or session
+// is read.
+func TestTurnKindsPage(t *testing.T) {
+	s := newStore(t)
+	for i := range 6 {
+		for _, e := range []event.Event{
+			{Kind: event.ToolRequested, Session: "s", Turn: "t"}, {Kind: event.ModelResponded, Session: "s", Turn: "t"},
+			{Kind: event.ToolCompleted, Session: "s", Turn: "t"}, {Kind: event.ToolCompleted, Session: "s", Turn: "t2"},
+			{Kind: event.ToolCompleted, Session: "s2", Turn: "t"}} {
+			e.ID, e.Time = fmt.Sprintf("e%d%s%s%s", i, e.Kind, e.Session, e.Turn), time.Unix(int64(i), 0)
+			if _, _, err := s.Append(e); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	f := Filter{Turn: "t", TurnSession: "s", Kinds: []string{string(event.ToolRequested), string(event.ToolCompleted)}}
+	var got []int64
+	for after, more, pages := int64(0), true, 0; more; pages++ {
+		var recs []Record
+		var err error
+		if recs, more, err = s.Page(after, f, 5, PageBytes); err != nil {
+			t.Fatal(err)
+		}
+		if len(recs) == 0 || pages > 3 {
+			t.Fatalf("page %d holds %d events", pages, len(recs))
+		}
+		for _, r := range recs {
+			got, after = append(got, r.Seq), r.Seq
+		}
+	}
+	var want []int64
+	for i := range int64(6) {
+		want = append(want, 5*i+1, 5*i+3)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("read %v, want %v", got, want)
+	}
+	plan := strings.Join(planOf(t, s, turnKindsSQL(2), "s", "t", "a", "b", 0, 5), "\n")
+	if !strings.Contains(plan, "COVERING INDEX events_turn_kind (session=? AND turn=? AND kind=?") || strings.Contains(plan, "SCAN events") {
+		t.Errorf("the plan:\n%s", plan)
 	}
 }

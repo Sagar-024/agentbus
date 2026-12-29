@@ -6,10 +6,7 @@ package queue
 // A turn runs with none only when three things hold:
 //
 //   - it works in the folder as it is, or in scratch, which holds nothing of
-//     the person's. A copy is always walled: its promise is
-//     that the person's folder changes only by an apply, and a turn that gets
-//     past the wall can write the folder. So a Direct agent asked in a Copy
-//     workspace is in the box there, whatever it asks;
+//     the person's;
 //   - its agent asks (Spec.AgentBox): a saved agent by its box: none, frozen
 //     on the job as its mode is; a command, and an agent of box: asker, as
 //     whoever asks runs (askedBox);
@@ -33,9 +30,39 @@ import (
 )
 
 // NoBox says a job of kind with spec is a turn that asks for no box where one
-// may go without. Anything else, a job that says nothing included, is not.
+// may go without. Anything else, a job that says nothing included, is not. In
+// a boxed scratch (Spec.ScratchBoxed) nothing goes without: a command runs in
+// the box there, and what cannot is refused at its start (scratchRefusal).
 func NoBox(kind string, spec Spec) bool {
-	return kind == KindTurn && spec.AgentBox == policy.BoxNone && (spec.Scratch != "" || TurnMode(kind, spec) == ModeDirect)
+	return kind == KindTurn && spec.AgentBox == policy.BoxNone && !spec.ScratchBoxed && (spec.Scratch != "" || InFolder(kind, spec))
+}
+
+// The refusals of a boxed scratch, each naming scratch own as the way on.
+// Fixed wording.
+const (
+	scratchBoxedAgent = "this session's scratch runs everything in the box: it was asked for with scratch: own, and its first agent ran in the box. " +
+		"This agent asks to run with no box (box: none). Put the agent back in the box, or ask it with scratch: own, which gives it an empty scratch of its own where it may run with no box"
+	scratchBoxedOther = "this session's scratch runs everything in the box (it was asked for with scratch: own), and this work runs with no box. " +
+		"Send a command again with run_command, which runs it in the box, or ask for the work with scratch: own, which gives it a scratch of its own"
+)
+
+// scratchRefusal is why a job of kind with spec, in a boxed scratch, cannot
+// start there, "" when it may: the one decision of every kind of job in such
+// a scratch. A turn runs in the box (NoBox), but for an agent that asks for
+// none: an agent's own box is never swapped for another. A removal of the
+// scratch starts no process. Every other kind is refused: an exec job (the
+// run_command of a build before 0.7) runs with no box, and no other kind
+// belongs in a scratch.
+func scratchRefusal(kind string, spec Spec) string {
+	switch {
+	case !spec.ScratchBoxed, kind == KindRemove:
+		return ""
+	case kind == KindTurn && (isCommand(spec) || spec.AgentBox != policy.BoxNone):
+		return ""
+	case kind == KindTurn:
+		return scratchBoxedAgent
+	}
+	return scratchBoxedOther
 }
 
 // isCommand says a turn of spec runs a command line and no model (the shell,
@@ -138,6 +165,12 @@ func refuseBox(tx *sql.Tx, a Attempt, j Job, d policy.Decision, now time.Time) e
 	if isCommand(j.Spec) {
 		why = "the command was asked for with no box, and the key it acts with, its caller's, no longer allows that: " + d.Line() + ". Send it again, and it runs in the box"
 	}
+	return refuseStart(tx, a, j, why, now)
+}
+
+// refuseStart ends job j, taken by attempt a and not started, as failed for
+// the box, with why: refuseBox's end, and a boxed scratch's (scratchRefusal).
+func refuseStart(tx *sql.Tx, a Attempt, j Job, why string, now time.Time) error {
 	res, _ := json.Marshal(Result{Refused: why, Status: 403})
 	if _, err := tx.Exec(`UPDATE attempts SET state = ?, ended = ?, reason = ?, result = ? WHERE id = ?`,
 		Failed, nanos(now), ReasonNoBox, string(res), a.ID); err != nil {

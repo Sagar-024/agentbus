@@ -60,7 +60,7 @@ func newJobsEnvAt(t *testing.T, now func() time.Time) *env {
 	srv.Config.Handler = a
 	srv.Start()
 	t.Cleanup(func() { srv.Close(); q.Close(); st.Close() })
-	return &env{srv: srv, api: a, store: st, port: port, q: q, fr: fr}
+	return &env{srv: srv, api: a, store: st, port: port, q: q, fr: fr, jobsDB: filepath.Join(dir, "jobs.db")}
 }
 
 // The runner protocol is on the one address, under /api/v0/runner/. It takes
@@ -74,7 +74,7 @@ func TestTurnAnswersQueuedAtOnce(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	e.api.cfg.TurnWait = time.Hour // a route that waited would not answer
-	sess := e.newSession(t, "/tmp", true)
+	sess := e.newSession(t, "/tmp", false)
 	body := `{"session":"` + sess + `","agent":"claude","prompt":"hi","idempotency_key":"k-at-once"}`
 	var first, again Started
 	resp, raw := do(t, e.req(t, "POST", "/api/v0/turns", strings.NewReader(body)))
@@ -96,7 +96,7 @@ func TestTurnAnswersQueuedAtOnce(t *testing.T) {
 func TestArchiveQueuedFirstTurnSucceeds(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
-	sess := e.newSession(t, "/tmp", true)
+	sess := e.newSession(t, "/tmp", false)
 	body := `{"session":"` + sess + `","agent":"claude","prompt":"hi"}`
 	resp, raw := do(t, e.req(t, "POST", "/api/v0/turns", strings.NewReader(body)))
 	var st Started
@@ -142,7 +142,7 @@ func TestArchiveQueuedFirstTurnSucceeds(t *testing.T) {
 func TestTurnRetryAfterStop(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
-	sess := e.newSession(t, "/tmp", true)
+	sess := e.newSession(t, "/tmp", false)
 	body := `{"session":"` + sess + `","agent":"claude","prompt":"hi","idempotency_key":"k-stop-1"}`
 	resp, raw := do(t, e.req(t, "POST", "/api/v0/turns", strings.NewReader(body)))
 	var st Started
@@ -162,7 +162,7 @@ func TestRunnerProtocolOnTheOneAPI(t *testing.T) {
 	t.Parallel()
 	var later atomic.Int64 // how far the queue's clock is ahead
 	e := newJobsEnvAt(t, func() time.Time { return time.Now().Add(time.Duration(later.Load())) })
-	sess := e.newSession(t, "/tmp", true)
+	sess := e.newSession(t, "/tmp", false)
 	resp, raw := do(t, e.req(t, "POST", "/api/v0/turns", strings.NewReader(`{"session":"`+sess+`","agent":"claude","prompt":"hi"}`)))
 	var st Started
 	if resp.StatusCode != http.StatusAccepted || json.Unmarshal([]byte(raw), &st) != nil || st.State != "submitted" || st.Turn == "" {
@@ -175,7 +175,7 @@ func TestRunnerProtocolOnTheOneAPI(t *testing.T) {
 		}
 	}
 	// Register takes the enrollment token, and not the main or turns token.
-	enroll := `{"name":"r","capacity":1,"protocol":22,"capabilities":{"machine":"con_0123456789abcdef","wall":{"engine":"srt","levels":["copy"]}}}`
+	enroll := `{"name":"r","capacity":1,"protocol":26,"capabilities":{"machine":"con_0123456789abcdef","wall":{"engine":"srt","levels":["copy"]}}}`
 	for _, tok := range []string{token, turnsTok} {
 		r := e.req(t, "POST", "/api/v0/runner/register", strings.NewReader(enroll))
 		r.Header.Set("Authorization", "Bearer "+tok)
@@ -197,10 +197,10 @@ func TestRunnerProtocolOnTheOneAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The main token never takes work.
-	if resp, _ := do(t, e.req(t, "POST", "/api/v0/runner/take", strings.NewReader(`{"wait_ms":0,"protocol":22,"lane":"interactive"}`))); resp.StatusCode != http.StatusUnauthorized {
+	if resp, _ := do(t, e.req(t, "POST", "/api/v0/runner/take", strings.NewReader(`{"wait_ms":0,"protocol":26,"lane":"interactive"}`))); resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("take with the main token: %d, want 401", resp.StatusCode)
 	}
-	r = e.req(t, "POST", "/api/v0/runner/take", strings.NewReader(`{"wait_ms":0,"protocol":22,"lane":"interactive"}`))
+	r = e.req(t, "POST", "/api/v0/runner/take", strings.NewReader(`{"wait_ms":0,"protocol":26,"lane":"interactive"}`))
 	r.Header.Set("Authorization", "Bearer "+en.Token)
 	resp, raw = do(t, r)
 	var taken jobs.TakenWork
@@ -259,10 +259,10 @@ func TestRemovedRunnerRefusesNextTurnAndReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Prompt: "p",
-		FolderRef: "fld_0123456789abcdef", Machine: machine, Isolate: true}, queue.Links{}); err != nil {
+		FolderRef: "fld_0123456789abcdef", Machine: machine}, queue.Links{}); err != nil {
 		t.Fatal(err)
 	}
-	j, a, ok, _, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
+	j, a, ok, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}
@@ -270,7 +270,7 @@ func TestRemovedRunnerRefusesNextTurnAndReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := e.q.End(r.ID, a.ID, 1, queue.Finish{Status: queue.Finished, Session: j.Session,
-		Result: []byte(`{"changeset":"` + strings.Repeat("1", 64) + `"}`), Workspace: &queue.Workspace{Kind: queue.WorkspaceCopy, Space: j.ID}}); err != nil {
+		Result: []byte(`{"changeset":"` + strings.Repeat("1", 64) + `"}`), Workspace: &queue.Workspace{Kind: queue.WorkspaceFolder}}); err != nil {
 		t.Fatal(err)
 	}
 	later.Store(int64(2 * queue.RunnerFresh)) // the runner went offline
@@ -279,7 +279,7 @@ func TestRemovedRunnerRefusesNextTurnAndReview(t *testing.T) {
 	}
 	// The session exists in the store (as POST /api/v0/sessions would have left
 	// it): its workspace is a sandbox copy on the removed machine.
-	seedWorkspaceOn(t, e.store, j.Session, "", "fld_0123456789abcdef", machine, true)
+	seedWorkspaceOn(t, e.store, j.Session, "", "fld_0123456789abcdef", machine, false)
 	want := queue.RunnerRemovedWhy("studio mac")
 	resp, raw := do(t, e.req(t, "POST", "/api/v0/turns", strings.NewReader(`{"agent":"claude","session":"`+j.Session+`","prompt":"again"}`)))
 	var got struct{ Error string }

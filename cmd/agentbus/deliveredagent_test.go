@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/agents"
+	"github.com/staysup/agentbus/agents/agentstest"
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/policy"
@@ -36,14 +37,16 @@ func TestDeliveredResultRunsOnTheSessionsAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chief, err := saved.Create(agents.Fields{Name: "Chief", Harness: "claude", Access: agents.Subscription, Model: "m-new", Mode: settings.ModeCopy})
+	chief, err := saved.Create(agents.Fields{Name: "Chief", Harness: "claude", Access: agents.Subscription, Model: "m-new", Mode: settings.ModeDirect})
 	if err != nil {
 		t.Fatal(err)
 	}
-	gone, err := saved.Create(agents.Fields{Mode: settings.ModeCopy, Name: "Gone", Harness: "codex", Access: agents.Subscription})
+	chief, saved = agentstest.SavedCopy(t, q, saved, chief.ID) // saved in Copy mode before 0.7.7
+	gone, err := saved.Create(agents.Fields{Mode: settings.ModeDirect, Name: "Gone", Harness: "codex", Access: agents.Subscription})
 	if err != nil {
 		t.Fatal(err)
 	}
+	gone, saved = agentstest.SavedCopy(t, q, saved, gone.ID) // saved in Copy mode before 0.7.7
 	now := time.Now()
 	if _, err := st.SetSessionAgent("s_chief", chief.ID, chief.Harness, now); err != nil {
 		t.Fatal(err)
@@ -93,10 +96,11 @@ func TestDeliveredResultBindsAnUnboundSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	asker, err := saved.Create(agents.Fields{Mode: settings.ModeCopy, Name: "Asker", Harness: "claude", Access: agents.Subscription})
+	asker, err := saved.Create(agents.Fields{Mode: settings.ModeDirect, Name: "Asker", Harness: "claude", Access: agents.Subscription})
 	if err != nil {
 		t.Fatal(err)
 	}
+	asker, saved = agentstest.SavedCopy(t, q, saved, asker.ID) // saved in Copy mode before 0.7.7
 	s := &service{store: st, saved: saved}
 	sp, why, err := s.deliveredAgent("s_new", queue.Spec{Harness: "claude", AgentID: asker.ID, Folder: "/x", Isolate: true})
 	if err != nil || why != "" || sp.AgentID != asker.ID {
@@ -134,10 +138,11 @@ func TestDeliveredResultRefusedByModeLeavesTheSessionFree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker, err := saved.Create(agents.Fields{Name: "Worker", Harness: "claude", Access: agents.Subscription, Mode: settings.ModeCopy})
+	worker, err := saved.Create(agents.Fields{Name: "Worker", Harness: "claude", Access: agents.Subscription, Mode: settings.ModeDirect})
 	if err != nil {
 		t.Fatal(err)
 	}
+	worker, saved = agentstest.SavedCopy(t, q, saved, worker.ID) // saved in Copy mode before 0.7.7
 	s := &service{store: st, saved: saved}
 	_, why, err := s.deliveredAgent("s_direct", queue.Spec{Harness: "claude", AgentID: worker.ID, Folder: "/x"})
 	if err != nil || why == "" {
@@ -172,10 +177,11 @@ func TestNoUnboxedResultInScratchBelowACopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	boxed, err := saved.Create(agents.Fields{Name: "Writer", Harness: "claude", Access: agents.Subscription, Mode: settings.ModeCopy})
+	boxed, err := saved.Create(agents.Fields{Name: "Writer", Harness: "claude", Access: agents.Subscription, Mode: settings.ModeDirect})
 	if err != nil {
 		t.Fatal(err)
 	}
+	boxed, saved = agentstest.SavedCopy(t, q, saved, boxed.ID) // saved in Copy mode before 0.7.7
 	yes := true
 	for _, e := range []event.Event{
 		{ID: "wc", Kind: event.WorkspaceCreated, Workspace: "ws_copy", Sandbox: &yes},

@@ -8,7 +8,7 @@ import (
 	"github.com/staysup/agentbus/event"
 )
 
-// Reads of a turn's details, diff and model calls return recorded session
+// Reads of a turn's details and model calls return recorded session
 // data, so responses carrying them are not stored by caches.
 func TestTurnReadsNoStore(t *testing.T) {
 	t.Parallel()
@@ -25,7 +25,6 @@ func TestTurnReadsNoStore(t *testing.T) {
 	}
 	for _, path := range []string{
 		"/api/v0/turns/t_1",
-		"/api/v0/turns/t_1/diff",
 		"/api/v0/turns/t_1/calls",
 	} {
 		resp, body := do(t, e.req(t, "GET", path, nil))
@@ -35,11 +34,5 @@ func TestTurnReadsNoStore(t *testing.T) {
 		if got := resp.Header.Get("Cache-Control"); got != "no-store" {
 			t.Errorf("%s: Cache-Control %q, want no-store", path, got)
 		}
-	}
-	// A not-found path of a route sharing the turn lookup, outside this
-	// policy, stays unchanged: the same 404 and no cache header.
-	resp, body := do(t, e.req(t, "GET", "/api/v0/turns/t_none/changes", nil))
-	if resp.StatusCode != http.StatusNotFound || resp.Header.Get("Cache-Control") != "" {
-		t.Errorf("unknown turn's changes: %d Cache-Control %q %s", resp.StatusCode, resp.Header.Get("Cache-Control"), body)
 	}
 }

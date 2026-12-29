@@ -25,6 +25,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/staysup/agentbus/body"
 	"github.com/staysup/agentbus/event"
@@ -211,12 +212,17 @@ func (x *xproc) addNote(turn, text string) queue.Note {
 	x.t.Helper()
 	var n queue.Note
 	x.whileStopped(func() {
-		q, err := queue.Open(filepath.Join(x.serverHome, "jobs.db"), nil, "own_0123456789abcdef")
+		db, err := sql.Open("sqlite", filepath.Join(x.serverHome, "jobs.db"))
 		if err != nil {
 			x.t.Fatal(err)
 		}
-		defer q.Close()
-		if n, err = q.AddNote(queue.DefaultTeam, turn, text); err != nil {
+		defer db.Close()
+		res, err := db.Exec(`INSERT INTO notes(team, session, turn, text, created) SELECT team, session, turn, ?, ? FROM jobs WHERE turn = ?`, text, time.Now().UnixNano(), turn)
+		if err != nil {
+			x.t.Fatal(err)
+		}
+		n.Text = text
+		if n.ID, err = res.LastInsertId(); err != nil {
 			x.t.Fatal(err)
 		}
 	})
@@ -331,7 +337,7 @@ func TestXProcNoteLife(t *testing.T) {
 				agent = c.agent(x)
 			}
 			code, st := x.startTurnX(map[string]any{"agent": agent, "folder_ref": fs[0].Ref,
-				"machine": fs[0].Machine, "prompt": "one", "isolate": false})
+				"machine": fs[0].Machine, "prompt": "one"})
 			if code/100 != 2 || st.Session == "" || st.Turn == "" {
 				t.Fatalf("POST /api/v0/turns: %d %+v", code, st)
 			}
@@ -504,7 +510,7 @@ func TestXProcNoteAfterACompaction(t *testing.T) {
 				agent = c.agent(x)
 			}
 			code, st := x.startTurnX(map[string]any{"agent": agent, "folder_ref": fs[0].Ref,
-				"machine": fs[0].Machine, "prompt": "one", "isolate": false})
+				"machine": fs[0].Machine, "prompt": "one"})
 			if code/100 != 2 || st.Turn == "" {
 				t.Fatalf("POST /api/v0/turns: %d %+v", code, st)
 			}
@@ -652,7 +658,7 @@ func TestXProcNoteBeforeATrailingSystemMessage(t *testing.T) {
 	x.addRunner("far", t.TempDir())
 	fs := x.folders()
 	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder_ref": fs[0].Ref,
-		"machine": fs[0].Machine, "prompt": "one", "isolate": false})
+		"machine": fs[0].Machine, "prompt": "one"})
 	if code/100 != 2 || st.Turn == "" {
 		t.Fatalf("POST /api/v0/turns: %d %+v", code, st)
 	}

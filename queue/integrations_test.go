@@ -61,7 +61,7 @@ func TestIntegrationEventsOutliveAStop(t *testing.T) {
 func TestARevokedKeyChangesNoIntegration(t *testing.T) {
 	q, _ := open(t)
 	now := time.Now()
-	k, _, err := q.CreateKey(DefaultTeam, "script", false, policy.Spec{}, nil, "h-script", now)
+	k, err := q.CreateKey(DefaultTeam, "script", policy.Spec{}, nil, "h-script", now)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -177,7 +177,7 @@ func TestNoTurnArchivesASession(t *testing.T) {
 				t.Fatal(err)
 			}
 			e.api.cfg.RunnerTokens = fakeTurns(e.store, map[string]run.Grant{
-				"tok_turn": {Session: sid, Turn: j.Turn, Root: sid, Policy: policy.Of(mode)},
+				"tok_turn": {Session: sid, Turn: j.Turn, Root: sid, InFolder: mode == policy.Direct},
 			})
 			path := "/api/v0/sessions/" + sid
 			count := func() (archives, renames, removals int) {

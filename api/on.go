@@ -5,10 +5,10 @@ package api
 // this" (queue/watchon.go). The public on watches an event kind on the record
 // with a filter: for now turn.completed, filtered by session, so every turn of
 // that session that ends from now on has its reply delivered to a session as
-// that session's next turn. ask_agent and review_turn compose it themselves
-// (apps.go). The on over one turn, and POST /api/v0/turns' delivery, were
+// that session's next turn. ask_agent composes it itself
+// (packagetool.go). The on over one turn, and POST /api/v0/turns' delivery, were
 // removed in 0.6.8 (ARCHITECTURE, "no shortcuts in the API"): both answer 410.
-// The other public on is a timer: every or cron, and the turn it starts
+// The other public on is a timer: every, cron or at, and the turn it starts
 // (timer.go).
 //
 // The caller's key decides what it may do, for an API key and a turn alike: on
@@ -34,14 +34,15 @@ import (
 
 // OnRequest is the body of POST /api/v0/ons.
 type OnRequest struct {
-	Event   string    `json:"event,omitempty" doc:"The event to react to. turn.completed: a turn ended, however it ended. Send exactly one of event, every and cron."`
+	Event   string    `json:"event,omitempty" doc:"The event to react to. turn.completed: a turn ended, however it ended. Send exactly one of event, every, cron and at."`
 	Filter  *OnFilter `json:"filter,omitempty" doc:"With event, required: which events it reacts to, by filter.session."`
 	Report  string    `json:"report,omitempty" doc:"When it delivers. done (the default): once the watched session's work is done, the reply of its latest turn, held until that session has nothing of its own in flight (a turn queued or running, a result delivered into it and not yet read, an ask, review or command it started that has not come back); a turn that fails or is stopped with nothing in flight is delivered too. every: each turn's reply as the turn ends."`
-	Session string    `json:"session,omitempty" doc:"The session each reply is delivered to as its next turn. An API key must set it. A turn token's own is used when it leaves this out; one that works in a copy may name only a session of its own workspace or of one its session made. It may not be the watched session, nor one whose replies already reach the watched session through other ons (409): that would deliver in a circle."`
-	// Every, Cron, Timezone, Key and Turn make a timer (timer.go).
+	Session string    `json:"session,omitempty" doc:"The session each reply is delivered to as its next turn. An API key must set it. A turn token's own is used when it leaves this out; one that works in no folder may name only a session of its own scratch or of a workspace its session made. It may not be the watched session, nor one whose replies already reach the watched session through other ons (409): that would deliver in a circle."`
+	// Every, Cron, Timezone, At, Key and Turn make a timer (timer.go).
 	Every    string  `json:"every,omitempty" doc:"A timer that is due each time this passes, counted from when it was made: a whole number and m, h or d, such as 30m, 2h or 1d, from 1m to 366d."`
 	Cron     string  `json:"cron,omitempty" doc:"A timer that is due at the times of five cron fields, read in timezone: minute, hour, day of the month, month, day of the week (0 and 7 are Sunday), in numbers. Each is *, a number, a range (1-5), a step (*/15, 8-18/2) or a list with commas. With both days named, a day that matches either counts."`
 	Timezone string  `json:"timezone,omitempty" doc:"Required with cron: the IANA timezone it is read in, such as Europe/Belgrade, or UTC."`
+	At       string  `json:"at,omitempty" doc:"A one-time timer that is due once at this RFC 3339 time with its offset, such as 2027-01-04T10:19:00Z (through 2200), and then is over. Takes no timezone. A time that has passed is refused."`
 	Key      string  `json:"key,omitempty" doc:"Required for a timer: the key that asks for each turn, by its id or its name. It must be the caller's own key (a turn's is its agent's) or one that key made."`
 	Turn     *OnTurn `json:"turn,omitempty" doc:"Required for a timer: the turn it starts each time."`
 	// IdempotencyKey is the same mechanism POST /api/v0/turns takes: a key
@@ -75,6 +76,7 @@ type OnView struct {
 	Every    string     `json:"every,omitempty" doc:"For a timer: its interval."`
 	Cron     string     `json:"cron,omitempty" doc:"For a timer: its cron fields."`
 	Timezone string     `json:"timezone,omitempty" doc:"For a timer with cron: its timezone."`
+	At       string     `json:"at,omitempty" doc:"For a one-time timer: the time it is due, with its offset."`
 	Key      string     `json:"key,omitempty" names:"key,leave" doc:"For a timer, and for one that starts an automation: the id of the key that asks for each turn or run. Absent when it is not yours and your key may not read it (getKey)."`
 	Starts   *OnTurn    `json:"starts,omitempty" doc:"For a timer: the turn it starts, as turn was sent."`
 	Due      *time.Time `json:"due,omitempty" doc:"For a timer: when it is next due, in UTC."`
@@ -109,7 +111,7 @@ func onView(on queue.On) OnView {
 	}
 	if t := on.Timer; t != nil {
 		due := time.Unix(0, on.Due).UTC()
-		v.Every, v.Cron, v.Timezone, v.Due = t.Every, t.Cron, t.Timezone, &due
+		v.Every, v.Cron, v.Timezone, v.At, v.Due = t.Every, t.Cron, t.Timezone, t.At, &due
 		var turn OnTurn
 		if json.Unmarshal(t.Turn, &turn) == nil {
 			v.Starts = &turn
@@ -166,7 +168,7 @@ func (a *API) registerOn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Event != queue.OnTurnCompleted {
-		writeError(w, http.StatusBadRequest, "event is required: turn.completed is the event an on may watch. A timer sends every or cron in its place")
+		writeError(w, http.StatusBadRequest, "event is required: turn.completed is the event an on may watch. A timer sends every, cron or at in its place")
 		return
 	}
 	if body.Filter == nil || !sessionID.MatchString(body.Filter.Session) {
@@ -235,7 +237,7 @@ func (a *API) registerOn(w http.ResponseWriter, r *http.Request) {
 // own session did not open: whoever asks hears, whoever made the session
 // (his rule, with gap b26f4f7 of 2026-12-12: turns asked into sessions made
 // by another hand ended unheard). A turn may ask into any session that belongs to its
-// agent's key (maySendTo), one that hears this one's results among them: that ask is
+// agent's key (sendRefusal), one that hears this one's results among them: that ask is
 // a circle, and makes no on (reportBack). It hears with report
 // done, the default of POST /api/v0/sessions. The opener's on was made at the
 // open, with the report it chose (none too), so its own later turns there add

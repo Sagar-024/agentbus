@@ -2,6 +2,8 @@ package store
 
 import (
 	"cmp"
+	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/staysup/agentbus/event"
@@ -41,6 +43,21 @@ func (s *Store) ScratchAt(place ids.WorkspaceID) (owner ids.SessionID, ok bool, 
 	return ids.SessionID(place), !recorded, nil
 }
 
+// ScratchMade is what owner's session.created says of its scratch: the machine
+// it was put on as the session was made, "" when it was left to the runner that
+// takes its first turn (queue/scratch.go), and whether it was asked for with
+// scratch own (event.Event.ScratchOwn).
+func (s *Store) ScratchMade(owner ids.SessionID) (machine string, own bool, err error) {
+	var m sql.NullString
+	var o sql.NullBool
+	err = s.r.QueryRow(`SELECT json_extract(data, '$.machine'), json_extract(data, '$.scratch_own') FROM events WHERE kind = ? AND session = ? ORDER BY seq LIMIT 1`,
+		string(event.SessionCreated), string(owner)).Scan(&m, &o)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", false, fmt.Errorf("store: read scratch: %w", err)
+	}
+	return m.String, o.Bool, nil
+}
+
 // UnderCopy says session, or one whose turn opened it, heard from again or not, or
 // made the timer that did, and so on up, works in a copy. A
 // copy's promise is that the person's folder changes only by an apply, so no
@@ -54,7 +71,7 @@ func (s *Store) UnderCopy(session string) (bool, error) {
 			return false, err
 		}
 		if found {
-			if w, ok, err := s.Workspace(ws); err != nil || ok && w.Sandbox {
+			if w, ok, err := s.Workspace(ws); err != nil || ok && w.Mode == ModeCopy {
 				return err == nil, err
 			}
 		}

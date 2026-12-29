@@ -85,7 +85,7 @@ var secretRoutes = []route{
 		tag:     "Settings",
 		summary: "List secrets",
 		doc: "The secrets control keeps, by name: whether each is set, when, by whom, the store that keeps it, and its version. Never a value. " +
-			noReadDoc + atRestDoc + "Which secrets are set is at level permissions, as their writes are: a caller whose key forbids permissions, as a copy agent's does by default, gets 403. No body is read.",
+			noReadDoc + atRestDoc + "Which secrets are set is at level permissions, as their writes are: a caller whose key forbids permissions gets 403. No body is read.",
 		replies: []reply{ok(200, SecretList{}, "The secrets."), badRequest, fail(404, noSecrets), storeFailed},
 		serve:   plain((*API).listSecrets)},
 	{method: "PUT", path: "/api/v0/secrets/{kind}/{name}", op: "setSecret", level: policy.Permissions, in: inNone,

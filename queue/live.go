@@ -11,8 +11,8 @@ package queue
 // What a key makes belongs to it. So work belongs to the key it acts with, its agent's
 // (Spec.AgentKey), or, for a command, its caller's (callerKey), and to every key that who
 // asked for it belongs to, all the way up: each is written with the work as it is made
-// (carries.go), and nothing walks up the chain later. A cockpit sign-in only holds a key,
-// so what is asked through one belongs to the key it holds (actingKey).
+// (carries.go), and nothing walks up the chain later. A cockpit sign-in is a credential of
+// its key, so what is asked through one is asked by that key (signins.go).
 //
 // Once one of them has ended, the work sends nothing more out through AgentBus (Live),
 // makes, changes and ends nothing (runsFor, askerLive), and does not start when it waits
@@ -295,23 +295,15 @@ func (q *Queue) onMayStart(team string, maker Maker, spec Spec) (string, error) 
 // by SpecColumn. Text that is no policy is nil: lines that cannot be read,
 // which allow nothing.
 func specOfColumn(col string) *policy.Spec {
-	s, err := ColumnSpec(col)
-	if err != nil {
+	var s policy.Spec
+	if err := json.Unmarshal([]byte(col), &s); err != nil {
 		return nil
 	}
 	return &s
 }
 
-// ColumnSpec reads what SpecColumn wrote; the one-time upgrade reads the keys'
-// lines with it.
-func ColumnSpec(col string) (policy.Spec, error) {
-	var s policy.Spec
-	err := json.Unmarshal([]byte(col), &s)
-	return s, err
-}
-
 // SpecColumn is spec as a key's policy column holds it, the one way a policy is
-// kept. The one-time upgrade writes a key's with it.
+// kept.
 func SpecColumn(spec policy.Spec) (string, error) {
 	b, err := json.Marshal(spec)
 	if err != nil {
@@ -376,7 +368,9 @@ const jobKeysSQL = `SELECT cancel, COALESCE(json_extract(spec, '$.agent_key'), '
 	(SELECT json_group_array(name) FROM carries WHERE id = jobs.id AND kind = 'key') FROM jobs WHERE `
 
 // keysOf are the keys that what caller ref makes belongs to: a turn's (jobKeys), or a
-// key itself, or the one a sign-in holds.
+// key itself. Work asked through a sign-in from before 0.7.7 names that sign-in's row,
+// which is no key (isKeyRow): it belongs to the key the row was made by, so it goes on
+// whether or not the browser was signed out since.
 func keysOf(db rowReader, team, ref string) (keys []string, err error) {
 	if ref == "" {
 		return nil, nil
@@ -385,11 +379,11 @@ func keysOf(db rowReader, team, ref string) (keys []string, err error) {
 		keys, _, err = jobKeys(db, team, "turn", ref)
 		return keys, err
 	}
-	key, err := actingKey(db, team, ref)
-	if errors.Is(err, sql.ErrNoRows) {
-		return []string{ref}, nil // no such key: it has ended (live)
+	err = db.QueryRow(`SELECT made_by FROM api_keys WHERE team = ? AND id = ? AND made_by IS NOT NULL AND NOT (`+isKeyRow+`)`, team, ref).Scan(&ref)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("queue: read key: %w", err)
 	}
-	return []string{key}, err
+	return []string{ref}, nil
 }
 
 // TurnKeys are the keys turn belongs to (jobKeys).

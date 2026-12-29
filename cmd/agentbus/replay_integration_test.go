@@ -57,7 +57,7 @@ func TestReplayedClaudeTurn(t *testing.T) {
 	tok := readToken(t, home)
 
 	ownEnv(t).Setenv("ABTEST_FAKE_BODY", freshClaudeBody("one"))
-	id, _ := startRunDirect(t, svc, tok, "claude", claudeResultA)
+	id, _ := startRun(t, svc, tok, "claude", claudeResultA)
 	var first string
 	for _, e := range turnEvents(t, svc.store, id) {
 		if e.Kind == "turn.started" {
@@ -131,7 +131,7 @@ func TestReplayedClaudeTurn(t *testing.T) {
 	// back to its own resume.
 	ownEnv(t).Setenv("ABTEST_FAKE_BODY", "")
 	ownEnv(t).Setenv("ABTEST_FAKE_OUT", "")
-	cid, _ := startRunDirect(t, svc, tok, "codex", codexEventsA)
+	cid, _ := startRun(t, svc, tok, "codex", codexEventsA)
 	report2 := t.TempDir() + "/report"
 	ownEnv(t).Setenv("ABTEST_FAKE_OUT", report2)
 	if code, _, raw := postMessage(t, svc, tok, cid, map[string]any{"prompt": "next"}); code != http.StatusAccepted {
@@ -247,7 +247,7 @@ func TestReplayFallsBackToResumeForOldSessions(t *testing.T) {
 	home := t.TempDir()
 	svc := runServiceWith(t, home, nil, 0, "http://127.0.0.1:1", false)
 	tok := readToken(t, home)
-	id, _ := startRunDirect(t, svc, tok, "claude", claudeResultA)
+	id, _ := startRun(t, svc, tok, "claude", claudeResultA)
 	report := t.TempDir() + "/report"
 	ownEnv(t).Setenv("ABTEST_FAKE_OUT", report)
 	code, out, raw := postMessage(t, svc, tok, id, map[string]any{"prompt": "next"})
@@ -269,7 +269,7 @@ func TestReplayFallsBackToResumeForOldSessions(t *testing.T) {
 
 	// A session that used replay, now with nothing to replay: the earlier
 	// turns as text.
-	id2, _ := startRunDirect(t, svc, tok, "claude", claudeResultA)
+	id2, _ := startRun(t, svc, tok, "claude", claudeResultA)
 	appendBoth(t, svc, event.Event{ID: "evt_r", Kind: event.TurnStarted, Time: time.Now(), Session: id2,
 		Turn: "t_replayed", Text: "x", ReplayFrom: "t_old", Continuity: "replay"})
 	code, out, raw = postMessage(t, svc, tok, id2, map[string]any{"prompt": "next"})

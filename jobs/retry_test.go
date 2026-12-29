@@ -10,6 +10,7 @@ import (
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/gateway"
 	"github.com/staysup/agentbus/ids"
+	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/store"
 )
@@ -86,9 +87,9 @@ func (e *retryEnv) call(t *testing.T, j queue.Job, n int, status int, msg string
 // ends it with finish f as control's finisher does.
 func (e *retryEnv) run(t *testing.T, f queue.Finish, calls func(j queue.Job)) queue.Job {
 	t.Helper()
-	j, a, ok, _, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive)
+	j, a, ok, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive)
 	if err == nil && !ok {
-		j, a, ok, _, err = e.q.Take(e.r.ID, time.Minute, queue.LaneDelegated)
+		j, a, ok, err = e.q.Take(e.r.ID, time.Minute, queue.LaneDelegated)
 	}
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
@@ -100,7 +101,7 @@ func (e *retryEnv) run(t *testing.T, f queue.Finish, calls func(j queue.Job)) qu
 		calls(j)
 	}
 	// As a runner's finish says where the turn's session runs.
-	f.Session, f.Workspace = j.Session, &queue.Workspace{Kind: queue.WorkspaceCopy}
+	f.Session, f.Workspace = j.Session, &queue.Workspace{Kind: queue.WorkspaceFolder, FolderRef: "fld_0123456789abcdef"}
 	if _, _, err := e.q.Accept(e.r.ID, a.ID, a.Number, f); err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +181,7 @@ func TestUnreachedTurnIsContinued(t *testing.T) {
 	if n.NotBefore == nil || n.NotBefore.Before(before.Add(queue.DefaultRetry.First)) {
 		t.Fatalf("the next turn may start at %v, want after the first wait", n.NotBefore)
 	}
-	if _, _, ok, _, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive); err != nil || ok {
+	if _, _, ok, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive); err != nil || ok {
 		t.Fatalf("the next turn was taken before its wait: %v %v", ok, err)
 	}
 	// turn.ended carries the reason, for a reader of the record.
@@ -255,7 +256,7 @@ func TestUnreachedTriesEndAtTheLimit(t *testing.T) {
 			if q := e.queued(t, got.Session); len(q) != 0 {
 				t.Fatalf("%d turns queued past the limit", len(q))
 			}
-			p := queue.ResultPrompt(got, nil, "", 0, nil)
+			p := queue.ResultPrompt(got, "", 0, nil)
 			if !strings.Contains(p, "could not be reached") || !strings.Contains(p, "continued this work 3 times") || !strings.Contains(p, first) {
 				t.Fatalf("the result at the limit does not say so:\n%s", p)
 			}
@@ -451,14 +452,14 @@ func TestUnreachedTurnContinuesOnTheSessionsAgentNow(t *testing.T) {
 			if c.shell {
 				return queue.Spec{Harness: "shell", AgentID: "shell", AgentBox: "none", Access: "none"}, "", nil
 			}
-			mode := queue.ModeDirect
+			mode := policy.Direct
 			if narrowed {
-				mode = queue.ModeCopy
+				mode = policy.Copy
 			}
 			return queue.Spec{Harness: "codex", AgentID: "a_builder", AgentBox: "none", Access: "subscription", AgentModel: "m-new", AgentMode: mode}, "", nil
 		})
 		if _, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "",
-			queue.Spec{Harness: "claude", AgentID: "a_builder", AgentBox: "none", Access: "subscription", AgentModel: "m-old", AgentMode: queue.ModeDirect, Prompt: "build it"}, queue.Links{}); err != nil {
+			queue.Spec{Harness: "claude", AgentID: "a_builder", AgentBox: "none", Access: "subscription", AgentModel: "m-old", AgentMode: policy.Direct, Prompt: "build it"}, queue.Links{}); err != nil {
 			t.Fatal(err)
 		}
 		first := e.run(t, agentFailed, func(j queue.Job) { e.call(t, j, 1, 502, gateway.Unreached) })

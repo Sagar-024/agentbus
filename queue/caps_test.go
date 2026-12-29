@@ -40,11 +40,51 @@ func twinRunner(t *testing.T, q *Queue, caps *Capabilities) Runner {
 func makeJob(t *testing.T, q *Queue, sp Spec) Job {
 	t.Helper()
 	sp.Prompt = "hi"
-	j, _, err := q.Create(DefaultTeam, KindTurn, "", sp, Links{})
+	j, err := oldJob(q, sp, Links{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return j
+}
+
+// ranIn is where turn j ran, as its runner's finish says it: a folder as it is, or,
+// for one of a copy, its copy.
+func ranIn(j Job) *Workspace {
+	if j.Spec.Isolate {
+		return &Workspace{Kind: WorkspaceCopy, Space: j.ID}
+	}
+	return &Workspace{Kind: WorkspaceFolder, FolderRef: refX}
+}
+
+// oldJob is a turn of sp in the queue, one of a copy too, as a control from before
+// 0.7.7 queued it: such a turn is made no more (turnRefusal), but one an upgrade
+// finds is still in the table. It is made as a turn in a folder, and its row then
+// says what that control wrote.
+func oldJob(q *Queue, sp Spec, links Links) (Job, error) {
+	key := string(CopyKey(sp.Workspace, string(sp.Session)))
+	var kind string
+	_ = q.db.QueryRow(`SELECT kind FROM copies WHERE id = ?`, key).Scan(&kind)
+	asked, wasCopy := sp, kind == WorkspaceCopy || kind == WorkspaceWorktree
+	sp.Isolate, sp.AgentMode = false, ""
+	if wasCopy {
+		if _, err := q.db.Exec(`UPDATE copies SET kind = 'folder' WHERE id = ?`, key); err != nil {
+			return Job{}, err
+		}
+	}
+	j, _, err := q.Create(DefaultTeam, KindTurn, "", sp, links)
+	if wasCopy {
+		if _, err := q.db.Exec(`UPDATE copies SET kind = ? WHERE id = ?`, kind, key); err != nil {
+			return Job{}, err
+		}
+	}
+	if err != nil || !asked.Isolate {
+		return j, err
+	}
+	asked.AgentBox = j.Spec.AgentBox
+	if _, err := q.db.Exec(`UPDATE jobs SET spec = json_set(spec, '$.isolate', json('true'), '$.wall', ?, '$.agent_mode', ?) WHERE id = ?`, WallOf(KindTurn, asked), asked.AgentMode, j.ID); err != nil {
+		return Job{}, err
+	}
+	return q.Get(DefaultTeam, j.ID)
 }
 
 func takes(t *testing.T, q *Queue, r Runner) string {
@@ -60,7 +100,7 @@ func takesFolder(t *testing.T, q *Queue, r Runner) string {
 
 func takesKind(t *testing.T, q *Queue, r Runner, folders bool) string {
 	t.Helper()
-	j, _, ok, _, err := q.Take(r.ID, lease, laneOf(folders))
+	j, _, ok, err := q.Take(r.ID, lease, laneOf(folders))
 	if err != nil {
 		t.Fatal(err)
 	}

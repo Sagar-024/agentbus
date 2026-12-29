@@ -95,7 +95,7 @@ func TestContinueEightMinutesAheadIsDroppedForNewerTurns(t *testing.T) {
 		}
 	}
 	e.skew.Add(int64(9 * time.Minute))
-	if j, _, ok, _, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive); err != nil || ok {
+	if j, _, ok, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive); err != nil || ok {
 		t.Fatalf("at the continue's time %s was handed out (%v)", j.Turn, err)
 	}
 	e.dropped(t, cont, queue.ReasonSuperseded, newer[0].Turn)
@@ -109,12 +109,12 @@ func TestContinueGivenBackIsDroppedAtTheTake(t *testing.T) {
 	e := newRetryEnv(t)
 	failed, cont := e.unreachedTurn(t)
 	e.skew.Add(int64(2 * time.Minute))
-	if j, _, ok, _, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive); err != nil || !ok || j.ID != cont.ID {
+	if j, _, ok, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive); err != nil || !ok || j.ID != cont.ID {
 		t.Fatalf("took %s (%v %v), want the continue", j.ID, ok, err)
 	}
 	newer := e.send(t, failed.Session, "do this instead")
 	e.skew.Add(int64(2 * time.Minute))
-	if j, _, ok, _, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive); err != nil || !ok || j.ID != newer.ID {
+	if j, _, ok, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive); err != nil || !ok || j.ID != newer.ID {
 		t.Fatalf("took %s (%v %v), want the newer turn %s", j.ID, ok, err, newer.ID)
 	}
 	e.dropped(t, cont, queue.ReasonSuperseded, newer.Turn)
@@ -126,14 +126,14 @@ func TestContinueGivenBackRunsWhenTheNewerMessageWasWithdrawn(t *testing.T) {
 	e := newRetryEnv(t)
 	failed, cont := e.unreachedTurn(t)
 	e.skew.Add(int64(2 * time.Minute))
-	if _, _, ok, _, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive); err != nil || !ok {
+	if _, _, ok, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive); err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}
 	if _, err := e.q.Cancel(queue.DefaultTeam, e.send(t, failed.Session, "never mind").ID); err != nil {
 		t.Fatal(err)
 	}
 	e.skew.Add(int64(2 * time.Minute))
-	if j, _, ok, _, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive); err != nil || !ok || j.ID != cont.ID {
+	if j, _, ok, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive); err != nil || !ok || j.ID != cont.ID {
 		t.Fatalf("took %q (%v %v), want the continue", j.ID, ok, err)
 	}
 }
@@ -150,7 +150,7 @@ func TestStopOfTheFailedTurnDropsItsContinue(t *testing.T) {
 		t.Fatalf("the stop reached %s (%v), want the continue %s", got.ID, err, cont.ID)
 	}
 	e.skew.Add(int64(time.Hour))
-	if j, _, ok, _, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive); err != nil || ok {
+	if j, _, ok, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive); err != nil || ok {
 		t.Fatalf("after the stop %s was handed out (%v)", j.Turn, err)
 	}
 	e.dropped(t, cont, queue.ReasonNotContinued, first.Turn)
@@ -163,7 +163,7 @@ func TestContinueMadeWhenTheWaitingMessageWasGivenAsANote(t *testing.T) {
 	if _, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Prompt: "build it"}, queue.Links{}); err != nil {
 		t.Fatal(err)
 	}
-	j, a, ok, _, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive)
+	j, a, ok, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}
@@ -177,7 +177,7 @@ func TestContinueMadeWhenTheWaitingMessageWasGivenAsANote(t *testing.T) {
 	}
 	f := agentFailed
 	f.Unreached, f.Notes = true, []int64{notes[0].ID}
-	f.Session, f.Workspace = j.Session, &queue.Workspace{Kind: queue.WorkspaceCopy}
+	f.Session, f.Workspace = j.Session, &queue.Workspace{Kind: queue.WorkspaceFolder, FolderRef: "fld_0123456789abcdef"}
 	got, err := e.q.End(e.r.ID, a.ID, a.Number, f)
 	if err != nil || got.Reason != queue.ReasonContinued {
 		t.Fatalf("ended %s (%s) %v, want continued", got.State, got.Reason, err)
@@ -191,7 +191,7 @@ func TestStopOfTheFailedTurnReachesAHeldContinue(t *testing.T) {
 	e := newRetryEnv(t)
 	failed, cont := e.unreachedTurn(t)
 	e.skew.Add(int64(2 * time.Minute))
-	if j, _, ok, _, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive); err != nil || !ok || j.ID != cont.ID {
+	if j, _, ok, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive); err != nil || !ok || j.ID != cont.ID {
 		t.Fatalf("took %q (%v %v), want the continue", j.ID, ok, err)
 	}
 	if _, err := e.q.Cancel(queue.DefaultTeam, failed.ID); err != nil {
@@ -210,7 +210,7 @@ func TestStopOfTheFailedTurnWithItsContinueRunning(t *testing.T) {
 	e := newRetryEnv(t)
 	failed, cont := e.unreachedTurn(t)
 	e.skew.Add(int64(2 * time.Minute))
-	_, a, ok, _, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive)
+	_, a, ok, err := e.q.Take(e.r.ID, time.Minute, queue.LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}

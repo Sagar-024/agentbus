@@ -245,8 +245,8 @@ func TestUpEveryTurnNamesItsAgent(t *testing.T) {
 	claudeResult := `{"type":"result","subtype":"success","result":"one","session_id":"fake-resume-1"}` + "\n"
 
 	for _, fields := range []map[string]any{
-		{"mode": "copy", "name": "Mine", "harness": "claude", "access": "subscription"},
-		{"mode": "copy", "name": "Routed", "harness": "claude", "access": "openrouter", "model": "deepseek/deepseek-v4.1-flash", "key_env": "OPENROUTER_API_KEY"},
+		{"mode": "direct", "name": "Mine", "harness": "claude", "access": "subscription"},
+		{"mode": "direct", "name": "Routed", "harness": "claude", "access": "openrouter", "model": "deepseek/deepseek-v4.1-flash", "key_env": "OPENROUTER_API_KEY"},
 	} {
 		id := save(fields)
 		session, _ := startRun(t, svc, tok, id, claudeResult)
@@ -254,20 +254,20 @@ func TestUpEveryTurnNamesItsAgent(t *testing.T) {
 			t.Fatalf("remove: %d", code)
 		}
 		code, _, raw := postMessage(t, svc, tok, session, map[string]any{"agent": id, "prompt": "two"})
-		if code != http.StatusForbidden || !strings.Contains(raw, `agent \"`+id+`\" was removed; pick another`) {
+		if code != http.StatusForbidden || !strings.Contains(raw, `To go on, start a new session and ask its agent to continue from session `+session+`.`) {
 			t.Fatalf("%s, removed: %d %s", fields["access"], code, raw)
 		}
 		// A next turn that names no agent runs on the session's, which was
 		// removed: it is refused too.
 		code, _, raw = postAPI(t, svc, tok, "/api/v0/turns", []byte(`{"session":"`+session+`","prompt":"three"}`))
-		if code != http.StatusForbidden || !strings.Contains(raw, `agent \"`+id+`\" was removed; pick another`) {
+		if code != http.StatusForbidden || !strings.Contains(raw, `To go on, start a new session and ask its agent to continue from session `+session+`.`) {
 			t.Fatalf("%s, no agent: %d %s", fields["access"], code, raw)
 		}
 	}
 
 	// Edited from claude to codex: the session's next turn runs codex, and
 	// control adds codex's sign-in to its call.
-	id := save(map[string]any{"mode": "copy", "name": "Edited", "harness": "claude", "access": "subscription"})
+	id := save(map[string]any{"mode": "direct", "name": "Edited", "harness": "claude", "access": "subscription"})
 	session, _ := startRun(t, svc, tok, id, claudeResult)
 	if code, ag := sendAPI(t, svc, tok, "PUT", "/api/v0/agents/"+id, map[string]any{"name": "Edited", "harness": "codex", "access": "subscription"}); code != http.StatusOK {
 		t.Fatalf("edit: %d %v", code, ag)

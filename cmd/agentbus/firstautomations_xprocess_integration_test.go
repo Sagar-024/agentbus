@@ -384,7 +384,7 @@ func TestXProcTheFirstAutomations(t *testing.T) {
 			}
 		}
 		for tool, args := range map[string]map[string]any{"ask_agent": {"agent": "Steward", "prompt": "go"}, "run_command": {"command": "true"}, "run_automation": {"name": "gap_scan"},
-			"start_agent": {"agent": "Steward", "prompt": "go"}, "review_turn": {"agent": "Steward"}} {
+			"start_agent": {"agent": "Steward", "prompt": "go"}} {
 			if isErr, text := mcpTool(t, x, tok, tool, args); !isErr || !strings.Contains(text, "may not") {
 				t.Errorf("%s called %s: %s", who, tool, text)
 			}
@@ -516,11 +516,11 @@ func TestXProcAnAutomationWhoseIntegrationHasNoToken(t *testing.T) {
 	if r.State != queue.TurnFailed || r.Steps[0].State != "failed" || r.Steps[1].State != "waiting" || !strings.HasPrefix(r.Error, why) {
 		t.Errorf("the run: %+v", r)
 	}
-	told := ""
+	told, telling := "", ""
 	waitFor(t, "the one who added it is told", func() bool {
 		for _, e := range x.onControl(event.TurnStarted) {
 			if o := e.Origin; o != nil && o.Kind == event.OriginResult && e.Session == by.Session {
-				told = e.Text
+				told, telling = e.Text, e.Turn
 			}
 		}
 		return told != ""
@@ -528,6 +528,8 @@ func TestXProcAnAutomationWhoseIntegrationHasNoToken(t *testing.T) {
 	if !strings.Contains(told, "Automation: daily_prs_issues\n") || !strings.Contains(told, why) {
 		t.Errorf("told:\n%s", told)
 	}
+	// The turn that told it writes report too, so it ends before the next one is held.
+	x.waitTurnEnd(telling, queue.TurnCompleted)
 	whileHeld(t, x, "Steward", report, hold, func(tok, _ string) {
 		if listed := listedTools(t, x.base, tok); slices.Contains(listed, "github_list_issues") {
 			t.Errorf("the Steward is shown a tool that is not ready: %v", listed)

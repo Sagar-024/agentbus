@@ -54,7 +54,7 @@ const badRun = "the body must be one JSON object with prompt, and with agent or 
 // POST /api/v0/sessions opens one.
 type TurnRequest struct {
 	Session string      `json:"session,omitempty" doc:"The session the turn runs in, from POST /api/v0/sessions. Its workspace is where the turn runs (the folder and the mode), and its earlier turns are the conversation this turn continues. Absent: a new session, opened by this turn on the folder it names. With none, a turn token's opens where the asking turn works, as POST /api/v0/sessions from that turn would, and an API key's in scratch. Sending session with a folder is 400."`
-	Agent   ids.AgentID `json:"agent,omitempty" doc:"A saved agent's id, from GET /api/v0/agents, or its name, ignoring case, as GET /api/v0/agents lists it: an id is used first, so an agent named like another agent's id is reached by its own id. Neither is 400, naming the agent asked for. The turn and the session record the agent's id. A session has one agent, which answers every turn in it: the session's first turn on an agent names it (400 without it), and that agent becomes the session's (event session.agent). A later turn may leave agent out, or name the session's agent; naming another is refused with 409, which names the session's agent. Each turn runs on the session's agent as it is when the turn is asked for: its harness, access and model, so editing the agent changes every one of its sessions from the next turn. A session a command opened has agent shell, and takes commands only (400 for a turn that names no agent, 409 for one that names another). A removed agent is refused with 403. A turn is held to its agent's mode: a copy agent in a workspace that works in the folder as it is, is refused with 409, and a direct agent runs in any workspace, in that workspace's mode. shell is no saved agent: a turn that names it with prompt is the same as one that sends command. On the same harness as the latest turn the conversation continues by own replay, on a new model too; on another harness the turn gets the earlier turns as plain text (continuity transcript)."`
+	Agent   ids.AgentID `json:"agent,omitempty" doc:"A saved agent's id, from GET /api/v0/agents, or its name, ignoring case, as GET /api/v0/agents lists it: an id is used first, so an agent named like another agent's id is reached by its own id. Neither is 400, naming the agent asked for. The turn and the session record the agent's id. A session has one agent, which answers every turn in it: the session's first turn on an agent names it (400 without it), and that agent becomes the session's (event session.agent). A later turn may leave agent out, or name the session's agent; naming another is refused with 409, which names the session's agent. Each turn runs on the session's agent as it is when the turn is asked for: its harness, access and model, so editing the agent changes every one of its sessions from the next turn. A session a command opened has agent shell, and takes commands only (400 for a turn that names no agent, 409 for one that names another). A removed agent is refused with 403. An agent saved in Copy mode before 0.7.7 is refused with 410 in a session on a folder. shell is no saved agent: a turn that names it with prompt is the same as one that sends command. On the same harness as the latest turn the conversation continues by own replay, on a new model too; on another harness the turn gets the earlier turns as plain text (continuity transcript)."`
 	Prompt  string      `json:"prompt,omitempty" doc:"Required without command. From 1 byte to 256 KiB, no NUL byte. Always passed after --."`
 	Command string      `json:"command,omitempty" doc:"In place of agent and prompt: one shell command line, run by /bin/sh -c, from 1 byte to 16 KiB, no NUL byte. The turn has no model and names no agent. It runs in the caller's own space, with the caller's key and in the caller's box: from a turn, in a new session where that turn works, once that turn has ended, and its end comes back to that turn's session; from an API key, in the session named, or with none in a new one in scratch. Sent with agent, prompt, model or a folder it is 400."`
 	Model   string      `json:"model,omitempty" doc:"Passed only as the value of --model, for this turn only. Absent: the session's agent's model, as it is when the turn is asked for; an agent with none runs on its harness's own default."`
@@ -66,7 +66,8 @@ type TurnRequest struct {
 	// Folder, FolderRef and On: a first turn that opens its own session.
 	Folder    string `json:"folder,omitempty" doc:"In place of session, with agent: the folder's name, exactly as GET /api/v0/folders lists it (the last part of its path), to open a new session on it, as POST /api/v0/sessions with agent and that folder's folder_ref and machine would: the agent's mode picks the workspace, and the reply names the new session. The name is read from the machines' reports, never from a disk, and a folder that is missing on its machine is not matched. No folder of that name is 400, naming it. Two or more folders of that name (on different machines, or in two places on one) are 409, naming each folder_ref and its machine; send on to pick the machine, or folder_ref. A path is no name: type it into POST /api/v0/sessions. With idempotency_key a retry opens no second session."`
 	FolderRef string `json:"folder_ref,omitempty" doc:"In place of session and folder, with agent: the folder's reference (fld_ and 16 hex digits), from GET /api/v0/folders, to open a new session on it, as POST /api/v0/sessions with agent and folder_ref would."`
-	On        string `json:"on,omitempty" doc:"With folder or folder_ref: the machine that holds the folder, by its name or its id (con_ and 16 hex digits), as GET /api/v0/runners lists it. Only that machine's folders match. No machine of that name or id is 400, naming it; with folder_ref, a name two machines share is 409, naming both."`
+	On        string `json:"on,omitempty" doc:"With scratch own: the machine its scratch opens on, by its name or its id, as GET /api/v0/runners lists it; no machine of that name or id is 400, and a name two machines share is 409. With folder or folder_ref: the machine that holds the folder, by its name or its id (con_ and 16 hex digits), as GET /api/v0/runners lists it. Only that machine's folders match. No machine of that name or id is 400, naming it; with folder_ref, a name two machines share is 409, naming both."`
+	Scratch   string `json:"scratch,omitempty" doc:"For a first turn that names no folder: where its new session works. own: a new, empty scratch folder of its own. Opened by a turn, it is on the asking turn's machine, recorded as the session is made, so a path the asker names means the same there; with on, on that machine instead (a turn that works in no folder may name only its own). Only that machine runs its turns: while it is offline or busy they wait, and when it cannot run the agent (its tool is not installed or not signed in there, or it lacks the wall) the turn ends failed with what is missing. Opened by an API key with no on, it is on the machine that takes its first turn, as without scratch. When its first agent runs in the box, that scratch is boxed for good: everything that runs in it runs in the box, a person's command too, and git works there as in any folder (clone, config, hooks, commit). An agent of box: none, or one changed to it, is then refused there: its turn ends failed and says to ask it with scratch own, for a scratch of its own. asker: the asking turn's own scratch; 409 when the asking turn works in a folder, and 400 for an API key, which has no asker. Absent: own for a turn token that works in a folder or in a scratch, so the asked agent sees none of the asker's files, and none it has not pushed (name the folder, send asker, or push a branch to share them); for an API key, a scratch of its own. Sent with session, folder or folder_ref it is 400; on goes with own only."`
 	Report    string `json:"report,omitempty" doc:"For a first turn a turn token sends: when the asking turn's session hears back, as report on POST /api/v0/sessions: done (the default), once when the new session's work is done; every, each of its turns; none, never. With session it is 400: a session reports as it was opened to. An API key's sessions report to no session whatever it says."`
 	// delivery was a field here until 0.6.8; a body that sends it is 410
 	// (deliveryGone): an on over the session (POST /api/v0/ons) replaces it.
@@ -87,7 +88,7 @@ type Started struct {
 	// Message is the id control gave the turn's message.
 	Message ids.MessageID `json:"message,omitempty" doc:"The id of the turn's message (m_ and 16 hex digits), made by control when the turn was asked for. Every event of the turn carries it in message, and the answer AgentBus delivers to the asker names it in origin.reply_to. A retry with the same idempotency_key answers the same id."`
 	// Steer is what became of the message's note (queue.Links.Steer).
-	Steer string `json:"steer,omitempty" doc:"Set when the session had a turn not yet ended as the message came: what became of the note AgentBus makes of it. offered: the session's working turn, when it runs on the same agent as the message, is given the message at its next main-thread model call, as a note that says who sent it. The agent decides what to do with it. The message then stays a message: no turn of its own runs or shows, and GET /api/v0/sessions/{id}/messages/{message} says delivered, with delivered_to. If that turn ends first, the message runs as the session's next turn, as without a note. A message sent after a discard, update or close of the workspace was asked for is not given to the turn that works before it: it waits behind that, as a turn sent then does. So does one while a put-away of the workspace has come due and control has yet to decide it: the put-away then keeps the workspace, as the message waits, and the note is offered again. too_long: no note, the message is over 2,048 bytes. not_supported: no note, the agent's harness takes none: agy (not covered yet), or shell. notes_full: no note, 20 notes wait in the session. With any of the last three the message is a queued turn, as without a note. Absent when the session was idle, or when its open turns belong to other runs of automations than the message, or to one and the message to none: work of different runs never mixes in one turn, so the message is a turn of its own, behind them. Absent too when the message was asked with a key whose end would not reach the turn that works, because that turn belongs neither to it nor to one below it: the message is then a turn of its own as well."`
+	Steer string `json:"steer,omitempty" doc:"Set when the session had a turn not yet ended as the message came: what became of the note AgentBus makes of it. offered: the session's working turn, when it runs on the same agent as the message, is given the message at its next main-thread model call, as a note that says who sent it. The agent decides what to do with it. The message then stays a message: no turn of its own runs or shows, and GET /api/v0/sessions/{id}/messages/{message} says delivered, with delivered_to. If that turn ends first, the message runs as the session's next turn, as without a note. A message sent after an archive's removal in the workspace was asked for is not given to the turn that works before it: it waits behind that, as a turn sent then does. too_long: no note, the message is over 2,048 bytes. not_supported: no note, the agent's harness takes none: agy (not covered yet), or shell. notes_full: no note, 20 notes wait in the session. With any of the last three the message is a queued turn, as without a note. Absent when the session was idle, or when its open turns belong to other runs of automations than the message, or to one and the message to none: work of different runs never mixes in one turn, so the message is a turn of its own, behind them. Absent too when the message was asked with a key whose end would not reach the turn that works, because that turn belongs neither to it nor to one below it: the message is then a turn of its own as well."`
 	// DeliveredTo, for a retry of a message given as a note.
 	DeliveredTo string `json:"delivered_to,omitempty" doc:"With state delivered: the turn that was given the message as a note."`
 }
@@ -164,7 +165,11 @@ func (a *API) run(w http.ResponseWriter, r *http.Request) {
 	}
 	// A first turn names no session and opens one (firstTurn). A session sent
 	// empty names no session: it is refused below, never read as left out.
-	if body.Folder != "" || body.FolderRef != "" || (body.On == "" && !sentField(data, "session")) {
+	if body.Scratch != "" && sentField(data, "session") {
+		writeError(w, http.StatusBadRequest, scratchBeside)
+		return
+	}
+	if body.Folder != "" || body.FolderRef != "" || body.Scratch != "" || (body.On == "" && !sentField(data, "session")) {
 		a.firstTurn(w, r, &body, k)
 		return
 	}
@@ -190,7 +195,7 @@ func (a *API) run(w http.ResponseWriter, r *http.Request) {
 	}
 	// The person through an API key: control binds it to the turn's events,
 	// from its own table, so the turn's from names it.
-	links.KeyID, links.KeyName = who.KeyID, who.KeyName
+	links.KeyID, links.KeyName, links.SignIn = who.KeyID, who.KeyName, who.SignIn
 	if !sessionID.MatchString(body.Session) {
 		writeError(w, http.StatusBadRequest, "session is required and must match "+sessionID.String())
 		return
@@ -204,7 +209,7 @@ func (a *API) run(w http.ResponseWriter, r *http.Request) {
 	var named agents.Agent
 	if body.Agent != "" {
 		var ok bool
-		if named, ok = a.turnAgent(w, body.Agent, k); !ok {
+		if named, ok = a.turnAgent(w, body.Agent, ids.SessionID(body.Session), k); !ok {
 			return
 		}
 	}
@@ -271,6 +276,10 @@ func (a *API) run(w http.ResponseWriter, r *http.Request) {
 	// startTurn is decided on the session's agent, now that it is known, so a
 	// follow-up turn that names no agent is decided too.
 	if !who.decideTurn(a, w, body.Session, ag) {
+		return
+	}
+	// Before the ask's on is made, as nothing is to come back.
+	if !a.turnMayRun(w, spec, ids.SessionID(body.Session)) {
 		return
 	}
 	if !a.mayAskUnboxed(w, who, scratch, ag) {
@@ -354,6 +363,31 @@ func jobPlace(j queue.Job) ids.WorkspaceID {
 	return j.Spec.Workspace
 }
 
+// writeTurnRefused answers a turn its workspace may not run (queue.TurnRefusal):
+// 410 for a copy's, which never comes back, and 409 for one that gives its agent
+// more room than its mode.
+func writeTurnRefused(w http.ResponseWriter, no *queue.ModeRefused) {
+	code := http.StatusConflict
+	if no.Gone {
+		code = http.StatusGone
+	}
+	writeError(w, code, no.Why)
+}
+
+// turnMayRun asks queue.TurnRefusal of a turn of spec in session, before
+// anything is made for it, "" for one that opens a session. false once it has
+// answered why not. The job's own write asks again.
+func (a *API) turnMayRun(w http.ResponseWriter, spec queue.Spec, session ids.SessionID) bool {
+	no, err := a.cfg.Queue.TurnRefusal(queue.DefaultTeam, spec, session)
+	switch {
+	case err != nil:
+		a.internal(w)
+	case no != nil:
+		writeTurnRefused(w, no)
+	}
+	return err == nil && no == nil
+}
+
 // answerQueued answers a turn's job write: its refusal, or the turn.
 func (a *API) answerQueued(w http.ResponseWriter, r *http.Request, job queue.Job, created bool, err error) {
 	var removed *queue.RunnerRemovedError
@@ -363,7 +397,7 @@ func (a *API) answerQueued(w http.ResponseWriter, r *http.Request, job queue.Job
 		writeError(w, http.StatusConflict, removed.Error())
 		return
 	case errors.As(err, &refused):
-		writeError(w, http.StatusConflict, refused.Why)
+		writeTurnRefused(w, refused)
 		return
 	case errors.Is(err, queue.ErrKeyConflict):
 		writeError(w, http.StatusConflict, "idempotency_key already started a turn with other fields; send a new key for a new turn")
@@ -460,9 +494,8 @@ func (a *API) sessionTurnAgent(w http.ResponseWriter, r *http.Request, session i
 		if !callerOf(r).decideTurn(a, w, string(session), named) {
 			return agents.Agent{}, false
 		}
-		where.AgentID, where.AgentMode = named.ID, named.Mode
-		if why := queue.ModeRefusal(queue.KindTurn, where); why != "" {
-			writeError(w, http.StatusConflict, why)
+		where.AgentID, where.AgentName, where.AgentMode = named.ID, named.Name, named.Mode
+		if !a.turnMayRun(w, where, session) {
 			return agents.Agent{}, false
 		}
 		// The one step of a session's first turn that holds the queue's
@@ -493,14 +526,16 @@ func (a *API) sessionTurnAgent(w http.ResponseWriter, r *http.Request, session i
 	case asked != "":
 		return named, true
 	}
-	return a.turnAgent(w, bound, key)
+	return a.turnAgent(w, bound, session, key)
 }
 
 // turnAgent is the saved agent a turn names, or false once it has answered
 // why the turn cannot start. A retry of a request whose agent was removed
 // since gets a stand-in: the queue matches the key against the request as
-// asked, the agent by its id, and answers with the first job.
-func (a *API) turnAgent(w http.ResponseWriter, id ids.AgentID, key queue.Asked) (agents.Agent, bool) {
+// asked, the agent by its id, and answers with the first job. session is the
+// one the turn goes on in, "" for none: when the removed agent is its own, the
+// refusal says the session is over, since no other agent runs in it.
+func (a *API) turnAgent(w http.ResponseWriter, id ids.AgentID, session ids.SessionID, key queue.Asked) (agents.Agent, bool) {
 	var retried func() (bool, error)
 	if key.Key != "" && sessionID.MatchString(string(id)) {
 		retried = func() (bool, error) { return a.cfg.Queue.HasAskedKey(queue.DefaultTeam, key) }
@@ -511,6 +546,15 @@ func (a *API) turnAgent(w http.ResponseWriter, id ids.AgentID, key queue.Asked) 
 		a.internal(w)
 		return agents.Agent{}, false
 	case errors.Is(why, agents.ErrRemoved):
+		if session != "" {
+			switch bound, found, err := a.cfg.Store.SessionAgent(session); {
+			case err != nil:
+				a.internal(w)
+				return agents.Agent{}, false
+			case found && bound == id:
+				why = sessionAgentRemoved(session)
+			}
+		}
 		writeError(w, http.StatusForbidden, why.Error())
 		return agents.Agent{}, false
 	case why != nil:
@@ -518,6 +562,12 @@ func (a *API) turnAgent(w http.ResponseWriter, id ids.AgentID, key queue.Asked) 
 		return agents.Agent{}, false
 	}
 	return ag, true
+}
+
+// sessionAgentRemoved is why a turn in session, whose own agent was removed, is
+// refused, and the way on (#410).
+func sessionAgentRemoved(session ids.SessionID) error {
+	return errors.New("This session's agent was removed, so the session takes no more turns. To go on, start a new session and ask its agent to continue from session " + string(session) + ".")
 }
 
 // agentRemoved is why a turn on a removed agent is refused: 403, as for any

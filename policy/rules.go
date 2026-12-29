@@ -270,7 +270,7 @@ func (s Spec) Warnings(exists Exists) []string {
 		case !slices.Contains(ResourceTypes, typ):
 			warn(field, strconv.Quote(typ)+" is no type AgentBus knows ("+strings.Join(ResourceTypes, ", ")+"); it matches nothing")
 		case typ == Integration && !onIntegration(action):
-			warn(field, action+" is decided on no Integration: use, a level, createIntegration and removeIntegration are; the line is kept and not applied")
+			warn(field, action+" is decided on no Integration: use, a level, createIntegration, refreshIntegration and removeIntegration are; the line is kept and not applied")
 		case typ == Integration && (action == "createIntegration" || action == Permissions.String()): // for one not added yet too
 		case typ == Box:
 			if !matches(x, Named(Box, BoxNone)) {
@@ -319,7 +319,7 @@ func (s Spec) Warnings(exists Exists) []string {
 // integration.
 func onIntegration(action string) bool {
 	_, level := LevelOf(action)
-	return level || action == Use || action == "createIntegration" || action == "removeIntegration"
+	return level || action == Use || action == "createIntegration" || action == "refreshIntegration" || action == "removeIntegration"
 }
 
 // Naming are the lines of s, as text (forbid startTurn on Agent::X), that

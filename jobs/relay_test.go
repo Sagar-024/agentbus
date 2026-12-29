@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/adapter/anthropic"
-	"github.com/staysup/agentbus/applied"
 	"github.com/staysup/agentbus/body"
 	"github.com/staysup/agentbus/credentials"
 	"github.com/staysup/agentbus/event"
@@ -26,25 +25,20 @@ import (
 // calls is a record that knows some calls: their session and turn.
 type calls map[string][2]string
 
-func (c calls) OpenHoldsOfTurn(string) ([]store.OpenHold, error)        { return nil, nil }
-func (c calls) Last() int64                                             { return 0 }
-func (c calls) RunsStartedBetween(int64, int64) ([]string, error)       { return nil, nil }
-func (c calls) Made(string) (bool, error)                               { return false, nil }
-func (c calls) AppendOnce(event.Event) (bool, error)                    { return true, nil }
-func (c calls) ApprovalEvents() ([]event.Event, error)                  { return nil, nil }
-func (c calls) Applied(ids.WorkspaceID) (applied.State, error)          { return applied.Empty(), nil }
-func (c calls) WorkspaceUsedAfter(ids.WorkspaceID, int64) (bool, error) { return false, nil }
-func (c calls) KeepReply(body.Reply) error                              { return nil }
-func (c calls) Continuation(string) (store.Continuation, error)         { return store.Continuation{}, nil }
-func (c calls) CallSession(x string) (string, bool, error)              { v, ok := c[x]; return v[0], ok, nil }
+func (c calls) OpenHoldsOfTurn(string) ([]store.OpenHold, error)  { return nil, nil }
+func (c calls) Last() int64                                       { return 0 }
+func (c calls) RunsStartedBetween(int64, int64) ([]string, error) { return nil, nil }
+func (c calls) Made(string) (bool, error)                         { return false, nil }
+func (c calls) AppendOnce(event.Event) (bool, error)              { return true, nil }
+func (c calls) ApprovalEvents() ([]event.Event, error)            { return nil, nil }
+func (c calls) KeepReply(body.Reply) error                        { return nil }
+func (c calls) Continuation(string) (store.Continuation, error)   { return store.Continuation{}, nil }
+func (c calls) CallSession(x string) (string, bool, error)        { v, ok := c[x]; return v[0], ok, nil }
 func (c calls) Workspace(ids.WorkspaceID) (store.Workspace, bool, error) {
 	return store.Workspace{}, false, nil
 }
 func (c calls) TurnText(string, string) (string, string, bool, error) {
 	return "", "", false, nil
-}
-func (c calls) EventByID(string, string, string) (event.Event, bool, error) {
-	return event.Event{}, false, nil
 }
 func (c calls) TurnClosed(string, string) (bool, error)       { return false, nil }
 func (c calls) Turns(store.TurnQuery) (store.TurnList, error) { return store.TurnList{}, nil }
@@ -101,7 +95,7 @@ func TestARevokedKeysRunningTurnKeepsItsModelKey(t *testing.T) {
 	t.Cleanup(func() { q.Close() })
 	s := &Server{cfg: Config{Secrets: src, Queue: q}}
 	now := time.Unix(1_800_000_000, 0)
-	k, _, err := q.CreateKey(queue.DefaultTeam, "leaked", false, policy.Spec{}, nil, "h-leaked", now)
+	k, err := q.CreateKey(queue.DefaultTeam, "leaked", policy.Spec{}, nil, "h-leaked", now)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -160,6 +160,11 @@ func (a *API) mcp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		st, ok := a.servedByName(p.Name)
+		if !ok && a.readAgain(r, p.Name) {
+			// Its integration's package offers it, and the service lists it
+			// now: read once more before a refusal (readAgain).
+			st, ok = a.servedByName(p.Name)
+		}
 		if !ok {
 			res, theirs, err := a.unserved(callerOf(r), p.Name)
 			if err != nil {

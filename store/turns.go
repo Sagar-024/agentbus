@@ -64,8 +64,7 @@ type Turn struct {
 	Stopped    bool       `json:"stopped,omitempty" doc:"A run's turn: someone stopped it with POST /api/v0/turns/{id}/stop. Its state is then canceled."`
 	Unsettled  bool       `json:"unsettled,omitempty" doc:"A run's turn: its run.ended says the gateway could not confirm that every model call was stored, as for a turn the service closed on restart. Own replay does not continue from it."`
 	// Discarded marks a turn whose file changes a discard dropped (POST
-	// /api/v0/workspaces/{id}/discard), as Applied marks a turn an apply put in
-	// the folder: the conversation stays, but the turn's edits are gone from the
+	// /api/v0/workspaces/{id}/discard), in a record from before 0.7.7: the conversation stays, but the turn's edits are gone from the
 	// copy. A turn id is in a workspace.discarded's dropped_turns for its own
 	// workspace.
 	Discarded bool   `json:"discarded,omitempty" doc:"The turn's file changes were dropped by a discard of its workspace. Its conversation stays in the record; its edits are gone from the copy, as after a discard."`

@@ -106,34 +106,30 @@ Every turn and every model call is now in the record, with its cost.
 API. The session gets a scratch folder on the machine that runs it. The scratch
 goes when you archive the session.
 
-**On a folder of yours.** The agent's mode says where its edits land. You choose
-the mode when you make the agent, and you can change it later.
+**Asked by another agent.** An agent that another agent asks gets an empty
+scratch of its own, unless the ask names a place. It does not see the asker's
+files or work the asker has not pushed. To share that work, the asker names the
+folder, shares its own scratch, or pushes a branch.
 
-- **Direct** works in your folder itself, and its edits land there at once.
-- **Copy** works in its own copy of your folder, and **Apply** brings its changes
-  in. Several agents can work on the same code at once without stepping on each
-  other.
-
-**Copy and Apply are being retired.** They are planned to leave in 0.7.7. From
-then on an agent that needs a place of its own works in scratch and opens a pull
-request. In 0.7.6 both still work as described here.
+**On a folder of yours.** An agent works in your folder itself, and its edits
+land there at once. An agent that needs a place of its own works in a scratch.
+It hands its work over by pushing a branch.
 
 **The box.** AgentBus runs the whole agent inside a wall. It can write where it
-works, its own temp and cache folders, and its harness's own state files. The box
+works, its own temp folder, its agent's cache, and its harness's own state files. The box
 is a guard against mistakes. It does not hide your secrets: the agent reads what
 your terminal reads.
 An agent saved with **Runs in a box** off runs with no wall, like your terminal.
-Its key must allow that, and it never holds in a copy. Use it only for an agent
-you trust fully.
+Its key must allow that. Use it only for an agent you trust fully.
 
-[Modes and agents in detail](docs/MODES_AND_AGENTS.md) has the full table.
+[Where agents work, in detail](docs/MODES_AND_AGENTS.md) has the full table.
 
-## Review and Apply
+## Have work checked
 
-This is for Copy sessions, and leaves with Copy, planned for 0.7.7. A Copy session holds its
-changes for you. Open the session, read what each turn changed,
-and press **Review** to have another model check it. Then **Apply** writes the changes into your
-folder, or **Discard** drops them.
+Ask for it in the session: "ask Reviewer to check your last change". A model from
+another vendor is the best reader, since it does not share the first one's blind
+spots. Name what to read: a folder, a branch or a pull request. What it finds
+comes back into the session.
 
 ## Automations
 
@@ -160,7 +156,8 @@ without asking you first**. Their text says how to make them only report.
 and integrations. A package is a ready-made definition. Adding one runs nothing
 right away. An automation with a schedule, or one that waits for a turn to end,
 then starts by itself. Claude, Codex, Antigravity and OpenCode are general agents with no
-role. Builder, Reviewer and others come with one.
+role. Builder, Reviewer and others come with one. Builder hands its work over by
+pushing a branch and opening a pull request on GitHub, and it never merges.
 
 A tool is what an agent, or a step of an automation, calls. As a package it is a
 name, its inputs and one call. Every install starts with three such tools:
@@ -174,18 +171,15 @@ Everything the cockpit does goes through one API, and every agent gets it as a
 tool. An agent can start work, ask other agents, have work reviewed, stop turns
 and read the record.
 
-**The lines on its key say what an agent may do there.** A Direct agent made
-without lines may do all that the key that made it may. Made by you, that
-includes managing agents, keys, secrets, integrations, automations, tools and
-machines. A Copy agent made without
-lines gets two: it may not manage those, and it may not apply. A package can
-bring its own lines.
+**The lines on its key say what an agent may do there.** An agent made without
+lines may do all that the key that made it may. Made by you, that includes
+managing agents, keys, secrets, integrations, automations, tools and machines. A
+package can bring its own lines.
 
 **A few rules hold whatever the lines say.** An agent sends work only to its own
 session and to those that belong to its key: the ones it opened, and the ones
-opened by work it asked for. One that works in a copy works only in its own
-copies, and one with no folder only in its own scratch. No agent can archive a
-session.
+opened by work it asked for. One that works with no folder sends none to a
+session on a folder. No agent can archive a session.
 
 An assistant outside AgentBus can use it too. Give it a key and the tool server
 (MCP), `http://127.0.0.1:8787/api/v0/mcp`, with the header `Authorization:
@@ -197,8 +191,8 @@ may use, except those that run on a runner.
 
 Archive a session when its work is done. The sessions it opened by asking other
 agents go with it. Those it opened with `report: none`, and those an automation
-opened, stay. The files of the ones archived are removed: session homes, scratch and
-copies, **with any work in a copy that was not applied**. A copy or scratch that
+opened, stay. The files of the ones archived are removed: session homes and
+scratch, **with any work in a scratch that was not pushed**. A scratch that
 another open session uses stays. Your folder is not touched, and the history
 stays.
 
@@ -223,13 +217,18 @@ Agents can also run on other machines (early): see `agentbus join --help`.
 
 To keep a Linux runner running, a systemd user unit, in
 `~/.config/systemd/user/agentbus-runner.service`. `ExecStart` is the command
-`agentbus join` printed, with the full path of `agentbus`, and `PATH` names the
-folders your harnesses are in:
+`agentbus join` printed, with `-finish-within 3h` added and the full path of
+`agentbus`, and `PATH` names the folders your harnesses are in:
 
 ```ini
 [Service]
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=%h/.local/bin/agentbus runner -server https://your-control.example
+ExecStart=%h/.local/bin/agentbus runner -server https://your-control.example -finish-within 3h
+# A restart or stop lets running turns finish, for at most 3 hours: only the runner gets SIGTERM.
+KillMode=mixed
+TimeoutStopSec=185min
+# When you log out for good or the machine shuts down, the turns are stopped at once.
+ExecStop=/bin/sh -c 'systemctl --user is-system-running | grep -qx stopping && kill -INT "$$MAINPID"; exit 0'
 Restart=on-failure
 # The kernel may stop a turn's process for memory; keep the runner and the other turns.
 OOMPolicy=continue
@@ -241,40 +240,52 @@ WantedBy=default.target
 Then `systemctl --user enable --now agentbus-runner`, and `loginctl enable-linger` so it runs
 while you are logged out.
 
+`systemctl --user restart agentbus-runner`, after an upgrade say, lets the turns running finish
+first: the runner takes no new turn, the machine stays on the Machines page with its turns, and
+turns sent meanwhile wait for the new runner. `stop` waits the same way. To stop the turns at
+once, run `kill -INT $(systemctl --user show -p MainPID --value agentbus-runner)`. A turn still
+running after 3 hours is stopped. Without `-finish-within`, as in a container, SIGTERM stops the turns at
+once.
+
 ## Upgrading
 
-Install again the way you installed, then restart `agentbus up`. From 0.7.4 or 0.7.5, read the
-next paragraphs first:
+Read the two notes below first. Then install again the way you installed, and restart
+`agentbus up`:
 
 - **Install script:** run the same `curl ... | sh` line. It replaces the binary.
 - **Homebrew:** `brew upgrade staysup/tap/agentbus`.
 
 Your sessions and settings stay as they are. If you run runners on other
-machines, upgrade them too: from 0.7.6, control gives no work to a runner of an
-older release, and the machine's row says so.
+machines, upgrade them too: control gives no work to a runner older than 0.7.7,
+and the machine's row says so.
 
-From 0.7.4 or 0.7.5: let all turns, commands and updates end, or stop them. Stop agentbus,
-install, and run `upgrade076 ~/.local/share/agentbus` (or your `AGENTBUS_HOME`) once, then start
-again. It copies your jobs database first and prints the copy's name, which is the way back. A turn
-that named a tool by itself, such as `claude`, now needs an agent of that name: use yours, or add
-the package. The program says which names you used. When something is in the way it stops, changes
-nothing and says what to do. Read what it prints: it may name workspaces to look at before you apply
-anything there. The [release notes](release-notes/v0.7.6.md) have each step, and how to go back.
+**If you used Copy, finish with your copies on 0.7.6.** Copy is gone in 0.7.7.
+Let the turns that work in a copy end, and let running Applies finish. Then apply
+or discard what each copy holds. After the upgrade AgentBus cannot do either, and
+a session that worked in a copy takes no more turns. The old copies stay on disk,
+in `~/.local/share/agentbus-runner/work/copies` on each machine (or `work/copies`
+in your `AGENTBUS_RUNNER_HOME`). AgentBus does not touch them. An agent saved in
+Copy mode does no work on a folder: make a new one from **Packages**.
 
-From 0.7.3: install 0.7.5 first and run its `upgrade074` on the folder, then
-upgrade from 0.7.5. From before 0.7.3: start with 0.7.3 and its `upgrade073`.
+**From before 0.7.6:** install 0.7.6 first, with its own install script, and run its upgrade program,
+`upgrade076`, on your data folder. This release refuses an older folder and changes nothing in it.
+The [release notes](release-notes/v0.7.6.md) have each step, and how to go back.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/staysup/agentbus/v0.7.6/install.sh | AGENTBUS_VERSION=0.7.6 sh
+```
 
 From before 0.7.1: each runner keeps its own folder, `~/.local/share/agentbus-runner` (or
 `AGENTBUS_RUNNER_HOME`). `agentbus up` starts only once the machine's id and sign-in are moved there.
 Without them, `agentbus runner` asks you to join again, and joining makes it a new machine.
-Apply or close your open copies before you upgrade; the release notes give the steps.
+The [0.7.1 release notes](release-notes/v0.7.1.md) give the steps.
 
 From before [0.6.11](https://github.com/StaysUp/agentbus/releases/tag/v0.6.11): Connect is gone. Log in to your harnesses on each machine that runs turns on a subscription.
 
 ## Known limits
 
 - **Windows** is not supported yet.
-- **Ubuntu 24.04 and later:** Without AgentBus's AppArmor profile, Copy is slow and the wall may not
+- **Ubuntu 24.04 and later:** Without AgentBus's AppArmor profile, the wall may not
   start, so turns in the box do not run. This install puts the profile in place:
   `curl -fsSL https://raw.githubusercontent.com/staysup/agentbus/main/install.sh | sudo AGENTBUS_INSTALL_DIR=/usr/local/bin sh`
 - **Nothing hides your secrets from an agent.** It reads what your terminal reads: `~/.aws`,
@@ -292,16 +303,17 @@ From before [0.6.11](https://github.com/StaysUp/agentbus/releases/tag/v0.6.11): 
 - **In the box, a tool that writes outside its own folders is refused.** A cache
   or state folder AgentBus does not know yet fails with a refused write. Install
   plugins and tools from your own terminal.
-- **On Linux, a copy made as an overlay has no Discard or Update yet.** Apply works.
-- **Docker can write your folder from Copy.** That change skips Review and Apply. Use
-  Direct for Docker work.
+- **Docker is a way past the box.** An agent can ask it to write any folder you
+  can reach, also when the agent works in a scratch.
 - **No command waits for you, and AgentBus refuses none by what it says.** The box limits what an
   agent can write. Lines on its key limit what it does through AgentBus.
 - **OpenCode runs on an OpenRouter or xAI key, for now.** Its own login does not work through
   AgentBus yet.
-- **A long Claude turn on Claude's own login, in the box, can stop with "OAuth access token
-  has expired".** Claude may not be able to save a renewed sign-in from inside the wall. Run
-  `claude auth login` in your own terminal, then ask again.
+- **In the box, a Claude turn can stop because Claude's sign-in ran out.** Claude may not be able
+  to save a renewed one from inside the wall. The failed turn says what to do. On your own login, run
+  `claude` once in a terminal on that machine, then send again. On a Mac, an agent with a Claude
+  sign-in of its own needs this after about 8 hours, each time: run the line the turn shows. This
+  stays so until 0.7.8.
 - **After an upgrade, new turns wait for the running ones.** The runner on the old build finishes
   the turns it is running, takes no new ones, then hands over to the new build. Upgrade when no
   long turn is running.

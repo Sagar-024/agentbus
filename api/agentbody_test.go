@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/staysup/agentbus/agents"
+
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
@@ -34,7 +36,6 @@ func TestOpenAPIAgentBodiesMatchTheService(t *testing.T) {
 		{"POST", `{"name":"Extra","harness":"claude","access":"subscription","mode":"copy","extra":1}`, http.StatusBadRequest, ""},
 		{"POST", `null`, http.StatusBadRequest, ""},
 		{"POST", `{"name":"Four","harness":"claude","access":"subscription","mode":"direct"}`, http.StatusCreated, "direct"},
-		{"POST", `{"name":"Five","harness":"claude","access":"subscription","mode":"copy"}`, http.StatusCreated, "copy"},
 		{"POST", `{"name":"Six","harness":"claude","access":"subscription","mode":"sandbox"}`, http.StatusBadRequest, ""},
 		{"PUT", `{"name":"Lead","harness":"claude","access":"subscription"}`, http.StatusOK, "direct"},
 		{"PUT", `{"name":"Lead","harness":"claude","access":"subscription","mode":""}`, http.StatusOK, "direct"},
@@ -47,7 +48,6 @@ func TestOpenAPIAgentBodiesMatchTheService(t *testing.T) {
 		{"PUT", `{"name":"Lead","harness":"claude","access":"subscription","box":null}`, http.StatusOK, "direct"},
 		{"PUT", `{"name":"Lead","harness":"claude","access":"subscription","box":""}`, http.StatusOK, "direct"},
 		{"PUT", `null`, http.StatusBadRequest, ""},
-		{"PUT", `{"name":"Lead","harness":"claude","access":"subscription","mode":"copy"}`, http.StatusOK, "copy"},
 	} {
 		path, url := agent, agent
 		if tc.method == "PUT" {
@@ -83,6 +83,13 @@ func TestOpenAPIAgentBodiesMatchTheService(t *testing.T) {
 			if err := replySchema.VisitJSON(gotJSON); err != nil {
 				t.Errorf("%s %s: reply failed SavedAgent schema: %v", tc.method, tc.body, err)
 			}
+		}
+	}
+	// No agent is made of another mode, or changed to one.
+	for _, c := range []struct{ method, url, why string }{{"POST", agent, agents.BadMode}, {"PUT", agent + "/" + string(saved.ID), agents.ModeFixed}} {
+		resp, raw := do(t, e.req(t, c.method, c.url, strings.NewReader(`{"name":"Five","harness":"claude","access":"subscription","mode":"copy"}`)))
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(raw, c.why) {
+			t.Errorf("%s mode copy: %d %s, want 400 with %q", c.method, resp.StatusCode, raw, c.why)
 		}
 	}
 	// A malformed create body lists mode among the required fields; an edit

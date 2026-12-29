@@ -33,7 +33,6 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/agents"
-	"github.com/staysup/agentbus/blobs"
 	"github.com/staysup/agentbus/clock"
 	"github.com/staysup/agentbus/credentials"
 	"github.com/staysup/agentbus/event"
@@ -129,7 +128,7 @@ type Config struct {
 	// Nil: it lists none.
 	Models *ModelSources
 
-	// Settings keep home_files, the history budget and the put-away minutes.
+	// Settings keep home_files and the history budget.
 	// Nil: the defaults, and GET /api/v0/settings answers 404.
 	Settings settings.Store
 
@@ -189,6 +188,9 @@ type API struct {
 	// changes at once cannot publish a snapshot that misses one of them
 	// (tools_registry.go).
 	toolsMu sync.Mutex
+	// toolsAgain bounds the reads of an integration's tools that calls of a
+	// tool it does not serve make (integrations.go, readAgain).
+	toolsAgain toolsAgain
 	// routes is the route table by "METHOD path", so a tool's run resolves to
 	// the route it makes without the route table's initializer referring to
 	// itself (tools_registry.go).
@@ -207,11 +209,6 @@ type API struct {
 	gitPlaces gitPlaces
 	// turnWaits are the reads waiting for a turn to end (turnwait.go).
 	turnWaits turnWaits
-
-	// previews serialises running and storing a session's preview, so two GETs
-	// of its changes do not run two previews and race to store them: the second
-	// waits for the first and reuses its result (changes.go).
-	previews *sessionGate
 
 	// beforeServe, when set, runs right after the door and grant checks pass
 	// and before the route's handler runs: a test hook to land a revocation in
@@ -295,9 +292,8 @@ func New(cfg Config) (*API, error) {
 	reg.SetDefaults(slices.Concat(defaultTools(tools, schemas), packaged, apps, calls))
 	a := &API{cfg: cfg, spec: desc, runnerSpec: runnerDesc,
 		registry: reg, routes: routeIndex(), byOp: opIndex(),
-		hosts:    []string{"127.0.0.1:" + cfg.Port, "localhost:" + cfg.Port, "[::1]:" + cfg.Port},
-		streams:  make(chan struct{}, MaxStreams),
-		previews: newSessionGate()}
+		hosts:   []string{"127.0.0.1:" + cfg.Port, "localhost:" + cfg.Port, "[::1]:" + cfg.Port},
+		streams: make(chan struct{}, MaxStreams)}
 	if cfg.Queue != nil {
 		cfg.Queue.ReadRunStoppedWith(a.runStopped)
 		cfg.Queue.StartRunsWith(a.runHooks())
@@ -342,9 +338,9 @@ func Reserved(r *http.Request) bool {
 // MaxBody bounds an API request's body.
 const MaxBody = 64 << 10
 
-// BlobTimeout bounds how long one blob's upload may take: a blob is a whole
-// file of a snapshot or of a turn's changes.
-const BlobTimeout = 30 * time.Minute
+// IntegrationTimeout bounds how long the body of a call an integration's HTTP
+// edge passes on may take to arrive.
+const IntegrationTimeout = 30 * time.Minute
 
 // bodyLimit is MaxBody, except for a turn, which carries a prompt, a
 // program's own event and the runner protocol.
@@ -356,12 +352,6 @@ func bodyLimit(r *http.Request) int64 {
 		return MaxRunBody
 	case p == "/api/v0/events":
 		return MaxEventBody
-	case r.Method == http.MethodPut && strings.HasPrefix(p, jobs.BlobPath):
-		// A blob is a whole file, streamed to disk (package jobs).
-		return blobs.MaxBlob
-	case p == jobs.PackPath:
-		// Many small blobs, streamed to disk (package jobs).
-		return blobs.MaxPackBody
 	case isIntegrationGit(p):
 		// git's own body, streamed to the integration's service and never
 		// held (integration.Edge.Git): the service bounds it.
@@ -437,8 +427,8 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, bodyLimit(r))
 	if r.ContentLength != 0 {
 		wait := a.cfg.BodyTimeout
-		if (r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, jobs.BlobPath)) || r.URL.Path == jobs.PackPath || isIntegrationHTTP(r.URL.Path) {
-			wait = BlobTimeout
+		if isIntegrationHTTP(r.URL.Path) {
+			wait = IntegrationTimeout
 		}
 		setReadDeadline(w, wait)
 	}
@@ -524,16 +514,17 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if g.KeyID != "" {
-		a.noteKeyUse(g.KeyID)
+		a.noteKeyUse(g.KeyID, g.SignIn)
 	}
 	noteCaller(r, g)
 	a.route(w, r, g)
 }
 
 // authorized resolves the bearer token to the grant it carries. Two kinds of
-// token are taken: an API key (keys.go), to the key's chain, its rules and
-// those of every key above it, for the record's owner, through that key's
-// name (run.KeyGrant); and a turn's token, which control made for one attempt
+// token are taken: an API key (keys.go), or a cockpit sign-in of one, to the
+// key's chain, its rules and those of every key above it, for the record's
+// owner, through that key's name (run.KeyGrant), the sign-in named beside it;
+// and a turn's token, which control made for one attempt
 // of one job (jobs/tokens.go), to the grant built from that job
 // (jobs.TurnGrant): its owner, its mode and its place in its request tree,
 // with the chain of the key it acts with. Each chain is read by the one call
@@ -547,11 +538,9 @@ func (a *API) authorized(r *http.Request) (g run.Grant, ok bool) {
 	}
 	// Hashed first, so the compare takes the same time whatever the length.
 	sum := sha256.Sum256([]byte(got))
-	if k, ok := a.keyOf(sum); ok {
+	if k, signIn, ok := a.keyOf(sum); ok {
 		g := run.KeyGrant(a.grantOwner(), k.ID, k.Name, k.Chain)
-		if k.Acts != "" {
-			g.Acts = k.Acts
-		}
+		g.SignIn = signIn
 		return g, true
 	}
 	if a.cfg.RunnerTokens != nil {
@@ -674,18 +663,13 @@ type Snapshot struct {
 	NextBefore *int64 `json:"next_before" doc:"The before for the next, older page, or null when there are no older sessions."`
 }
 
-// Session is one session: the record's, when it was closed, and -- only on the
-// single GET /api/v0/sessions/{id} -- where its turns run.
+// Session is one session: the record's, and when it was closed.
 type Session struct {
 	store.Session
 	Closed *time.Time `json:"closed,omitempty" doc:"When the session was closed, before close was retired. It took no more turns, and resumable is false. New sessions are never closed; closing now archives. The default list hides a closed session, like an archived one."`
 	// Archived (when the session was archived) comes from the embedded
 	// store.Session: it is a session.archived event in the record, so it is set
 	// here with no help from the queue.
-	// Copy is where the session's turns run, filled only by the single
-	// GET /api/v0/sessions/{id}; the list leaves it absent, as a turn's prompt
-	// and reply are absent on the turn list.
-	Copy *SessionCopy `json:"copy,omitempty" doc:"Only on GET /api/v0/sessions/{id}: where the session's turns run, on its runner. Absent on the sessions list, and absent until the session's first turn on this service has ended."`
 	// Runner is the machine a session with no folder belongs to, from the
 	// queue (scratchRunners). A workspace names its own.
 	Runner string `json:"runner,omitempty" doc:"For a session with no folder: the machine it runs on, by its id (con_ and 16 hex digits), as GET /api/v0/runners names it. The runner that started its first turn; absent until then. Absent for a session on a folder, whose workspace names its machine."`
@@ -693,6 +677,9 @@ type Session struct {
 	// read (sessionStates). A session stores no state of its own (his rule,
 	// 0.6.14): one owner, the turn, so the view cannot drift from it.
 	State string `json:"state,omitempty" doc:"The state of the session's latest turn (the one asked for last), as GET /api/v0/turns/{id} gives it: submitted, working, completed, failed or canceled. Read from that turn when the session is read; a session stores no state of its own, and a list's store and after do not pin it. Absent for a session this service ran no turn of, such as one first seen from a terminal, and on a runner's service."`
+	// Mine is whether the caller's key started the session (withMine), worked
+	// out for each request: never stored, and no key id goes with it.
+	Mine bool `json:"mine" doc:"True when the key you call with started the session, or a key below it that is not an agent's, or a browser sign-in of either; false otherwise, always sent. Who started it: the key on its session.created, when no turn opened it; for a session from before 0.7.6, the key that asked for its first turn; for one from before there were keys, the first key. A revoked key still started what it started, and a sign-in from before 0.7.7 counts as the key it signed in with. False for every session a turn, a step of an automation or a command began (one with an origin, or agent shell). An agent's turn reads it for its agent's key: true only for a session a key below that key, one its agent's turns made, began; false for any session a turn opened, its own included. False on a runner's service, which keeps no keys."`
 }
 
 // snapshot is a page of sessions, each with closed and archived set from the
@@ -819,9 +806,13 @@ func (a *API) sessions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	snap.Sessions = kept
-	origins := make([]**event.Origin, len(kept))
+	origins, rows := make([]**event.Origin, len(kept)), make([]*Session, len(kept))
 	for i := range kept {
-		origins[i] = &kept[i].Origin
+		origins[i], rows[i] = &kept[i].Origin, &kept[i]
+	}
+	if err := a.withMine(c, rows); err != nil {
+		a.internal(w)
+		return
 	}
 	if err := a.withTitles(c, origins); err != nil {
 		a.internal(w)

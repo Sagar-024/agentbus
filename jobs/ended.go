@@ -76,7 +76,7 @@ func recordTurnEnded(rec appender, j queue.Job, result []byte, state, reason str
 		ws, mode := placeOf(j)
 		return rec.AppendOnce(event.Event{ID: endedID(j.ID), Kind: event.TurnEnded, Time: now,
 			Turn: j.Turn, JobSession: j.Session, JobWorkspace: ws, State: state, Error: reason, AgentID: j.Spec.AgentID, Origin: jobOrigin(j),
-			Message: j.Links.Message, EndSeq: j.EndSeq, KeyID: j.Links.KeyID, KeyName: j.Links.KeyName, AgentKeyID: j.Spec.AgentKey, Policy: mode})
+			Message: j.Links.Message, EndSeq: j.EndSeq, KeyID: j.Links.KeyID, KeyName: j.Links.KeyName, SignIn: signInOf(j), AgentKeyID: j.Spec.AgentKey, Policy: mode})
 	case queue.KindExec:
 		return rec.AppendOnce(commandEnded(j, result, state, reason, now))
 	}
@@ -152,5 +152,5 @@ func placeOf(j queue.Job) (ws, mode string) {
 	if j.Spec.Scratch != "" {
 		return "", ""
 	}
-	return string(j.Spec.Workspace), PolicyOf(j).Mode
+	return string(j.Spec.Workspace), modeOf(j)
 }

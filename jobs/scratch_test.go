@@ -174,7 +174,7 @@ func TestAWaitingRemovalOnARemovedMachine(t *testing.T) {
 	if _, err := l.q.Sweep(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := CloseLostApplies(l.q, l.st); err != nil {
+	if _, err := CloseLostRemovals(l.q, l.st); err != nil {
 		t.Fatal(err)
 	}
 	if got := l.events(event.FilesRemoved); len(got) != 1 || got[0].Machine != r.MachineID() || got[0].Removed.Error != queue.MachineRemovedWhy {

@@ -33,13 +33,17 @@ type Turn struct {
 	Replies []store.Answer `json:"replies,omitempty" doc:"Only on GET /api/v0/turns/{id}: every answer the turn gave, oldest first, each with its whole text and the time of its turn.completed. A side call ends nothing, so it gives no answer. A turn can answer more than once, as when Claude Code resumes after its own background command ends; reply is the last answer's text once the turn has ended. Absent on the turn list, and absent here until the turn has answered."`
 	// FailedCalls are why the turn's model calls failed (store.FailedCalls).
 	FailedCalls []store.FailedCalls `json:"failed_calls,omitempty" doc:"Only on GET /api/v0/turns/{id}: why the turn's model calls failed, one entry for each error and status, with how many calls and the first and last. Side calls count too; a call the agent closed itself, as when its turn is stopped, does not. A turn that completed can have them: its agent tried again. GET /api/v0/turns/{id}/calls has each call. Absent on the turn list, and when no call failed."`
-	Kind        string              `json:"kind" doc:"turn. (B15: review is a normal turn — the review_turn tool — not a kind of its own.)"`
+	Kind        string              `json:"kind" doc:"turn. (B15: review is a normal turn, asked with ask_agent, not a kind of its own.)"`
 	Asked       *time.Time          `json:"asked,omitempty" doc:"When the turn was asked for. Absent for a turn this service did not run."`
 	Ahead       int                 `json:"ahead,omitempty" doc:"For a queued turn: how many jobs are ahead of it in its workspace's lane, as POST /api/v0/turns describes. Absent when nothing in the lane is ahead."`
 	// NotBefore is the job's, while it is queued and no runner has taken it.
 	NotBefore *time.Time `json:"not_before,omitempty" doc:"For a queued turn with a start time, such as one that continues a turn whose vendor could not be reached: the turn starts no earlier than this. Past it and still queued, it waits as any turn does. Absent when it has no start time, and once a runner took it or it ended."`
 	// Machine is filled by withMachines alone, for the list and the single turn.
 	Machine string `json:"machine,omitempty" doc:"The machine the turn ran on (con_ and 16 hex digits), as id in GET /api/v0/runners names it: the runner on its turn.taken, the latest one if there are several. For a turn that still waits, the machine that will run it, when only one may: the one its folder or its session's earlier work is on. A machine removed since is still named. Absent means not known: any machine may still take the turn, it ended before a runner started on it, or the record does not say, as for a turn from before 0.7.2, the first to record turn.taken."`
+	// WaitReason and WaitWhy are filled by withMachines alone, for a turn
+	// that waits for a machine whose runner is finishing.
+	WaitReason string `json:"wait_reason,omitempty" doc:"For a queued turn: why it waits, besides jobs ahead of it, when that is known. runner_finishing: the runner of the machine it will run on (machine) was asked to stop and finishes its running turns first, taking no new ones, as at an upgrade (finishing in GET /api/v0/runners): the runner is being replaced, and the turn starts on the next one once those turns have ended. Absent when nothing is known of it, as for a turn any machine may take."`
+	WaitWhy    string `json:"wait_why,omitempty" doc:"wait_reason in words for the person, such as: The runner of build-box is being replaced: new turns start when its running turns end (1 still running). Absent with wait_reason."`
 }
 
 // TurnList is a page of turns.
@@ -287,12 +291,54 @@ func (a *API) withMachines(turns []Turn) error {
 	if err != nil {
 		return err
 	}
+	bound := false // some waiting turn waits for one machine
 	for i := range turns {
 		if t := &turns[i]; t.Machine == "" && t.StartedSeq == 0 && t.Ended == nil {
 			t.Machine = fixed[t.ID]
+			bound = bound || t.Machine != ""
+		}
+	}
+	if !bound {
+		return nil
+	}
+	// A turn that waits for a machine whose runner is finishing says so
+	// (queue.Runner.FinishingNow): the runner reports it, this only reads it.
+	rows, err := a.cfg.Queue.MachineRows(queue.DefaultTeam)
+	if err != nil {
+		return err
+	}
+	now := a.cfg.Now()
+	waiting := make(map[string]bool, len(waits))
+	for _, id := range waits {
+		waiting[id] = true
+	}
+	why := map[string]string{}
+	for _, rn := range rows {
+		if f := rn.FinishingNow(now); f != nil {
+			why[rn.MachineID()] = runnerFinishingWhy(rn.Name, f.Turns)
+		}
+	}
+	for i := range turns {
+		t := &turns[i]
+		if w, ok := why[t.Machine]; ok && waiting[t.ID] {
+			t.WaitReason, t.WaitWhy = waitRunnerFinishing, w
 		}
 	}
 	return nil
+}
+
+// waitRunnerFinishing is a turn's wait_reason while the runner of its
+// machine finishes its running turns before it stops.
+const waitRunnerFinishing = "runner_finishing"
+
+// runnerFinishingWhy is the wait_why of a turn that waits for the machine
+// name, whose runner is finishing with turns still running.
+func runnerFinishingWhy(name string, turns int) string {
+	why := "The runner of " + name + " is being replaced: new turns start when its running turns end"
+	if turns > 0 {
+		return why + " (" + strconv.Itoa(turns) + " still running)."
+	}
+	return why + "."
 }
 
 // withTitles fills the title of the automation each origin names, by its run, in one
@@ -520,24 +566,12 @@ func callOfTurn(h func(*API, http.ResponseWriter, *http.Request, string)) func(*
 	}
 }
 
-// OneSession is the answer to GET /api/v0/sessions/<id>. Its detail, the copy,
-// is inside the session, as a turn's detail is inside the turn.
+// OneSession is the answer to GET /api/v0/sessions/<id>. Its detail is
+// inside the session, as a turn's detail is inside the turn.
 type OneSession struct {
 	Store   string  `json:"store" doc:"The store id. Send it back as store."`
 	Seq     int64   `json:"seq" doc:"The seq the session was computed at."`
 	Session Session `json:"session"`
-}
-
-// SessionCopy is where a session's turns run: for debugging, and to know
-// whether its copy is still there.
-type SessionCopy struct {
-	Runner  string     `json:"runner" doc:"The machine that holds it, by its id (con_ and 16 hex digits), as GET /api/v0/runners names it. Empty for a copy made by a runner that never named its machine."`
-	Kind    string     `json:"kind" doc:"copy: an isolated copy of the person's folder, removed when the session closes. worktree: a git worktree an older version made (the method retired in 0.6.12): its changes can be applied and it can be closed, but it takes no more turns. folder: the person's folder as it is, never removed."`
-	Name    string     `json:"name,omitempty" doc:"The copy's folder name on its runner, under the runner's data folder: sessions/<name>. Absent for kind folder."`
-	Folder  string     `json:"folder_ref,omitempty" doc:"For kind folder: the person's folder, used as it is, by its reference."`
-	Closed  *time.Time `json:"closed,omitempty" doc:"When the session was closed. It takes no more turns."`
-	Removed *time.Time `json:"removed,omitempty" doc:"When its runner removed the copy."`
-	Error   string     `json:"error,omitempty" doc:"Why the runner could not remove the copy."`
 }
 
 // GET /api/v0/sessions/<id>
@@ -566,7 +600,6 @@ func (a *API) getSession(w http.ResponseWriter, r *http.Request, id string) {
 		}
 	}
 	closed := map[ids.WorkspaceID]time.Time{}
-	var cp *SessionCopy
 	// A session with no folder has no copy: its runner is said on it below.
 	if a.cfg.Queue != nil && rec.Scratch == "" {
 		// The copy is the workspace's, so a session with no turn of its own still
@@ -576,19 +609,13 @@ func (a *API) getSession(w http.ResponseWriter, r *http.Request, id string) {
 			a.internal(w)
 			return
 		}
-		if ok {
-			// The copy belongs to its machine (queue/machines.go).
-			cp = &SessionCopy{Runner: wsp.Machine, Kind: wsp.Kind, Name: wsp.Space, Folder: wsp.FolderRef,
-				Closed: wsp.Closed, Removed: wsp.Removed, Error: wsp.RemovalError}
-			if wsp.Closed != nil {
-				closed[ws] = *wsp.Closed
-			}
+		if ok && wsp.Closed != nil {
+			closed[ws] = *wsp.Closed
 		}
 	}
 	// Archived comes from rec (the store snapshot's session.archived); closed
 	// is annotated from the queue.
 	out.Session = a.withClosed(rec, closed)
-	out.Session.Copy = cp
 	states, err := a.sessionStates([]store.Session{rec})
 	if err != nil {
 		a.internal(w)
@@ -600,6 +627,10 @@ func (a *API) getSession(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	out.Session.State, out.Session.Runner = states[id], runners[rec.Scratch]
+	if err := a.withMine(callerOf(r), []*Session{&out.Session}); err != nil {
+		a.internal(w)
+		return
+	}
 	if err := a.withTitles(callerOf(r), []**event.Origin{&out.Session.Origin}); err != nil {
 		a.internal(w)
 		return

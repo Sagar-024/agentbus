@@ -287,7 +287,7 @@ func runRestart(t *testing.T, rc restartCase) {
 		}
 	})
 
-	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder": t.TempDir(), "prompt": "hello", "isolate": false})
+	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder": t.TempDir(), "prompt": "hello"})
 	if code/100 != 2 || st.Turn == "" {
 		t.Fatalf("start: %d %+v", code, st)
 	}
@@ -559,7 +559,7 @@ func TestStopUpSaysItsTurnsStillRun(t *testing.T) {
 		t.Fatal("up stopped with no turn running and spoke of running turns")
 	}
 	up1, x := f.up(t, "up1")
-	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder": t.TempDir(), "prompt": "hello", "isolate": false})
+	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder": t.TempDir(), "prompt": "hello"})
 	if code/100 != 2 || st.Turn == "" {
 		t.Fatalf("start: %d %+v", code, st)
 	}
@@ -593,7 +593,7 @@ func TestStopUpLeavesNoRunner(t *testing.T) {
 	ran := filepath.Join(t.TempDir(), "ran")
 	f := newUpFixture(t, "ABTEST_FAKE_MARK="+ran)
 	up1, x := f.up(t, "up1")
-	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder": t.TempDir(), "prompt": "hello", "isolate": true})
+	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder": t.TempDir(), "prompt": "hello"})
 	if code/100 != 2 || st.Turn == "" {
 		t.Fatalf("start: %d %+v", code, st)
 	}
@@ -629,7 +629,7 @@ func TestRestartUpBetweenTakeAndStart(t *testing.T) {
 	hold := filepath.Join(t.TempDir(), "start")
 	f := newUpFixture(t, "AGENTBUS_TEST_START_HOLD="+hold)
 	up1, x := f.up(t, "up1")
-	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder": t.TempDir(), "prompt": "hello", "isolate": true})
+	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder": t.TempDir(), "prompt": "hello"})
 	if code/100 != 2 || st.Turn == "" {
 		t.Fatalf("start: %d %+v", code, st)
 	}
@@ -664,7 +664,7 @@ func TestStopUpBetweenTakeAndStartLeavesNoRunner(t *testing.T) {
 	hold := filepath.Join(t.TempDir(), "start")
 	f := newUpFixture(t, "AGENTBUS_TEST_START_HOLD="+hold)
 	up1, x := f.up(t, "up1")
-	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder": t.TempDir(), "prompt": "hello", "isolate": true})
+	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder": t.TempDir(), "prompt": "hello"})
 	if code/100 != 2 || st.Turn == "" {
 		t.Fatalf("start: %d %+v", code, st)
 	}
@@ -699,7 +699,7 @@ func TestRestartUpNewOptions(t *testing.T) {
 	ran := filepath.Join(t.TempDir(), "ran")
 	f := newUpFixture(t, "ABTEST_FAKE_MARK="+ran)
 	up1, x := f.up(t, "up1")
-	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder": t.TempDir(), "prompt": "hello", "isolate": true})
+	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder": t.TempDir(), "prompt": "hello"})
 	if code/100 != 2 || st.Turn == "" {
 		t.Fatalf("start: %d %+v", code, st)
 	}

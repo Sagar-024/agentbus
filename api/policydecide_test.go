@@ -117,15 +117,15 @@ func TestTheRefusalsShape(t *testing.T) {
 	mid := keyWith(t, e, token, "mid", `"policy":{"forbid":[{"action":"startTurn","on":"Agent::Poster"}]}`)
 	low := keyWith(t, e, mid.Key, "low", "")
 	saveAgentBody(t, e, `{"name":"Poster","harness":"claude","access":"subscription","mode":"direct","box":"none"}`)
-	drafter := saveAgentBody(t, e, `{"name":"Drafter","harness":"claude","access":"subscription","mode":"copy"}`)
-	sess := e.newSession(t, t.TempDir(), true)
+	drafter := saveWorker(t, e, `{"name":"Drafter","harness":"claude","access":"subscription","mode":"direct"}`).ID
+	sess := e.newSession(t, t.TempDir(), false)
 	root := low.Inherits[1]
 	turn := startTurnAs(t, e, low.Key, sess, drafter)
 	for _, c := range []struct {
 		who, method, path, body string
 		want                    Error
 	}{
-		{low.Key, "POST", "/api/v0/turns", `{"session":"` + e.newSession(t, t.TempDir(), true) + `","agent":"Poster","prompt":"x"}`,
+		{low.Key, "POST", "/api/v0/turns", `{"session":"` + e.newSession(t, t.TempDir(), false) + `","agent":"Poster","prompt":"x"}`,
 			Error{Error: "The key low may not startTurn: " + mid.ID + " forbids it.", Action: "startTurn", On: "Agent::Poster",
 				Rule: mid.ID + " forbid startTurn on Agent::Poster", Side: "asker", Chain: []string{low.ID, mid.ID, root}}},
 		{"tok_" + turn, "POST", "/api/v0/keys", `{"name":"by a turn"}`,
@@ -155,9 +155,9 @@ func TestStartTurnIsDecidedOnTheAgent(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	writer := saveAgentBody(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`)
-	other := saveAgentBody(t, e, `{"name":"Other","harness":"claude","access":"subscription","mode":"copy"}`)
-	mine, theirs := e.newSession(t, t.TempDir(), true), e.newSession(t, t.TempDir(), true)
+	writer := saveWorker(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"direct"}`).ID
+	other := saveWorker(t, e, `{"name":"Other","harness":"claude","access":"subscription","mode":"direct"}`).ID
+	mine, theirs := e.newSession(t, t.TempDir(), false), e.newSession(t, t.TempDir(), false)
 	k := keyWith(t, e, token, "asks the writer", `"policy":{"allow":[{"action":"startTurn","on":"Agent::Writer"}],"forbid":[{"action":"startTurn","on":"Session::`+mine+`"}]}`)
 	startTurnAs(t, e, k.Key, mine, writer)
 	startTurnOf(t, e, theirs, other)
@@ -261,12 +261,12 @@ func TestMakingAKeyIsCovered(t *testing.T) {
 	if len(quiet.Warnings) != 0 {
 		t.Errorf("a maker that reads no agent is told of one: %q", quiet.Warnings)
 	}
-	sess := e.newSession(t, t.TempDir(), true)
+	sess := e.newSession(t, t.TempDir(), false)
 	// Refused, it leaves the session no agent: the next first turn names one.
 	if code, raw := with(t, e, k.Key, "POST", "/api/v0/turns", `{"session":"`+sess+`","agent":"claude","prompt":"x"}`); code != http.StatusForbidden {
 		t.Errorf("before the agent exists: %d %s", code, raw)
 	}
-	id := saveAgentBody(t, e, `{"name":"dev-a","harness":"claude","access":"subscription","mode":"copy"}`)
+	id := saveWorker(t, e, `{"name":"dev-a","harness":"claude","access":"subscription","mode":"direct"}`).ID
 	startTurnAs(t, e, k.Key, sess, id)
 	// createKey is decided on the name too.
 	named := keyWith(t, e, token, "names", `"policy":{"allow":[{"action":"createKey","on":"Key::ci-*"}]}`)
@@ -283,8 +283,8 @@ func TestReadingKeysAndAgents(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	saveAgentBody(t, e, `{"name":"Seen","harness":"claude","access":"subscription","mode":"copy"}`)
-	saveAgentBody(t, e, `{"name":"Hidden","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveWorker(t, e, `{"name":"Seen","harness":"claude","access":"subscription","mode":"direct"}`)
+	saveWorker(t, e, `{"name":"Hidden","harness":"claude","access":"subscription","mode":"direct"}`)
 	a := keyWith(t, e, token, "a", "")
 	b := keyWith(t, e, a.Key, "b", "")
 	k := keyWith(t, e, token, "k", `"policy":{"allow":[{"action":"listKeys"},{"action":"getKey","on":"Key::a"},{"action":"listAgents"}],"forbid":[{"action":"read","on":"Agent::Hidden"}]}`)
@@ -325,7 +325,9 @@ func TestReadingKeysAndAgents(t *testing.T) {
 
 // Every route is decided: a key that allows nothing gets a policy's 403 on
 // each route of the table, by the action the route is decided as, but the one
-// that is always allowed. So no route is left open by an omission.
+// that is always allowed. So no route is left open by an omission. The end of
+// a sign-in passes the door for the sign-in's own end, and its handler decides
+// any other caller as the rest.
 func TestEveryRouteIsDecided(t *testing.T) {
 	t.Parallel()
 	x := newSessionRuleEnv(t)
@@ -346,7 +348,7 @@ func TestEveryRouteIsDecided(t *testing.T) {
 			id = x.ws1
 		}
 		code, raw := with(t, x.env, none.Key, rt.method, pathOf(rt, id), "")
-		if rt.always {
+		if rt.always && rt.op != "endSignIn" {
 			if rt.op != "getOwnKey" || code != http.StatusOK {
 				t.Errorf("%s %s is always allowed: %d %s", rt.method, rt.path, code, raw)
 			}
@@ -413,7 +415,7 @@ func TestAnAgentIsMadeWithItsLines(t *testing.T) {
 	maker := keyWith(t, e, token, "maker", `"policy":{"allow":[{"action":"createAgent"},{"action":"read"}]}`)
 	post := func(who, policy string) (int, string) {
 		t.Helper()
-		return with(t, e, who, "POST", "/api/v0/agents", `{"name":"New","harness":"claude","access":"subscription","mode":"copy","policy":`+policy+`}`)
+		return with(t, e, who, "POST", "/api/v0/agents", `{"name":"New","harness":"claude","access":"subscription","mode":"direct","policy":`+policy+`}`)
 	}
 	before := len(e.api.cfg.Agents.List())
 	if code, raw := post(maker.Key, `{"allow":[{"action":"write"}]}`); code != http.StatusForbidden || !strings.Contains(raw, "allow[0]: "+maker.ID+" does not cover write") || !strings.Contains(raw, `"action":"createAgent"`) {
@@ -490,7 +492,7 @@ func TestARunningTurnKeepsItsLines(t *testing.T) {
 	said := map[string]bool{}
 	for path, body := range map[string]string{
 		"/api/v0/keys":   `{"name":"late"}`,
-		"/api/v0/agents": `{"name":"Late","harness":"claude","access":"subscription","mode":"copy"}`,
+		"/api/v0/agents": `{"name":"Late","harness":"claude","access":"subscription","mode":"direct"}`,
 		"/api/v0/turns":  `{"session":"` + sess + `","prompt":"more"}`,
 	} {
 		who := "tok_" + turn
@@ -511,7 +513,7 @@ func TestARunningTurnKeepsItsLines(t *testing.T) {
 // pinTurn takes and starts turn's job on r, as a runner does.
 func pinTurn(t *testing.T, e *env, r queue.Runner, turn string) {
 	t.Helper()
-	j, a, ok, _, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
+	j, a, ok, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
 	if err != nil || !ok || j.Turn != turn {
 		t.Fatalf("take: %v %v, job of %s, want %s", ok, err, j.Turn, turn)
 	}
@@ -528,7 +530,7 @@ func pinTurn(t *testing.T, e *env, r queue.Runner, turn string) {
 func TestReadKeyReadsAndStartsNoTurn(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
-	sess := e.newSession(t, t.TempDir(), true)
+	sess := e.newSession(t, t.TempDir(), false)
 	read := keyWith(t, e, token, "reader", `"policy":{"allow":[{"action":"read"}]}`)
 	if code, raw := with(t, e, read.Key, "GET", "/api/v0/turns", ""); code != http.StatusOK {
 		t.Fatalf("the read key lists turns: %d %s", code, raw)
@@ -577,8 +579,8 @@ func TestForbiddenSessionIsNotListed(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	dir := t.TempDir()
-	s1 := e.newSession(t, dir, true)
-	s2 := e.newSession(t, dir, true)
+	s1 := e.newSession(t, dir, false)
+	s2 := e.newSession(t, dir, false)
 	k := keyWith(t, e, token, "not s1", `"policy":{"allow":[{"action":"read"}],"forbid":[{"action":"read","on":"Session::`+s1+`"}]}`)
 	code, raw := with(t, e, k.Key, "GET", "/api/v0/sessions", "")
 	if code != http.StatusOK || strings.Contains(raw, s1) || !strings.Contains(raw, s2) {
@@ -650,21 +652,23 @@ func startTurnAs(t *testing.T, e *env, who, session string, agent ids.AgentID) s
 	return st.Turn
 }
 
-// What a turn may do is its acting key's lines: a Copy agent's, made with none
-// sent, forbids permissions, so its turn makes no key; a Direct agent's makes one,
-// as before 0.7.3 (principle 28).
-func TestACopyAgentsTurnMakesNoKey(t *testing.T) {
+// What a turn may do is its acting key's lines: one that forbids permissions makes
+// no key, and one that forbids nothing makes one, as before 0.7.3 (principle 28).
+func TestATurnMakesAKeyAsItsOwnMay(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
 	jobTurnTokens(e)
-	for mode, want := range map[string]int{"copy": http.StatusForbidden, "direct": http.StatusCreated} {
-		agent := saveAgentBody(t, e, `{"name":"`+mode+`","harness":"claude","access":"subscription","mode":"`+mode+`"}`)
-		sess := e.newSession(t, t.TempDir(), mode != "direct")
-		turn := startTurnOf(t, e, sess, agent)
-		code, raw := with(t, e, "tok_"+turn, "POST", "/api/v0/keys", `{"name":"by `+mode+`"}`)
+	for name, want := range map[string]int{"held": http.StatusForbidden, "free": http.StatusCreated} {
+		policy := ""
+		if name == "held" {
+			policy = `,"policy":{"forbid":[{"action":"permissions"}]}`
+		}
+		agent := saveAgentBody(t, e, `{"name":"`+name+`","harness":"claude","access":"subscription","mode":"direct"`+policy+`}`)
+		turn := startTurnOf(t, e, e.newSession(t, t.TempDir(), false), agent)
+		code, raw := with(t, e, "tok_"+turn, "POST", "/api/v0/keys", `{"name":"by `+name+`"}`)
 		if code != want || want == http.StatusForbidden && !strings.Contains(raw, agentKeyID(t, e, agent)+" forbid permissions") {
-			t.Errorf("a %s turn makes a key: %d %s, want %d", mode, code, raw, want)
+			t.Errorf("a turn of %s makes a key: %d %s, want %d", name, code, raw, want)
 		}
 	}
 }
@@ -676,7 +680,7 @@ func TestOrganiserCreatesAnAgentAndMakesNoKey(t *testing.T) {
 	e := newJobsEnv(t)
 	withAgents(t, e)
 	org := keyWith(t, e, token, "organiser", `"policy":{"forbid":[{"action":"permissions","except":["createAgent","updateAgent","removeAgent"]}]}`)
-	if code, raw := with(t, e, org.Key, "POST", "/api/v0/agents", `{"name":"Drafter","harness":"claude","access":"subscription","mode":"copy"}`); code != http.StatusCreated {
+	if code, raw := with(t, e, org.Key, "POST", "/api/v0/agents", `{"name":"Drafter","harness":"claude","access":"subscription","mode":"direct"}`); code != http.StatusCreated {
 		t.Fatalf("the organiser creates an agent: %d %s", code, raw)
 	}
 	code, raw := with(t, e, org.Key, "POST", "/api/v0/keys", `{"name":"more"}`)
@@ -712,13 +716,13 @@ func TestPatternsStayPatterns(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	if code, raw := with(t, e, token, "POST", "/api/v0/agents", `{"name":"Rev*","harness":"claude","access":"subscription","mode":"copy"}`); code != http.StatusBadRequest || !strings.Contains(raw, "*") {
+	if code, raw := with(t, e, token, "POST", "/api/v0/agents", `{"name":"Rev*","harness":"claude","access":"subscription","mode":"direct"}`); code != http.StatusBadRequest || !strings.Contains(raw, "*") {
 		t.Errorf("an agent named with *: %d %s", code, raw)
 	}
 	if code, raw := with(t, e, token, "POST", "/api/v0/keys", `{"name":"wide","policy":{"allow":[{"action":"read","on":""}]}}`); code != http.StatusBadRequest || !strings.Contains(raw, "allow[0].on") {
 		t.Errorf("a key whose allow has an empty on: %d %s", code, raw)
 	}
-	id := saveAgentBody(t, e, `{"name":"Plain","harness":"claude","access":"subscription","mode":"copy"}`)
+	id := saveWorker(t, e, `{"name":"Plain","harness":"claude","access":"subscription","mode":"direct"}`).ID
 	if code, raw := with(t, e, token, "PUT", "/api/v0/agents/"+string(id), `{"name":"Pl*","harness":"claude","access":"subscription"}`); code != http.StatusBadRequest {
 		t.Errorf("an agent renamed with *: %d %s", code, raw)
 	}
@@ -732,7 +736,7 @@ func TestARenameIsDecidedOnTheNewName(t *testing.T) {
 	withAgents(t, e)
 	asks := keyWith(t, e, token, "asks", `"policy":{"allow":[{"action":"startTurn","on":"Agent::Helper"}]}`)
 	k := keyWith(t, e, token, "renames", `"policy":{"allow":[{"action":"createAgent"},{"action":"updateAgent","on":"Agent::Helper*"}]}`)
-	code, raw := with(t, e, k.Key, "POST", "/api/v0/agents", `{"name":"Helper","harness":"claude","access":"subscription","mode":"copy"}`)
+	code, raw := with(t, e, k.Key, "POST", "/api/v0/agents", `{"name":"Helper","harness":"claude","access":"subscription","mode":"direct"}`)
 	var made struct{ ID string }
 	if err := json.Unmarshal([]byte(raw), &made); err != nil || code != http.StatusCreated {
 		t.Fatalf("make the agent: %d %s", code, raw)
@@ -783,7 +787,7 @@ func TestWhatAKeyMadeInTwoGroups(t *testing.T) {
 	pinTurn(t, e, r, t2)
 	other, waits := startTurnOf(t, e, s3, lead), startTurnAs(t, e, k.Key, s3, lead)
 	// An agent the key made ends with it.
-	code, raw := with(t, e, k.Key, "POST", "/api/v0/agents", `{"name":"Below","harness":"claude","access":"subscription","mode":"copy"}`)
+	code, raw := with(t, e, k.Key, "POST", "/api/v0/agents", `{"name":"Below","harness":"claude","access":"subscription","mode":"direct"}`)
 	var below SavedAgent
 	if code != http.StatusCreated || json.Unmarshal([]byte(raw), &below) != nil {
 		t.Fatalf("an agent of the key's: %d %s", code, raw)
@@ -830,29 +834,6 @@ func TestWhatAKeyMadeInTwoGroups(t *testing.T) {
 	}
 	if code, _ := with(t, e, token, "GET", "/api/v0/keys/key_00000000000000ff/made", ""); code != http.StatusNotFound {
 		t.Errorf("no such key: %d", code)
-	}
-}
-
-// A change of a cockpit sign-in's key is refused on the API whoever asks, with
-// words that name the key to change.
-func TestPatchOfASignInNamesTheKeyItHolds(t *testing.T) {
-	t.Parallel()
-	e := newJobsEnv(t)
-	resp, raw := trade(t, e.srv, e.api.NewSignInCode(), e.srv.URL, nil)
-	var in struct{ Token string }
-	if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(raw), &in) != nil || in.Token == "" {
-		t.Fatalf("sign in: %d", resp.StatusCode)
-	}
-	_, raw = with(t, e, in.Token, "GET", "/api/v0/keys/me", "")
-	var me KeyView
-	if json.Unmarshal([]byte(raw), &me) != nil || !me.SignIn {
-		t.Fatalf("the browser's key: %s", raw)
-	}
-	for _, who := range []string{in.Token, token} {
-		code, raw := with(t, e, who, "PATCH", "/api/v0/keys/"+me.ID, `{"version":1,"policy":{"forbid":[{"action":"permissions"}]}}`)
-		if code != http.StatusBadRequest || !strings.Contains(raw, "acts as the key "+me.MadeBy) {
-			t.Errorf("a change of the sign-in's key: %d %s, want 400 naming %s", code, raw, me.MadeBy)
-		}
 	}
 }
 

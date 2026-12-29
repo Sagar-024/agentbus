@@ -89,7 +89,7 @@ func seedReach(t *testing.T, st *store.Store) {
 	sess("s_e", "ws_e", "", "key_root")
 	ws("ws_f", reachM2, true, "")
 	sess("s_f", "ws_f", "", "key_root")
-	// For the one rule of where a turn sends work (maySendTo).
+	// For the one rule of where a turn sends work (sendRefusal).
 	sess("s_grand", "ws_a", "s_mine", "key_a", "key_b", "key_root") // opened by work the asker asked for
 	sess("s_sibkid", "ws_a", "s_sib", "key_b", "key_c", "key_root") // a sibling's child
 	sess("s_widekid", "ws_d", "s_asker", "key_a", "key_root")       // opened by the asker, in a Direct workspace
@@ -101,49 +101,105 @@ func seedReach(t *testing.T, st *store.Store) {
 // A turn token sends work only to its own session and those that belong to its
 // agent's key, whichever session they are below, and only to one whose policy is
 // within its own (policy.Policy.Within). The person's key above two agents gives
-// neither the other's, nor the person's own. With no session it is refused.
+// neither the other's, nor the person's own. With no session it is refused. A
+// refusal says the one rule that refused it, not every rule: a session with no
+// owners (opened before 0.7.6) says that no agent may send it work and to open
+// a new one.
 func TestATurnSendsToWhatBelongsToItsKey(t *testing.T) {
 	t.Parallel()
 	st, q := reachStore(t)
 	a := &API{cfg: Config{Queue: q, Store: st}}
-	check := func(g run.Grant, session string) int {
+	// A key that may read every session.
+	reads := []policy.Link{{Key: "key_a", Spec: &policy.Spec{}}}
+	check := func(g run.Grant, session string) (int, string) {
+		g.Chain = reads // as the API's door reads it
 		w := httptest.NewRecorder()
 		if _, ok := a.askChecks(w, g, &TurnRequest{Session: session, Agent: "claude", Prompt: "go"}); ok {
-			return 0
+			return 0, ""
 		}
-		return w.Code
+		return w.Code, w.Body.String()
 	}
-	copyAgent := run.ForTurn(run.Grant{Session: "s_asker", Root: "s_asker", Turn: "t1", Acts: "key_a", Policy: policy.Of(policy.Copy)})
-	direct := run.ForTurn(run.Grant{Session: "s_d", Root: "s_d", Turn: "t2", Acts: "key_d", Policy: policy.Of(policy.Direct)})
-	noKey := run.ForTurn(run.Grant{Session: "s_asker", Root: "s_asker", Turn: "t3", Policy: policy.Of(policy.Copy)})
+	copyAgent := run.ForTurn(run.Grant{Session: "s_asker", Root: "s_asker", Turn: "t1", Acts: "key_a"})
+	direct := run.ForTurn(run.Grant{Session: "s_d", Root: "s_d", Turn: "t2", Acts: "key_d", InFolder: true})
+	noKey := run.ForTurn(run.Grant{Session: "s_asker", Root: "s_asker", Turn: "t3"})
+	// What each refusal says, and what it must not: the other rules.
+	const (
+		notKeys  = "this session belongs to other keys"
+		noOwner  = "this session was opened before AgentBus recorded who owns a session, so it has no owner and no agent may send it work. Open a new session instead"
+		inFolder = "a turn that works in no folder sends no work to a session that works in a folder"
+		copied   = "goes only to sessions opened from a copy"
+	)
+	rules := []string{notKeys, noOwner, inFolder, copied}
 	for _, c := range []struct {
 		name    string
 		g       run.Grant
 		session string
 		want    int
+		says    string
 	}{
-		{"copy: a session it opened", copyAgent, "s_mine", 0},
-		{"copy: its own session", copyAgent, "s_asker", 0},
-		{"copy: opened by work it asked for", copyAgent, "s_grand", 0},
-		{"copy: a session in a workspace it made", copyAgent, "s_made", 0},
-		{"copy: opened by its agent in another session", copyAgent, "s_same", 0},
-		{"copy: below it, and opened for the person", copyAgent, "s_person", http.StatusForbidden},
-		{"copy: below it, with no owners", copyAgent, "s_old", http.StatusForbidden},
-		{"copy: a sibling's session in its workspace", copyAgent, "s_sib", http.StatusForbidden},
-		{"copy: a sibling's child", copyAgent, "s_sibkid", http.StatusForbidden},
-		{"copy: one it opened, wider than its policy", copyAgent, "s_widekid", http.StatusForbidden},
-		{"copy: the person's other copy", copyAgent, "s_other", http.StatusForbidden},
-		{"copy: the person's on another machine", copyAgent, "s_f", http.StatusForbidden},
-		{"copy: no session", copyAgent, "", http.StatusForbidden},
-		{"direct: its own session", direct, "s_d", 0},
-		{"direct: the person's other", direct, "s_e", http.StatusForbidden},
-		{"direct: a session it may read", direct, "s_asker", http.StatusForbidden},
-		{"no key: its own session", noKey, "s_asker", 0},
-		{"no key: one with no owners", noKey, "s_old", http.StatusForbidden},
+		{"copy: a session it opened", copyAgent, "s_mine", 0, ""},
+		{"copy: its own session", copyAgent, "s_asker", 0, ""},
+		{"copy: opened by work it asked for", copyAgent, "s_grand", 0, ""},
+		{"copy: a session in a workspace it made", copyAgent, "s_made", 0, ""},
+		{"copy: opened by its agent in another session", copyAgent, "s_same", 0, ""},
+		{"copy: below it, and opened for the person", copyAgent, "s_person", http.StatusForbidden, notKeys},
+		{"copy: below it, with no owners", copyAgent, "s_old", http.StatusForbidden, noOwner},
+		{"copy: a sibling's session in its workspace", copyAgent, "s_sib", http.StatusForbidden, notKeys},
+		{"copy: a sibling's child", copyAgent, "s_sibkid", http.StatusForbidden, notKeys},
+		{"copy: one it opened, wider than its policy", copyAgent, "s_widekid", http.StatusForbidden, inFolder},
+		{"copy: the person's other copy", copyAgent, "s_other", http.StatusForbidden, notKeys},
+		{"copy: the person's on another machine", copyAgent, "s_f", http.StatusForbidden, notKeys},
+		{"copy: no session", copyAgent, "", http.StatusForbidden, ""},
+		{"direct: its own session", direct, "s_d", 0, ""},
+		{"direct: the person's other", direct, "s_e", http.StatusForbidden, notKeys},
+		{"direct: a session it may read", direct, "s_asker", http.StatusForbidden, notKeys},
+		{"no key: its own session", noKey, "s_asker", 0, ""},
+		{"no key: one with no owners", noKey, "s_old", http.StatusForbidden, noOwner},
 	} {
-		if got := check(c.g, c.session); got != c.want {
+		got, body := check(c.g, c.session)
+		if got != c.want {
 			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+			continue
 		}
+		if c.says == "" {
+			continue
+		}
+		if !strings.Contains(body, c.says) {
+			t.Errorf("%s: refused with %s, want it to say %q", c.name, body, c.says)
+		}
+		for _, other := range rules {
+			if other != c.says && strings.Contains(body, other) {
+				t.Errorf("%s: refused with %s, which names a rule that did not apply: %q", c.name, body, other)
+			}
+		}
+	}
+}
+
+// A refused send tells a turn nothing of a session its key hides: one that is
+// there, one with no owner and one that is not there read the same.
+func TestARefusedSendHidesWhatTheTurnMayNotRead(t *testing.T) {
+	t.Parallel()
+	st, q := reachStore(t)
+	a := &API{cfg: Config{Queue: q, Store: st}}
+	hidden, bad := policyOf(json.RawMessage(`{"forbid":[{"action":"getSession"}]}`))
+	if bad != "" {
+		t.Fatal(bad)
+	}
+	g := run.ForTurn(run.Grant{Session: "s_asker", Root: "s_asker", Turn: "t1", Acts: "key_a"})
+	g.Chain = []policy.Link{{Key: "key_a", Spec: &hidden}} // as the API's door reads it
+	for _, session := range []string{"s_sib", "s_old", "s_widekid", "s_nowhere"} {
+		w := httptest.NewRecorder()
+		if _, ok := a.askChecks(w, g, &TurnRequest{Session: session, Agent: "claude", Prompt: "go"}); ok || w.Code != http.StatusForbidden {
+			t.Fatalf("%s: %d, want 403", session, w.Code)
+		}
+		var e Error
+		if err := json.Unmarshal(w.Body.Bytes(), &e); err != nil || e.Error != turnSendRefused {
+			t.Errorf("%s: refused with %q, want the words that say nothing of it", session, e.Error)
+		}
+	}
+	// What it may send to stays so: reading decides only the words.
+	if why, err := a.toldRefusal(g, g, "s_mine"); err != nil || why != "" {
+		t.Errorf("a session of its key is refused: %q %v", why, err)
 	}
 }
 

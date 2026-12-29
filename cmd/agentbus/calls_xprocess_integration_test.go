@@ -76,7 +76,7 @@ func oneReadSaysWhy(t *testing.T, access string) {
 		waitFor(t, "the turn completed", func() bool { return x.turnState(st.Turn) == "completed" })
 		return st.Session, st.Turn
 	}
-	session, _ := run(map[string]any{"prompt": "first with the beta", "folder_ref": fs[0].Ref, "machine": fs[0].Machine, "isolate": false})
+	session, _ := run(map[string]any{"prompt": "first with the beta", "folder_ref": fs[0].Ref, "machine": fs[0].Machine})
 	_, turn := run(map[string]any{"prompt": "and then?", "session": session})
 
 	_, raw = x.get("/api/v0/turns/" + turn + "/calls")

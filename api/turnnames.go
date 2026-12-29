@@ -42,6 +42,7 @@ const (
 	turnNoAgent          = "a first turn needs agent: send agent and prompt to start a session, or session to continue one"
 	turnReportAlone      = "report is for a first turn, which opens its session: a session reports as it was opened to, and POST /api/v0/ons adds another report"
 	turnOnAlone          = "on goes with folder or folder_ref"
+	turnOnNoScratch      = "on goes with folder or folder_ref, or with scratch own"
 	badTurnFolder        = "folder must be a folder's name as GET /api/v0/folders lists it, 1 to 255 bytes with no / in it; a path goes to POST /api/v0/sessions"
 	badTurnOn            = "on must be a machine's name or id as GET /api/v0/runners lists it, 1 to 255 bytes"
 	badAgentName         = "agent must be a saved agent's id or name, at most 100 bytes; GET /api/v0/agents lists them"
@@ -109,6 +110,12 @@ func (a *API) isAgentID(v ids.AgentID) bool {
 func (a *API) firstTurn(w http.ResponseWriter, r *http.Request, body *TurnRequest, k queue.Asked) {
 	named := body.Folder != "" || body.FolderRef != ""
 	switch {
+	case body.Scratch != "" && (body.Session != "" || named):
+		writeError(w, http.StatusBadRequest, scratchBeside)
+		return
+	case body.On != "" && !named && body.Scratch != ScratchOwn:
+		writeError(w, http.StatusBadRequest, turnOnNoScratch)
+		return
 	case body.Session != "":
 		writeError(w, http.StatusBadRequest, turnFolderAndSession)
 		return
@@ -155,8 +162,8 @@ func (a *API) firstTurn(w http.ResponseWriter, r *http.Request, body *TurnReques
 	if asked {
 		links = askedLinks(asker.g)
 	}
-	links.KeyID, links.KeyName = who.KeyID, who.KeyName
-	ag, ok := a.turnAgent(w, body.Agent, k)
+	links.KeyID, links.KeyName, links.SignIn = who.KeyID, who.KeyName, who.SignIn
+	ag, ok := a.turnAgent(w, body.Agent, "", k)
 	if !ok {
 		return
 	}
@@ -170,7 +177,7 @@ func (a *API) firstTurn(w http.ResponseWriter, r *http.Request, body *TurnReques
 	if asked && !named && !who.decide(a, w, "createSession", policy.New(policy.Session)) {
 		return
 	}
-	req := SessionRequest{Agent: body.Agent, Report: body.Report}
+	req := SessionRequest{Agent: body.Agent, Report: body.Report, Scratch: body.Scratch}
 	if k.Key != "" {
 		req.IdempotencyKey = "turn/" + k.Scoped()
 	}
@@ -187,6 +194,18 @@ func (a *API) firstTurn(w http.ResponseWriter, r *http.Request, body *TurnReques
 		}
 		req.FolderRef, req.Machine = ref, machine
 	}
+	if body.Scratch == ScratchOwn && body.On != "" {
+		machine, status, msg, err := a.namedMachine(r, body.On)
+		if err != nil {
+			a.internal(w)
+			return
+		}
+		if msg != "" {
+			writeError(w, status, msg)
+			return
+		}
+		req.Machine = machine
+	}
 	if !a.openSession(w, r, req, plan) {
 		return
 	}
@@ -199,7 +218,7 @@ func (a *API) firstTurn(w http.ResponseWriter, r *http.Request, body *TurnReques
 	// What askChecks asks of a session that is there, read on the plan: this
 	// turn opens this one, so only the mode is left to hold it to.
 	if asked && !withinMode(asker.g, wsp) {
-		writeError(w, http.StatusForbidden, turnSendRefused)
+		writeError(w, http.StatusForbidden, turnSendFolder)
 		return
 	}
 	timeLimit := int64(body.TimeoutMinutes) * 60
@@ -255,12 +274,11 @@ type sessionPlan struct {
 // store.Workspace will read it.
 func (p *sessionPlan) planWorkspace(e event.Event) {
 	p.wsEvent = &e
-	sb := e.Sandbox != nil && *e.Sandbox
-	mode := e.Mode
-	if mode == "" && !sb {
-		mode = store.ModeDirect
+	mode := store.ModeDirect
+	if e.Sandbox != nil && *e.Sandbox {
+		mode = store.ModeCopy
 	}
-	p.workspace = store.Workspace{ID: e.Workspace, Folder: e.Folder, FolderRef: e.FolderRef, Machine: e.Machine, Sandbox: sb, Mode: mode, Created: e.Time, Asked: e.Asked}
+	p.workspace = store.Workspace{ID: e.Workspace, Folder: e.Folder, FolderRef: e.FolderRef, Machine: e.Machine, Mode: mode, Created: e.Time}
 	for _, f := range e.Folders {
 		p.workspace.Folders = append(p.workspace.Folders, store.WorkspaceFolder{Name: ids.FolderName(f.Name), Folder: f.Folder, FolderRef: f.FolderRef})
 	}
@@ -316,26 +334,19 @@ func (a *API) recordPlan(p *sessionPlan) error {
 // fingerprint is kept under. Built field by field, never by a struct's
 // encoding, so no tag can drop a field from it; a test walks TurnRequest's
 // fields so a new one cannot be forgotten (TestTurnFingerprintTakesEveryField).
-//
-// A field newer than 0.7.5 is a part only when it was sent, so a retry of a
-// request from before an upgrade still matches.
 func turnFingerprint(b TurnRequest) string {
-	parts := []string{"turn request",
-		"session=" + strconv.Quote(b.Session),
-		"agent=" + strconv.Quote(string(b.Agent)),
-		"prompt=" + strconv.Quote(b.Prompt),
-		"model=" + strconv.Quote(b.Model),
-		"timeout_minutes=" + strconv.Itoa(b.TimeoutMinutes),
-		"folder=" + strconv.Quote(b.Folder),
-		"folder_ref=" + strconv.Quote(b.FolderRef),
-		"on=" + strconv.Quote(b.On)}
-	if b.Report != "" {
-		parts = append(parts, "report="+strconv.Quote(b.Report))
-	}
-	if b.Command != "" {
-		parts = append(parts, "command="+strconv.Quote(b.Command))
-	}
-	return requestHash(parts...)
+	return requestHash("turn request",
+		"session="+strconv.Quote(b.Session),
+		"agent="+strconv.Quote(string(b.Agent)),
+		"prompt="+strconv.Quote(b.Prompt),
+		"model="+strconv.Quote(b.Model),
+		"timeout_minutes="+strconv.Itoa(b.TimeoutMinutes),
+		"folder="+strconv.Quote(b.Folder),
+		"folder_ref="+strconv.Quote(b.FolderRef),
+		"on="+strconv.Quote(b.On),
+		"report="+strconv.Quote(b.Report),
+		"command="+strconv.Quote(b.Command),
+		"scratch="+strconv.Quote(b.Scratch))
 }
 
 // turnScope is the scope of a turn request's idempotency key: a key belongs
@@ -362,6 +373,33 @@ func turnScope(c *caller) string {
 // errPlanTaken: the record already holds another session for the plan's key,
 // or another agent for its session. No first turn can make it, which answers 500.
 var errPlanTaken = errors.New("api: the planned session is taken")
+
+// namedMachine is the id of the machine on names, by its id or its name, as GET
+// /api/v0/runners lists it: an id first, as namedFolder reads on. No such
+// machine is 400, and a name two machines share 409, naming both.
+func (a *API) namedMachine(r *http.Request, on string) (machine string, status int, msg string, err error) {
+	reports, _, err := a.runnerReports(r)
+	if err != nil {
+		return "", 0, "", err
+	}
+	var byName []string
+	for _, m := range reports {
+		switch {
+		case m.ID == on:
+			return m.ID, 0, "", nil
+		case m.Name == on && !slices.Contains(byName, m.ID):
+			byName = append(byName, m.ID)
+		}
+	}
+	switch len(byName) {
+	case 0:
+		return "", http.StatusBadRequest, "no machine has the name or id " + strconv.Quote(on) + "; GET /api/v0/runners lists them", nil
+	case 1:
+		return byName[0], 0, "", nil
+	}
+	slices.Sort(byName)
+	return "", http.StatusConflict, "machines " + strings.Join(byName, " and ") + " are both named " + strconv.Quote(on) + ": send on with the machine's id", nil
+}
 
 // namedFolder is the folder a turn names, by its name or its reference, and
 // its machine, read from the machines' reports (runnerReports, the rows GET

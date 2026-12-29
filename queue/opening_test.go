@@ -64,15 +64,15 @@ func TestCreateOpeningTurnWritesOnlyWhenMade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA, Isolate: true})
-	j, a, ok, _, err := q.Take(r.ID, lease, LaneInteractive)
+	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
+	j, a, ok, err := q.Take(r.ID, lease, LaneInteractive)
 	if err != nil || !ok || j.ID != first.ID {
 		t.Fatalf("take: %v %v", ok, err)
 	}
 	if _, _, err := q.Start(r.ID, a.ID, 1, lease); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.End(r.ID, a.ID, 1, Finish{Status: Finished, Session: j.Session, Workspace: &Workspace{Kind: WorkspaceCopy, Space: j.ID}}); err != nil {
+	if _, err := q.End(r.ID, a.ID, 1, Finish{Status: Finished, Session: j.Session, Workspace: ranIn(j)}); err != nil {
 		t.Fatal(err)
 	}
 	c.add(2 * RunnerFresh)
@@ -92,7 +92,7 @@ func TestCreateOpeningTurnWritesOnlyWhenMade(t *testing.T) {
 	}
 
 	// A revoked key above the request.
-	k, _, err := q.CreateKey(DefaultTeam, "gone", false, policy.Root(), nil, HashToken(NewID("tok_")), time.Now())
+	k, err := q.CreateKey(DefaultTeam, "gone", policy.Root(), nil, HashToken(NewID("tok_")), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

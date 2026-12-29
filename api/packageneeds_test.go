@@ -21,7 +21,7 @@ func servePackage(t *testing.T, e *env, version, needs string) {
 		needs = `"needs":` + needs + `,`
 	}
 	set, err := packages.Load(fstest.MapFS{"agents/test_role.yaml": {Data: []byte(`{"package":"test_role","kind":"agent","version":` + version +
-		`,"title":"Role","description":"Role.",` + needs + `"spec":{"name":"Role","harness":"claude","access":"subscription","mode":"copy"}}`)}}, packages.SourceBuiltin)
+		`,"title":"Role","description":"Role.",` + needs + `"spec":{"name":"Role","harness":"claude","access":"subscription","mode":"direct"}}`)}}, packages.SourceBuiltin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestAgentFromPackageGetsItsLines(t *testing.T) {
 	if len(role.Warnings) != 1 || !strings.Contains(role.Warnings[0], `no agent is named "Nobody" yet`) {
 		t.Errorf("warnings %q", role.Warnings)
 	}
-	turn := startTurnOf(t, e, e.newSession(t, t.TempDir(), true), role.ID)
+	turn := startTurnOf(t, e, e.newSession(t, t.TempDir(), false), role.ID)
 	if code, raw := with(t, e, "tok_"+turn, "GET", "/api/v0/agents", ""); code != http.StatusOK {
 		t.Errorf("its turn reads: %d %s", code, raw)
 	}
@@ -88,7 +88,9 @@ func TestAgentFromPackageGetsItsLines(t *testing.T) {
 	}
 
 	servePackage(t, e, "2", "")
-	if got := linesOf(t, e, from("None", "")); got != `{"forbid":[{"action":"permissions"},{"action":"applyWorkspace"}]} v1` {
+	// A package that lists none makes a direct agent's key, with no line of
+	// its own (Copy, which added two, is retired).
+	if got := linesOf(t, e, from("None", "")); got != `{} v1` {
 		t.Errorf("a package that lists none: %s", got)
 	}
 }
@@ -135,7 +137,7 @@ func TestANewPackageVersionChangesNoKey(t *testing.T) {
 	for _, c := range []struct {
 		ag   SavedAgent
 		want string
-	}{{first, `{"forbid":[{"action":"permissions"},{"action":"applyWorkspace"}]} v1`}, {second, `{"allow":[{"action":"read"},{"action":"startTurn","on":"Agent::Nobody"}]} v1`}, {third, `{"allow":[]} v1`}} {
+	}{{first, `{} v1`}, {second, `{"allow":[{"action":"read"},{"action":"startTurn","on":"Agent::Nobody"}]} v1`}, {third, `{"allow":[]} v1`}} {
 		if got := linesOf(t, e, c.ag); got != c.want {
 			t.Errorf("%s: %s, want %s", c.ag.Name, got, c.want)
 		}
@@ -160,7 +162,7 @@ func TestPackagesShowTheirLines(t *testing.T) {
 	check := func(needs string) (c PackageChecked) {
 		t.Helper()
 		code, raw := with(t, e, token, "POST", "/api/v0/packages/check", `{"package":"x","kind":"agent","version":1,"title":"X","description":"X.","needs":`+needs+
-			`,"spec":{"name":"X","harness":"claude","access":"subscription","mode":"copy"}}`)
+			`,"spec":{"name":"X","harness":"claude","access":"subscription","mode":"direct"}}`)
 		if code != http.StatusOK || json.Unmarshal([]byte(raw), &c) != nil {
 			t.Fatalf("check: %d %s", code, raw)
 		}

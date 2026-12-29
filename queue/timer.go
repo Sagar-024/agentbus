@@ -7,16 +7,22 @@ package queue
 // (FireTimers). Nothing is held in memory, so a restart changes nothing.
 //
 // One write fires it: the write that makes the turn's job also records the
-// firing in on_fires, under the on and the due time, and moves the due time
-// (fireTx, called by createAt). So one on and one due time never start two
-// turns, and a stop on either side of that write leaves it all or nothing.
+// firing in on_fires, under the on and the due time, and moves the due time,
+// or ends a one-time timer (at) as fired (fireTx, called by createAt). So one
+// on and one due time never start two turns, and a stop on either side of that
+// write leaves it all or nothing.
 //
-// A due time is skipped, never made up for:
+// A due time of a repeating timer (every or cron) is skipped, never made up
+// for:
 //
 //   - missed: it passed more than timerLate ago, as control was away;
 //   - overlap: the turn the timer started before has not ended;
 //   - refused: the turn could not be asked for, such as when its agent was
 //     removed or the key may not start it.
+//
+// A one-time timer (at) is never missed: if control was away past its due
+// time, it starts its turn once when control is back. If it is refused, the
+// skip is recorded and the on ends.
 //
 // The timer then goes on from now. The record tells of a skip once
 // (on.skipped); overlap and refused for the same cause again, with no turn
@@ -40,8 +46,8 @@ import (
 const OnTimer = "timer"
 
 // Listed says an on of event is one GET /api/v0/ons lists and a caller may
-// remove: one that delivers a result, or a timer. The rest are control's own
-// over the record (recordon.go).
+// remove: one that delivers a result, or a timer. The rest are the put-aways of
+// before 0.7.7, which nothing fires.
 func Listed(event string) bool { return Delivers(event) || event == OnTimer }
 
 // Timer is what a timer's row keeps beside the on's: its schedule, who asks and
@@ -50,6 +56,7 @@ type Timer struct {
 	Every    string `json:"every,omitempty"`
 	Cron     string `json:"cron,omitempty"`
 	Timezone string `json:"timezone,omitempty"`
+	At       string `json:"at,omitempty"`
 	// Key is the key that asks for each turn, and Turn the saved turn request,
 	// the API's to read. An automation's schedule has neither (On.Action).
 	Key  string          `json:"key,omitempty"`
@@ -57,15 +64,11 @@ type Timer struct {
 }
 
 func (t Timer) next(from, after time.Time) (time.Time, error) {
-	s, err := scheduleOf(t.Every, t.Cron, t.Timezone)
+	s, err := scheduleOf(t.Every, t.Cron, t.Timezone, t.At)
 	if err != nil {
 		return time.Time{}, err
 	}
-	next, ok := s.next(from, after)
-	if !ok {
-		return next, &ScheduleError{errNever}
-	}
-	return next, nil
+	return nextTime(s, from, after)
 }
 
 // FirstDue is when timer o was first due, whatever it has done since; zero for
@@ -141,13 +144,11 @@ const timerLate = time.Minute
 // session, "" for a new one each time. idem makes it once, as RegisterWatchOn's
 // key does. A schedule it cannot keep is a *ScheduleError.
 func (q *Queue) RegisterTimer(team string, t Timer, session, idem string, maker Maker) (On, error) {
-	now := q.now()
-	o := On{ID: NewID("on_"), Team: team, Event: OnTimer, Session: session, Maker: maker, Created: nanos(now), Timer: &t}
-	due, err := t.next(time.Unix(0, o.Created), now)
+	s, err := scheduleOf(t.Every, t.Cron, t.Timezone, t.At)
 	if err != nil {
 		return On{}, err
 	}
-	o.Due = nanos(due)
+	o := On{ID: NewID("on_"), Team: team, Event: OnTimer, Session: session, Maker: maker, Timer: &t}
 	mk, err := json.Marshal(maker)
 	if err != nil {
 		return On{}, fmt.Errorf("queue: register on: %w", err)
@@ -177,6 +178,13 @@ func (q *Queue) RegisterTimer(team string, t Timer, session, idem string, maker 
 				return err
 			}
 		}
+		now := q.now()
+		o.Created = nanos(now)
+		due, err := nextTime(s, time.Unix(0, o.Created), now)
+		if err != nil {
+			return err
+		}
+		o.Due = nanos(due)
 		below, err := q.runsFor(tx, team, maker.cause().and(Cause{Turns: []string{t.Key}}))
 		if err != nil {
 			return err
@@ -239,32 +247,51 @@ func (q *Queue) FireTimers(team string, start StartTimer) (int, error) {
 
 func (q *Queue) fireTimer(team string, o On, now time.Time, start StartTimer) (bool, error) {
 	due := time.Unix(0, o.Due).UTC()
-	next, err := o.Timer.next(time.Unix(0, o.Created), now)
-	if err != nil {
-		return false, err
+	oneTime := o.Timer.At != ""
+	var next time.Time
+	if !oneTime {
+		var err error
+		next, err = o.Timer.next(time.Unix(0, o.Created), now)
+		if err != nil {
+			return false, err
+		}
 	}
 	s, f := Skip{Due: due}, Firing{On: o.ID, Due: due, next: next}
-	missed := now.Sub(due) >= timerLate
-	if o.Action.Automation != "" {
+	missed := !oneTime && now.Sub(due) >= timerLate
+	switch {
+	case o.Action.Automation != "":
 		if q.runs.Start == nil {
 			return false, nil
 		}
+		var err error
 		if s, err = q.fireAutomation(team, o, f, missed); err != nil || s.Reason == "" {
 			return err == nil, err
 		}
-	} else if missed {
+	case missed:
 		s.Reason = SkipMissed
-	} else if busy, err := q.timerBusy(team, o.ID); err != nil {
-		return false, err
-	} else if busy {
-		s.Reason = SkipOverlap
-	} else {
+	default:
+		if !oneTime {
+			busy, err := q.timerBusy(team, o.ID)
+			if err != nil {
+				return false, err
+			}
+			if busy {
+				s.Reason = SkipOverlap
+				break
+			}
+		}
+		var err error
 		if s.Error, err = start(o, f); err != nil || s.Error == "" {
 			return err == nil, err
 		}
 		s.Reason = SkipRefused
 	}
 	return false, q.skip(o, s, func(tx *sql.Tx) error {
+		if oneTime {
+			_, err := tx.Exec(`UPDATE ons SET off = ?, off_why = ? WHERE id = ? AND due = ? AND off IS NULL`,
+				nanos(q.now()), OnFired, o.ID, o.Due)
+			return err
+		}
 		_, err := tx.Exec(`UPDATE ons SET due = ? WHERE id = ? AND due = ?`, nanos(next), o.ID, o.Due)
 		return err
 	})
@@ -327,11 +354,19 @@ func (q *Queue) timerBusy(team, on string) (bool, error) {
 var errNotFired = errors.New("queue: the timer is not due")
 
 // fireTx records that f started job, a job or a run, and moves its timer's due
-// time, in the write that makes it.
+// time, or ends a one-time timer, in the write that makes it.
 func (q *Queue) fireTx(tx *sql.Tx, f Firing, job string) error {
-	move, args := `UPDATE ons SET due = ?, skipped = NULL WHERE id = ? AND due = ? AND off IS NULL`, []any{nanos(f.next), f.On, nanos(f.Due)}
-	if f.Turn != "" {
+	var move string
+	var args []any
+	switch {
+	case f.Turn != "":
 		move, args = `UPDATE ons SET skipped = NULL WHERE id = ? AND off IS NULL`, []any{f.On}
+	case f.next.IsZero():
+		move, args = `UPDATE ons SET off = ?, off_why = ?, skipped = NULL WHERE id = ? AND due = ? AND off IS NULL`,
+			[]any{nanos(q.now()), OnFired, f.On, nanos(f.Due)}
+	default:
+		move, args = `UPDATE ons SET due = ?, skipped = NULL WHERE id = ? AND due = ? AND off IS NULL`,
+			[]any{nanos(f.next), f.On, nanos(f.Due)}
 	}
 	res, err := tx.Exec(move, args...)
 	if err != nil {

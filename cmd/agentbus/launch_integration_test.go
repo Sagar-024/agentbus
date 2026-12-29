@@ -142,15 +142,12 @@ func TestLaunchGolden(t *testing.T) {
 		)
 	}
 	cases = append(cases,
-		// Copy mode: every harness runs in AgentBus's wall (a stand-in here,
-		// which runs the command line as it is), with its own sandbox and its own
-		// checks off.
-		launchCase{name: "claude copy", turns: []engine.Request{with(first("claude"), func(r *engine.Request) { r.Copy = true })}},
-		launchCase{name: "codex copy", turns: []engine.Request{with(first("codex"), func(r *engine.Request) { r.Copy = true })}},
-		launchCase{name: "agy copy", turns: []engine.Request{with(first("agy"), func(r *engine.Request) { r.Copy = true })}},
-		// In the box in the folder as it is: started as in a copy. Codex cannot
+		// In the box, AgentBus's wall (a stand-in here, which runs the command
+		// line as it is): each harness with its own sandbox and checks off. Codex cannot
 		// keep a file unedited there, so it does not start over one of AgentBus's.
 		launchCase{name: "claude in the box, in the folder", turns: []engine.Request{with(first("claude"), func(r *engine.Request) { r.Boxed = true })}},
+		launchCase{name: "codex in the box", turns: []engine.Request{with(first("codex"), func(r *engine.Request) { r.Boxed = true })}},
+		launchCase{name: "agy in the box", turns: []engine.Request{with(first("agy"), func(r *engine.Request) { r.Boxed = true })}},
 		launchCase{name: "codex in the box, folder holds the data folder", dataInside: true, turns: []engine.Request{with(first("codex"), func(r *engine.Request) { r.Boxed = true })}},
 		launchCase{name: "agy subscription, then resume", turns: []engine.Request{first("agy"), next("t_2")}},
 		launchCase{name: "agy model",
@@ -189,8 +186,8 @@ func TestLaunchGolden(t *testing.T) {
 		launchCase{name: "opencode api key, relayed", turns: []engine.Request{with(first("opencode"), apiKey)}},
 		launchCase{name: "opencode openrouter, then resume", env: orKey,
 			turns: []engine.Request{with(first("opencode"), ocOR), next("t_2")}},
-		launchCase{name: "opencode copy", env: orKey,
-			turns: []engine.Request{with(first("opencode"), func(r *engine.Request) { ocOR(r); r.Copy = true })}},
+		launchCase{name: "opencode in the box", env: orKey,
+			turns: []engine.Request{with(first("opencode"), func(r *engine.Request) { ocOR(r); r.Boxed = true })}},
 		launchCase{name: "opencode openrouter replay", replay: true, env: orKey,
 			turns: []engine.Request{with(first("opencode"), ocOR), next("t_2")}},
 		launchCase{name: "opencode openrouter, key not set", turns: []engine.Request{with(first("opencode"), ocOR)}},
@@ -487,11 +484,10 @@ func runLaunchCase(t *testing.T, self string, c launchCase) string {
 		if req.Session == "" {
 			req.Folder = folder
 		}
-		// A Copy turn's own cache and temp folders, beside the copies on
-		// the runner.
-		if req.Copy {
-			req.Cache = filepath.Join(data, ".isolation", "ws_1", "cache")
-			req.Temp = filepath.Join(data, ".isolation", "ws_1", "temps")
+		// The agent's cache, as the runner hands it to every turn in the
+		// box.
+		if req.Boxed {
+			req.Cache = filepath.Join(data, "caches", "key_1")
 		}
 		fmt.Fprintf(&b, "--- turn %s harness=%q access=%q model=%q\n", req.Turn, req.Harness, req.Access, req.Model)
 		// Every turn names its agent: a next turn that names none here runs

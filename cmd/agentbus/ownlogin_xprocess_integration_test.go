@@ -78,7 +78,7 @@ func TestXProcOwnLoginTurnRecordedByItsRunner(t *testing.T) {
 	})
 
 	run := func(body map[string]any) (session, turn string) {
-		body["folder_ref"], body["machine"], body["prompt"], body["isolate"] = fs[0].Ref, fs[0].Machine, "hi", false
+		body["folder_ref"], body["machine"], body["prompt"] = fs[0].Ref, fs[0].Machine, "hi"
 		code, st := x.startTurnX(body)
 		if code/100 != 2 || st.Turn == "" {
 			t.Fatalf("start %v: %d %+v", body, code, st)
@@ -254,7 +254,7 @@ func TestXProcOwnLoginWalledTurn(t *testing.T) {
 	if code, _ := putSecret(t, server, tok, "model/anthropic", "sk-ant-api03-FAKE-control-key-0123456789"); code != http.StatusOK {
 		t.Fatalf("set the key: %d", code)
 	}
-	code, ag := sendAPI(t, server, tok, "POST", "/api/v0/agents", map[string]any{"mode": "direct", "box": "none", "name": "Keyed", "harness": "claude", "access": "api"})
+	code, ag := sendAPI(t, server, tok, "POST", "/api/v0/agents", map[string]any{"mode": "direct", "name": "Keyed", "harness": "claude", "access": "api"})
 	if code != http.StatusCreated {
 		t.Fatalf("create the key agent: %d %v", code, ag)
 	}
@@ -262,7 +262,7 @@ func TestXProcOwnLoginWalledTurn(t *testing.T) {
 		t.Helper()
 		before := len(wallLines(t, log))
 		os.Remove(report)
-		j := queueTurn(t, server, tok, map[string]any{"folder_ref": folders.Ref(folder), "machine": machine, "isolate": true, "agent": agent, "prompt": "hi"})
+		j := queueTurn(t, server, tok, map[string]any{"folder_ref": folders.Ref(folder), "machine": machine, "agent": agent, "prompt": "hi"})
 		if j = waitJob(t, server, tok, j.ID); j.State != queue.Finished {
 			t.Fatalf("%s's walled turn: %s %s", agent, j.State, j.Result)
 		}
@@ -274,7 +274,7 @@ func TestXProcOwnLoginWalledTurn(t *testing.T) {
 	}
 	under := func(p, dir string) bool { return p == dir || strings.HasPrefix(p, dir+string(filepath.Separator)) }
 
-	own, ownEnv := run("claude")
+	own, ownEnv := run(boxedAgent(t, x, map[string]any{"name": "Own", "harness": "claude", "access": "subscription"}))
 	if !slices.Contains(own.Settings.Filesystem.DenyRead, stateOf(runnerData)) {
 		t.Errorf("the own-login turn's wall does not hide the runner's state folder %s: %q", stateOf(runnerData), own.Settings.Filesystem.DenyRead)
 	}

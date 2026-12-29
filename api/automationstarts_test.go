@@ -254,7 +254,7 @@ func startedBy(file, when string) string {
 func TestTheThreeAutomationsRunOnASchedule(t *testing.T) {
 	t.Parallel()
 	x, _ := newSideEnv(t)
-	saveAgent(t, x.env, "POST", "/api/v0/agents", `{"name":"Reviewer","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveWorker(t, x.env, `{"name":"Reviewer","harness":"claude","access":"subscription","mode":"direct"}`)
 	to := x.adder(t)
 	bearer := "tok_" + to.Turn
 	scout, writer, steward := x.opened(t, bearer, "Scout"), x.opened(t, bearer, "Writer"), x.opened(t, bearer, "Steward")
@@ -652,7 +652,7 @@ func (x *autoEnv) takesAll(t *testing.T) {
 	for _, lane := range []queue.Lane{queue.LaneInteractive, queue.LaneDelegated} {
 		for ok := true; ok; {
 			var err error
-			if _, _, ok, _, err = x.q.Take(x.runner, time.Minute, lane); err != nil {
+			if _, _, ok, err = x.q.Take(x.runner, time.Minute, lane); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -665,7 +665,7 @@ func (x *autoEnv) takes(t *testing.T, turn string) (a queue.Attempt) {
 	t.Helper()
 	for _, lane := range []queue.Lane{queue.LaneInteractive, queue.LaneDelegated} {
 		for {
-			j, a, ok, _, err := x.q.Take(x.runner, time.Minute, lane)
+			j, a, ok, err := x.q.Take(x.runner, time.Minute, lane)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -931,26 +931,29 @@ func TestAKeysEndStopsNoTurnAtWork(t *testing.T) {
 	}
 }
 
-// All made through a cockpit sign-in belongs to the key it holds: signing out ends no
+// All made through a cockpit sign-in belongs to its key: signing out ends no
 // automation, no timer and no run, refuses nothing they send, and the run goes on.
 func TestSigningOutEndsNothing(t *testing.T) {
 	t.Parallel()
 	x := newAutoEnv(t)
 	held := makeKeyWith(t, x, token, `{}`)
 	const cookie = "abp_the_sign_in"
-	in, _, err := x.q.CreateKey(queue.DefaultTeam, "cockpit, Chrome, Dec 28", true, policy.Spec{}, queue.PersonBy(queue.Cause{}, held.ID, ""), HashOf(cookie), x.at)
+	in, _, err := x.q.CreateSignIn(queue.DefaultTeam, "cockpit, Chrome, Dec 28", queue.PersonBy(queue.Cause{}, held.ID, "", ""), HashOf(cookie), nil, x.at)
 	if err != nil {
 		t.Fatal(err)
 	}
-	signIn := run.Grant{KeyID: in.ID, KeyName: in.Name, Acts: held.ID}
+	signIn := run.Grant{KeyID: held.ID, KeyName: held.Name, SignIn: in.ID, Acts: held.ID}
 	x.added(t, cookie, startedBy(gapScan, hourly+"\n  call: {}"), nil)
 	timer := x.made(t, cookie, `{"every":"1h","key":"`+held.ID+`","turn":{"agent":"Writer","prompt":"look"}}`)
 	run := x.run(t, cookie, "gap_scan", `{}`)
 	scan := x.theTurn(t, run, "scan")
 	x.finish(t, scan, "", atWork)
 	own := turnJob(t, x.env, startTurnAs(t, x.env, cookie, x.session(t, "Writer").Session, turnJob(t, x.env, x.session(t, "Writer").Turn).Spec.AgentID))
-	if code, raw := with(t, x.env, token, "DELETE", "/api/v0/keys/"+in.ID, ""); code != http.StatusNoContent {
+	if code, raw := with(t, x.env, cookie, "DELETE", "/api/v0/keys/"+held.ID+"/signins/"+in.ID, ""); code != http.StatusNoContent {
 		t.Fatalf("sign out: %d %s", code, raw)
+	}
+	if code, _ := with(t, x.env, cookie, "GET", "/api/v0/sessions", ""); code != http.StatusUnauthorized {
+		t.Errorf("the browser after it signed out: %d, want 401", code)
 	}
 	x.loop(t)
 	for what, c := range map[string]*caller{"the run's turn": {Grant: jobs.TurnGrant(scan)}, "a turn it asked for": {Grant: jobs.TurnGrant(own)}, "its own call under way": {Grant: signIn}} {
@@ -1086,14 +1089,14 @@ func TestAStoredRefusalNamesNoKey(t *testing.T) {
 	t.Parallel()
 	x := newAutoEnv(t)
 	parent := makeKeyAs(t, x.env, token, "parent")
-	if code, raw := with(t, x.env, parent.Key, "POST", "/api/v0/agents", `{"name":"Below","harness":"claude","access":"subscription","mode":"copy"}`); code != http.StatusCreated {
+	if code, raw := with(t, x.env, parent.Key, "POST", "/api/v0/agents", `{"name":"Below","harness":"claude","access":"subscription","mode":"direct"}`); code != http.StatusCreated {
 		t.Fatalf("save an agent: %d %s", code, raw)
 	}
 	x.finish(t, turnJob(t, x.env, x.session(t, "Writer").Turn), "ready", "") // the runner is there
 	waits := x.session(t, "Below")
 	x.endsKey(t, parent.ID)
 	for _, lane := range []queue.Lane{queue.LaneInteractive, queue.LaneDelegated} {
-		if j, _, ok, _, err := x.q.Take(x.runner, time.Minute, lane); err != nil || ok {
+		if j, _, ok, err := x.q.Take(x.runner, time.Minute, lane); err != nil || ok {
 			t.Fatalf("took %s %v", j.Turn, err)
 		}
 	}
@@ -1124,7 +1127,7 @@ func TestAnEndedKeyIsNamedToWhoMayReadIt(t *testing.T) {
 	t.Parallel()
 	x := newAutoEnv(t)
 	parent := makeKeyAs(t, x.env, token, "parent")
-	if code, raw := with(t, x.env, parent.Key, "POST", "/api/v0/agents", `{"name":"Below","harness":"claude","access":"subscription","mode":"copy"}`); code != http.StatusCreated {
+	if code, raw := with(t, x.env, parent.Key, "POST", "/api/v0/agents", `{"name":"Below","harness":"claude","access":"subscription","mode":"direct"}`); code != http.StatusCreated {
 		t.Fatalf("save an agent: %d %s", code, raw)
 	}
 	blind, reader := madeWith(t, x, `{"forbid":[{"action":"getKey"}]}`), madeWith(t, x, `{"forbid":[{"action":"removeOn"}]}`)
@@ -1175,7 +1178,14 @@ func (x *autoEnv) lines(t *testing.T, bearer, file string, inputs map[string]any
 // opened is a session of agent with no turn, opened as bearer.
 func (x *autoEnv) opened(t *testing.T, bearer, agent string) string {
 	t.Helper()
-	code, raw := with(t, x.env, bearer, "POST", "/api/v0/sessions", `{"agent":"`+agent+`","report":"none"}`)
+	// A turn's opens in its own scratch, as an ask with no place did before
+	// scratch own became its default: these tests are of automations, not of
+	// the place.
+	place := ""
+	if bearer != token {
+		place = `,"scratch":"asker"`
+	}
+	code, raw := with(t, x.env, bearer, "POST", "/api/v0/sessions", `{"agent":"`+agent+`","report":"none"`+place+`}`)
 	var s CreateSessionResponse
 	if code != http.StatusCreated || json.Unmarshal([]byte(raw), &s) != nil {
 		t.Fatalf("open a session: %d %s", code, raw)

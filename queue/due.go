@@ -30,8 +30,8 @@ package queue
 // the record can never hold is set aside: its mark is made negative, so it is
 // due no more (isDue) and its row still says which it was.
 //
-// An on over the record (recordon.go) is control's own and GET /api/v0/ons
-// does not list it, so it marks nothing.
+// A put-away on a release before 0.7.7 made for itself is one GET /api/v0/ons
+// does not list, so it marks nothing.
 //
 // The machines' facts are marked the same way (gone.go): a machine asked to
 // join (runner.asked) and that request ended (join.ended: runner.enrolled
@@ -45,7 +45,8 @@ package queue
 // A change of a saved agent (settings.changed), the making of a
 // key (key.created), a change of its policy (key.updated) and the end of any key
 // (key.revoked) are marked by the write that makes them (agents.go, keys.go),
-// with who did it. The add and the removal of an integration (integration.added,
+// with who did it, and so are the making and the end of a sign-in
+// (signin.created, signin.ended; signins.go). The add and the removal of an integration (integration.added,
 // integration.removed) are marked the same way (integrations.go).
 
 import (
@@ -87,6 +88,8 @@ const (
 	DueKeyMade      = "key.made"
 	DueKeyUpdated   = "key.updated"
 	DueKeyRevoked   = "key.revoked"
+	DueSignInMade   = "signin.made"
+	DueSignInEnded  = "signin.ended"
 
 	DueIntegrationChanged = "integration.changed"
 )
@@ -120,6 +123,9 @@ type Due struct {
 	// Version are what the fact set: as made, or as that one change left them. Change is an agent.changed's, with
 	// when (At).
 	APIKey Key
+	// SignIn is a signin.made's or a signin.ended's, with when (At) and who
+	// (Actor).
+	SignIn SignIn
 	Actor  json.RawMessage
 	Change agentrow.Change
 	// Integration is an integration.changed's: an add or a removal, with
@@ -150,6 +156,8 @@ var dueKinds = []struct{ what, table, column string }{
 	{DueKeyMade, "api_keys", "made_due"},
 	{DueKeyUpdated, "key_changes", "due"},
 	{DueKeyRevoked, "api_keys", "revoked_due"},
+	{DueSignInMade, "signins", "made_due"},
+	{DueSignInEnded, "signins", "ended_due"},
 	{DueIntegrationChanged, "integration_changes", "due"},
 }
 
@@ -166,28 +174,6 @@ var nextDue = func() string {
 	}
 	return `(SELECT MAX(` + strings.Join(highest, ", ") + `) + 1)`
 }()
-
-// HighestDue is the highest mark still due in db, 0 with none. It reads a file
-// from before too, one that has not every mark's column: the one-time upgrade
-// (tools/upgrade076) numbers its own marks after it.
-func HighestDue(db *sql.Tx) (int, error) {
-	highest := 0
-	for _, k := range dueKinds {
-		var has bool
-		if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM pragma_table_info(?) WHERE name = ?)`, k.table, k.column).Scan(&has); err != nil {
-			return 0, fmt.Errorf("queue: read tables: %w", err)
-		}
-		if !has {
-			continue
-		}
-		var n int
-		if err := db.QueryRow(`SELECT COALESCE(MAX(` + k.column + `), 0) FROM ` + k.table + ` WHERE ` + isDue(k.column)).Scan(&n); err != nil {
-			return 0, fmt.Errorf("queue: read what is due: %w", err)
-		}
-		highest = max(highest, n)
-	}
-	return highest, nil
-}
 
 // dueSQL reads the due marks in order, each through its own index.
 var dueSQL = func() string {
@@ -318,6 +304,8 @@ func (q *Queue) DueFacts(limit int) ([]Due, error) {
 			err = q.dueAgent(d)
 		case DueKeyMade, DueKeyUpdated, DueKeyRevoked:
 			err = q.dueKey(d)
+		case DueSignInMade, DueSignInEnded:
+			err = q.dueSignIn(d)
 		case DueIntegrationChanged:
 			err = q.dueIntegration(d)
 		default:

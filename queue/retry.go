@@ -325,9 +325,11 @@ func (q *Queue) continueTurn(tx *sql.Tx, j Job, now time.Time) (string, error) {
 	if h, ok := harness.Get(spec.Harness); ok && h.Info().NoModel {
 		return ReasonUnreachable, nil
 	}
-	// The go-on turn is held to its agent's mode as it is now, as every
-	// turn is (ModeRefusal): an agent narrowed since gives no try.
-	if ModeRefusal(KindTurn, spec) != "" {
+	// The go-on turn is held to what every turn is (turnRefusal), as it is now:
+	// one in a copy, or on an agent narrowed since, gives no try.
+	if no, err := turnRefusal(tx, j.Team, KindTurn, spec, ids.SessionID(session)); err != nil {
+		return "", err
+	} else if no != nil {
 		return ReasonUnreachable, nil
 	}
 	spec.Session, spec.Prompt = ids.SessionID(session), ContinuePrompt
@@ -337,7 +339,7 @@ func (q *Queue) continueTurn(tx *sql.Tx, j Job, now time.Time) (string, error) {
 	// It repeats the failed turn's message, so it keeps that message's id,
 	// and answers what that turn answered.
 	links := Links{Chain: j.Links.Chain, Retry: &Retry{Of: j.Turn, First: first, Try: try}, Message: j.Links.Message, Answers: j.Links.Answers, Step: j.Links.Step}
-	specBytes, err := spec.asked().hashBytes()
+	specBytes, err := json.Marshal(spec.asked())
 	if err != nil {
 		return "", err
 	}

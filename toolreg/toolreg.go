@@ -113,7 +113,7 @@ type Run struct {
 	Kind string `json:"kind" doc:"api: a call on the AgentBus API. app: several calls in order. call: one call whose method, path and body are the call's own inputs. integration: one tool of an integration's server (integration and tool), made from the integrations control keeps; never added through POST /api/v0/tools."`
 	// Method and Path are the API request the call makes. Path may hold {id}.
 	Method string `json:"method" doc:"The API method, such as GET or POST. For call: GET for a tool that only reads, else empty."`
-	Path   string `json:"path" doc:"The API path, such as /api/v0/turns/{id}/diff. {id} is filled from id_input."`
+	Path   string `json:"path" doc:"The API path, such as /api/v0/turns/{id}/tools. {id} is filled from id_input."`
 	// IDInput is the input that fills {id} in Path; "" when Path has none.
 	IDInput string `json:"id_input,omitempty" doc:"The input whose value fills {id} in path; absent when the path has no {id}."`
 	// OwnSession makes IDInput optional: absent, {id} is the caller's own
@@ -408,8 +408,7 @@ func checkAppRun(t *Tool) string {
 //
 // that resolves to "then" when "if_present" resolves to a non-empty string and
 // to "else" otherwise. It lets one app answer a call that gives an optional
-// input and one that omits it (review_turn: a named turn, or the workspace's
-// whole unapplied set). "then" and "else" are themselves values, so each may
+// input and one that omits it. "then" and "else" are themselves values, so each may
 // embed its own {$...} references. A plain object with no "if_present" key
 // holds values: each of its fields is resolved as a value (0.6.8, so an app can
 // send POST /api/v0/ons a filter naming the session an earlier step made), and

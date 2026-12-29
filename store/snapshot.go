@@ -50,6 +50,10 @@ type Session struct {
 	// what an archive follows (openBelowSQL). Origin is the first turn's, which
 	// another session may have asked for.
 	OpenedBy string `json:"opened_by,omitempty" doc:"The session that opened this one by asking for work or handing over a command. Archiving that session archives this one too. Absent when no session did, when a turn opened it with report none, and when a step of an automation's run did: it is below none. It can differ from origin, which is of the first turn."`
+	// OwnerKeys are the keys its first session.created names (event.Owners),
+	// empty for a session from before 0.7.6. Never sent: who started a
+	// session is told only as the API's mine, worked out for each caller.
+	OwnerKeys []string `json:"-"`
 	// Usage sums the model.responded events that carried usage. It is nil when
 	// none did: absent usage is unknown, never zero.
 	Usage *event.Usage `json:"usage" doc:"Sums the replies that carried usage. Null when none did: unknown, never zero."`
@@ -80,13 +84,12 @@ type Session struct {
 	// Scratch, for a session with no working folder, is the session whose
 	// scratch it runs in (ScratchOf). It has no workspace then, and no mode.
 	Scratch ids.SessionID `json:"-"`
-	// Workspace is where the session's turns run, and Sandbox is that
+	// Workspace is where the session's turns run, and Mode is that
 	// workspace's mode, folded in so a list need not read each workspace. The
 	// workspace is the one the session's turn.started events name, or the
 	// session's own id for a session migrated from before workspaces. The
 	// mode comes from the workspace's workspace.created.
 	Workspace string `json:"workspace,omitempty" doc:"The session's workspace, where its turns run (ws_ and 16 hex digits, or the session's own id for a migrated session). Absent for a session with no folder."`
-	Sandbox   bool   `json:"sandbox" doc:"True when the session's workspace is a copy behind a wall (mode copy), false for the person's real folder. Kept for clients from before mode."`
 	Mode      string `json:"mode,omitempty" doc:"The session's workspace mode: direct (the person's folder as it is) or copy (a copy behind a wall). Absent for a session with no folder."`
 
 	// LastSeq is the seq of the session's latest activity (the same events that

@@ -364,10 +364,10 @@ func (r *Runner) sendOutbox(ctx context.Context, wg *sync.WaitGroup) {
 	if r.cfg.Outbox == "" {
 		return
 	}
-	// A retiring runner stops sending with its take loops, in the middle of
-	// a pass too: what it did not send stays on disk for the runner that
-	// starts next.
-	ctx, stop := context.WithCancel(ctx)
+	// No job's own work: a retiring runner stops sending with its take
+	// loops, in the middle of a pass too, a call under way cut (untilRetired):
+	// what it did not send stays on disk for the runner that starts next.
+	ctx, stop := r.untilRetired(ctx)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -377,17 +377,8 @@ func (r *Runner) sendOutbox(ctx context.Context, wg *sync.WaitGroup) {
 			select {
 			case <-ctx.Done():
 				return
-			case <-r.cfg.Retire:
-				return
 			case <-time.After(OutboxEvery):
 			}
-		}
-	}()
-	go func() {
-		select {
-		case <-ctx.Done():
-		case <-r.cfg.Retire:
-			stop()
 		}
 	}()
 }
@@ -606,4 +597,24 @@ func (r *Runner) retiring() bool {
 	default:
 		return false
 	}
+}
+
+// untilRetired is ctx, ended also once the runner retires (Config.Retire):
+// the context of what is no job's, the housekeeping (the trim, the outbox's
+// drain), so a call of theirs under way is cut at once and an idle runner
+// that retires leaves at once, and the take loops' pause between takes. A
+// take itself is never cut by it (loop). A job's own work never
+// runs in it: a job taken goes on as on a runner that is not retiring.
+func (r *Runner) untilRetired(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	if r.cfg.Retire != nil {
+		go func() {
+			select {
+			case <-r.cfg.Retire:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+	}
+	return ctx, cancel
 }

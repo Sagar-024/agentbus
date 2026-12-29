@@ -18,7 +18,6 @@ import (
 	"github.com/staysup/agentbus/integration"
 	"github.com/staysup/agentbus/integrationrow"
 	"github.com/staysup/agentbus/packages"
-	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/run"
 	"github.com/staysup/agentbus/store"
@@ -126,7 +125,7 @@ func integrationEnv(t *testing.T) (*env, *fakeService) {
 	e := mcpEnv(t)
 	e.api.cfg.RunnerTokens = fakeTurns(e.store, map[string]run.Grant{
 		mcpWriteTok:  {Session: "s1", Turn: "t_copy", Root: "s1"},
-		intDirectTok: {Session: "s_d", Turn: "t_direct", Root: "s_d", Policy: policy.Of(policy.Direct)},
+		intDirectTok: {Session: "s_d", Turn: "t_direct", Root: "s_d", InFolder: true},
 	})
 	withIntegrations(t, e)
 	secrets := &credentials.Files{Dir: filepath.Join(t.TempDir(), "secrets"), Record: RecordSecrets(e.store, nil)}

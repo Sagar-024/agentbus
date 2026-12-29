@@ -150,8 +150,8 @@ func newSessionRuleEnv(t *testing.T) sessionRuleEnv {
 	t.Helper()
 	e := newJobsEnv(t)
 	x := sessionRuleEnv{env: e}
-	x.s1 = e.newSession(t, t.TempDir(), true)
-	x.s2 = e.newSession(t, t.TempDir(), true)
+	x.s1 = e.newSession(t, t.TempDir(), false)
+	x.s2 = e.newSession(t, t.TempDir(), false)
 	for _, p := range []struct{ s, t *string }{{&x.s1, &x.t1}, {&x.s2, &x.t2}} {
 		code, raw := with(t, e, token, "POST", "/api/v0/turns", `{"session":"`+*p.s+`","agent":"claude","prompt":"hi"}`)
 		var st Started
@@ -171,7 +171,7 @@ func newSessionRuleEnv(t *testing.T) sessionRuleEnv {
 // pathOf is rt's path with {id} as id and every other parameter as x.
 func pathOf(rt route, id string) string {
 	p := strings.ReplaceAll(rt.path, "{id}", id)
-	for _, param := range []string{"{call}", "{message}", "{kind}", "{name}", "{path}"} {
+	for _, param := range []string{"{call}", "{message}", "{kind}", "{name}", "{path}", "{signin}"} {
 		p = strings.ReplaceAll(p, param, "x")
 	}
 	p = strings.ReplaceAll(p, "{n}", "1")
@@ -214,7 +214,7 @@ func TestSessionRuleHoldsOnEveryRouteOfItsPlace(t *testing.T) {
 			}
 		}
 	}
-	if n < 20 {
+	if n < 17 {
 		t.Fatalf("only %d routes of a session's place: the table changed under this test", n)
 	}
 }

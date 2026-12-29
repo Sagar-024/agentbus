@@ -20,7 +20,7 @@ func openRooted(path string, now func() time.Time, owner ids.OwnerID) (*Queue, e
 	}
 	has, err := q.HasKeys(DefaultTeam)
 	if err == nil && !has {
-		if _, _, err = q.CreateKey(DefaultTeam, "root", false, policy.Spec{}, nil, "hash-of-the-test-root", q.now()); err == nil {
+		if _, err = q.CreateKey(DefaultTeam, "root", policy.Spec{}, nil, "hash-of-the-test-root", q.now()); err == nil {
 			err = testAgents(q)
 		}
 	}

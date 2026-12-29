@@ -22,7 +22,6 @@ import (
 	"github.com/staysup/agentbus/harness"
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/notice"
-	"github.com/staysup/agentbus/workspace"
 )
 
 // Chain is where a job sits in a request tree. Root is the session the
@@ -226,7 +225,7 @@ func (q *Queue) SessionFolder(team, session string) (ref, machine string, repo b
 }
 
 // B15: IsReview and ReviewLinked retired with the review kind. A review is a
-// normal turn (the review_turn app), so there is no "is this a review session"
+// normal turn (asked with ask_agent), so there is no "is this a review session"
 // query and no review-specific create path.
 
 // deliverResult builds and queues the turn that carries job j's result to
@@ -242,10 +241,6 @@ func (q *Queue) SessionFolder(team, session string) (ref, machine string, repo b
 // that turn was asked. guard is
 // createAt's: a delivery it refuses is not made, and its error is returned.
 func (q *Queue) deliverResult(team, onID, toSession string, maker Maker, j Job, to func(session string) (DeliverTo, bool, error), name func(id string) string, agent AgentOf, guard func(*sql.Tx) error) (string, string, error) {
-	c, err := q.changesOf(j)
-	if err != nil {
-		return "", "", err
-	}
 	reply, err := q.replyOf(j)
 	if err != nil {
 		return "", "", err
@@ -254,7 +249,7 @@ func (q *Queue) deliverResult(team, onID, toSession string, maker Maker, j Job, 
 	if err != nil {
 		return "", "", err
 	}
-	d := delivery{key: ResultKey(onID, j.ID, toSession), on: onID, prompt: ResultPrompt(j, c, reply, ran, name), from: j.Spec,
+	d := delivery{key: ResultKey(onID, j.ID, toSession), on: onID, prompt: ResultPrompt(j, reply, ran, name), from: j.Spec,
 		of: ResultOf{Job: j.ID, Kind: j.Kind, Session: resultSession(j), Turn: j.Turn, Agent: agentName(j.Spec), ReplyTo: j.Answering()}}
 	if c := j.Links.Chain; j.Kind == KindExec && c != nil {
 		d.askedBy = c.By
@@ -298,7 +293,7 @@ func (q *Queue) deliver(team, toSession string, maker Maker, d delivery, to func
 		if ferr != nil {
 			return "", "", ferr
 		}
-		dt = DeliverTo{Workspace: string(first.Workspace), FolderRef: first.FolderRef, Folders: first.Folders, Machine: first.Machine, Isolate: first.Isolate, Fork: first.Fork, Scratch: first.Scratch}
+		dt = DeliverTo{Workspace: string(first.Workspace), FolderRef: first.FolderRef, Machine: first.Machine, Isolate: WorksInCopy(first, nil), Scratch: first.Scratch, ScratchOwn: first.ScratchOwn}
 		if dt.Workspace == "" {
 			// The delivery session's first turn named no workspace, so the session
 			// is its own workspace: take that from the resolver (workspaceID), never
@@ -306,8 +301,15 @@ func (q *Queue) deliver(team, toSession string, maker Maker, d delivery, to func
 			dt.Workspace = string(wsID)
 		}
 	}
-	spec := Spec{Session: ids.SessionID(toSession), Workspace: ids.WorkspaceID(dt.Workspace), FolderRef: dt.FolderRef, Folders: dt.Folders, Machine: dt.Machine,
-		Isolate: dt.Isolate, Fork: dt.Fork, Scratch: dt.Scratch, Prompt: d.prompt}
+	spec := Spec{Session: ids.SessionID(toSession), Workspace: ids.WorkspaceID(dt.Workspace), FolderRef: dt.FolderRef, Machine: dt.Machine,
+		Isolate: dt.Isolate, Scratch: dt.Scratch, ScratchOwn: dt.ScratchOwn, Prompt: d.prompt}
+	// A session that worked in a copy hears nothing more: said before its agent
+	// is read, so none is made the session's for it.
+	if no, err := turnRefusal(q.db, team, KindTurn, Spec{Workspace: spec.Workspace, Isolate: spec.Isolate, Scratch: spec.Scratch}, ids.SessionID(toSession)); err != nil {
+		return "", "", err
+	} else if no != nil {
+		return "", no.Why, nil
+	}
 	// The reply runs on the asking turn's agent. An on registered by the main
 	// token names no asking turn (askingTurn ""); then it runs on the agent
 	// that did the work (the subject's own), so the delivery still has one.
@@ -348,9 +350,9 @@ func (q *Queue) deliver(team, toSession string, maker Maker, d delivery, to func
 		// session's workspace), so it can refuse an agent that workspace gives
 		// more room than its mode before it becomes the session's.
 		where := from
-		where.Workspace, where.FolderRef, where.Folders, where.Machine, where.Isolate, where.Fork, where.Scratch =
-			spec.Workspace, spec.FolderRef, spec.Folders, spec.Machine, spec.Isolate, spec.Fork, spec.Scratch
-		where.Folder, where.Repo, where.RepoRef = spec.Folder, spec.Repo, spec.RepoRef
+		where.Workspace, where.FolderRef, where.Folders, where.Machine, where.Isolate, where.Fork, where.Scratch, where.ScratchOwn =
+			spec.Workspace, spec.FolderRef, nil, spec.Machine, spec.Isolate, nil, spec.Scratch, spec.ScratchOwn
+		where.Folder, where.Repo, where.RepoRef = "", "", ""
 		as, why, err := agent(ids.SessionID(toSession), where)
 		if err != nil {
 			return "", "", err
@@ -372,8 +374,8 @@ func (q *Queue) deliver(team, toSession string, maker Maker, d delivery, to func
 	// The reply runs in the receiving session's workspace, held to its
 	// agent's mode as every turn is (ModeRefusal): one that would get more
 	// room is not delivered, and says why.
-	if why := ModeRefusal(KindTurn, spec); why != "" {
-		return "", why, nil
+	if no := ModeRefusal(KindTurn, spec); no != nil {
+		return "", no.Why, nil
 	}
 	// Its maker is the on's, whose key must be live (live.go).
 	links := Links{ResultOf: &d.of, MadeBy: maker.Ref(), From: maker.from.and(Cause{Ons: []string{d.on}})}
@@ -501,11 +503,11 @@ func ResultKey(on, id, session string) string { return "result/" + on + "/" + id
 // request tree only. A retry with the same key from a later turn of the same
 // tree then gets the job the key first made; one from another tree gets
 // ErrKeyConflict. The API key a person's turn was asked with is who asked, so
-// it is left out as well: a retry sent with another of the person's API keys,
-// or of a turn made before 0.6.15 named them, gets that job too.
+// it is left out as well: a retry sent with another of the person's API keys gets
+// that job too.
 func hashLinks(l Links) Links {
 	l.ApplyBy, l.MadeBy = nil, ""              // who asked, not what
-	l.KeyID, l.KeyName = "", ""                // which of the person's API keys asked: who, not what
+	l.KeyID, l.KeyName, l.SignIn = "", "", ""  // which of the person's API keys asked: who, not what
 	l.Message, l.Answers, l.Steer = "", "", "" // control makes them, the caller never sends them
 	if l.Chain != nil && l.Chain.By != "" {
 		l.Chain = &Chain{Root: l.Chain.Root}
@@ -541,11 +543,6 @@ func agentName(sp Spec) string {
 // MaxResultReply bounds the reply a delivered result quotes, in bytes.
 const MaxResultReply = 8 << 10
 
-// MaxResultFiles bounds the lines a delivered result lists the changed files
-// in. A list of more files is folded to fit (workspace.Fold): of the last 400
-// commits here on 2026-12-23, four in five changed no more than this.
-const MaxResultFiles = 20
-
 // MaxResultLine bounds one listed line of a delivered result (a finding's
 // summary, a path, an error), in bytes.
 const MaxResultLine = 500
@@ -555,11 +552,10 @@ const MaxResultLine = 500
 const MaxResultPrompt = 32 << 10
 
 // ResultPrompt is the prompt of the turn that delivers job j's result: who
-// did the work, how it ended, where, what it changed (c), and its final reply,
-// or a review's verdict and findings. It is a notice from that agent
+// did the work, how it ended, where, and its final reply. It is a notice from that agent
 // (notice.Result). ran is how long the turn ran by the record (Queue.ranOf), 0 when
 // unknown. name gives a saved agent's name; nil names it by id.
-func ResultPrompt(j Job, c *workspace.Changes, reply string, ran time.Duration, name func(id string) string) string {
+func ResultPrompt(j Job, reply string, ran time.Duration, name func(id string) string) string {
 	if j.Kind == KindExec {
 		return CommandPrompt(j)
 	}
@@ -573,7 +569,7 @@ func ResultPrompt(j Job, c *workspace.Changes, reply string, ran time.Duration, 
 	}
 	r, _ := ReadResult(j.Result)
 	var b strings.Builder
-	// B15: a review is a normal turn (the review_turn app); its verdict, if
+	// B15: a review is a normal turn (asked with ask_agent); its verdict, if
 	// any, is the reviewer's reply, not a field core parses.
 	id := agentName(j.Spec)
 	var about []string
@@ -614,29 +610,6 @@ func ResultPrompt(j Job, c *workspace.Changes, reply string, ran time.Duration, 
 		fmt.Fprintf(&b, "Error: %s\n", short(msg))
 	}
 	b.WriteString(unreachedLine(j))
-	if c != nil {
-		lines, rest := workspace.Fold(c.Files, MaxResultFiles, !c.Truncated)
-		fmt.Fprintf(&b, "Changed files: %d", c.Count)
-		if len(c.Files) > MaxResultFiles {
-			// A list that was cut is cut in the record too, which the route
-			// reads.
-			listed := "each file"
-			if c.Truncated {
-				listed = fmt.Sprintf("the first %d files", len(c.Files))
-			}
-			fmt.Fprintf(&b, " (folders with many are one line; GET /api/v0/turns/%s/changes lists %s)", j.Turn, listed)
-		}
-		b.WriteString("\n")
-		for _, l := range lines {
-			fmt.Fprintf(&b, "- %s\n", l.Text(short))
-		}
-		if rest.Files > 0 {
-			fmt.Fprintf(&b, "- %s\n", rest.Text(short))
-		}
-		if c.Truncated {
-			b.WriteString("- (more; the list stops here)\n")
-		}
-	}
 	if reply != "" {
 		b.WriteString("\nIts final reply:\n\n")
 		if len(reply) > MaxResultReply {

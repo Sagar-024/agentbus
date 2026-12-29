@@ -103,6 +103,8 @@ type Refused struct {
 	// NoSecret: the integration has no secret it can use until a person sets
 	// one: none is set, or the one kept cannot be used or was never taken.
 	NoSecret bool
+	// Ended: Live refused it, so it says nothing of the service.
+	Ended bool
 	// Status, on a pass-through answered but not passed on: the status the
 	// turn's answer takes, with Why as its words.
 	Status int
@@ -236,6 +238,7 @@ type carrier struct {
 	answered int
 	bytes    int64
 	why      string // a refusal of the secret, or Live's, in fixed words
+	over     bool   // why is Live's
 }
 
 func (c *carrier) via() *credentials.Sender {
@@ -279,7 +282,7 @@ func (c *carrier) RoundTrip(r *http.Request) (*http.Response, error) {
 	if why := c.edge.Live.Refusal(sent); why != "" {
 		if counts {
 			c.mu.Lock()
-			c.why = why
+			c.why, c.over = why, true
 			c.mu.Unlock()
 		}
 		return nil, errNotSent
@@ -385,7 +388,7 @@ func (c *carrier) refusal(ctx context.Context, err error) *Refused {
 	defer c.mu.Unlock()
 	switch {
 	case c.why != "":
-		return &Refused{Why: c.why, NotSent: !c.sent}
+		return &Refused{Why: c.why, NotSent: !c.sent, Ended: c.over}
 	case refusedBy(c.answered) != "":
 		return &Refused{Why: refusedBy(c.answered)}
 	case errors.Is(err, errTooLarge) || (c.limit > 0 && c.bytes > c.limit):

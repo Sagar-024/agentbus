@@ -26,7 +26,7 @@ type timerRig struct {
 
 func newTimerRig(t *testing.T) *timerRig {
 	q, c := open(t)
-	k, _, err := q.CreateKey(DefaultTeam, "timers", false, policy.Spec{}, nil, "hash-timers", c.now())
+	k, err := q.CreateKey(DefaultTeam, "timers", policy.Spec{}, nil, "hash-timers", c.now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,11 +386,11 @@ func TestAStopAfterTheWriteKeepsTheTurn(t *testing.T) {
 // the same write, and tells the record. Another key's go on.
 func TestARevokedKeyEndsItsTimers(t *testing.T) {
 	x := newTimerRig(t)
-	below, _, err := x.q.CreateKey(DefaultTeam, "below", false, policy.Spec{}, byRef(x.key), "hash-below", x.c.now())
+	below, err := x.q.CreateKey(DefaultTeam, "below", policy.Spec{}, byRef(x.key), "hash-below", x.c.now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, _, err := x.q.CreateKey(DefaultTeam, "other", false, policy.Spec{}, nil, "hash-other", x.c.now())
+	other, err := x.q.CreateKey(DefaultTeam, "other", policy.Spec{}, nil, "hash-other", x.c.now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -502,15 +502,179 @@ func TestOnsFrom075ReadAndFire(t *testing.T) {
 	}
 }
 
-// Control's check of the ons over the record passes a timer by.
-func TestRecordOnsPassTimersBy(t *testing.T) {
+// A one-time timer starts its turn once at its time, then ends as fired and
+// leaves the live list.
+func TestOneTimeTimerFiresOnceAndEnds(t *testing.T) {
 	x := newTimerRig(t)
-	x.timer("1h")
-	read := func(kind string, _ int64, _ int) ([]RecordEvent, error) {
-		t.Errorf("the record was read for %q", kind)
-		return nil, nil
-	}
-	if _, err := x.q.FireRecordOns(DefaultTeam, read, nil, nil); err != nil {
+	due := x.c.now().Add(30 * time.Minute).UTC()
+	o, err := x.q.RegisterTimer(DefaultTeam, Timer{At: due.Format(time.RFC3339), Key: x.key, Turn: json.RawMessage(`{"prompt":"hi"}`)}, "", "", Maker{Key: x.key})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if o.Due != nanos(due) || !o.FirstDue().Equal(due) {
+		t.Fatalf("due %d, first %s, want %s", o.Due, o.FirstDue(), due)
+	}
+	x.c.add(29 * time.Minute)
+	if x.tick() != 0 {
+		t.Fatal("it fired before its time")
+	}
+	x.c.add(time.Minute)
+	if x.tick() != 1 || x.tick() != 0 || len(x.started) != 1 {
+		t.Fatalf("started %d turns, want one", len(x.started))
+	}
+	live, err := x.q.ListOns(DefaultTeam)
+	if err != nil || len(live) != 0 {
+		t.Fatalf("live after firing: %+v %v", live, err)
+	}
+	x.c.add(time.Hour)
+	if x.tick() != 0 || len(x.started) != 1 {
+		t.Fatalf("fired again: %d turns", len(x.started))
+	}
+	var endedWhy string
+	dueFacts, err := x.q.DueFacts(100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range dueFacts {
+		if d.What == DueOnRemoved && d.ID == o.ID {
+			endedWhy = d.Why
+		}
+	}
+	if endedWhy != OnFired {
+		t.Errorf("on.removed reason = %q, want %q", endedWhy, OnFired)
+	}
+}
+
+// A one-time timer is never missed: if control was away past its due time, it
+// starts its turn once when control is back, and is then over.
+func TestOneTimeTimerFiresWhenBackAfterDowntime(t *testing.T) {
+	x := newTimerRig(t)
+	due := x.c.now().Add(10 * time.Minute).UTC()
+	o, err := x.q.RegisterTimer(DefaultTeam, Timer{At: due.Format(time.RFC3339), Key: x.key, Turn: json.RawMessage(`{"prompt":"hi"}`)}, "", "", Maker{Key: x.key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.c.add(3 * time.Hour)
+	if x.tick() != 1 || x.tick() != 0 || len(x.started) != 1 || len(x.told) != 0 {
+		t.Fatalf("started %d, told %+v", len(x.started), x.told)
+	}
+	if j := x.started[0]; j.Links.Fired == nil || j.Links.Fired.On != o.ID || !j.Links.Fired.Due.Equal(due) {
+		t.Errorf("links: %+v", j.Links)
+	}
+	if live, err := x.q.ListOns(DefaultTeam); err != nil || len(live) != 0 {
+		t.Fatalf("live: %+v %v", live, err)
+	}
+}
+
+// A one-time timer refused when due records the skip and ends; a fault leaves
+// it live to try again on the next tick, even more than a minute later.
+func TestOneTimeTimerRefusedAndFault(t *testing.T) {
+	x := newTimerRig(t)
+	due1 := x.c.now().Add(10 * time.Minute).UTC()
+	o1, err := x.q.RegisterTimer(DefaultTeam, Timer{At: due1.Format(time.RFC3339), Key: x.key, Turn: json.RawMessage(`{"prompt":"hi"}`)}, "", "", Maker{Key: x.key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.refuse = "the agent was removed"
+	x.c.add(10 * time.Minute)
+	if x.tick() != 0 || len(x.told) != 1 || x.told[0].Reason != SkipRefused || x.told[0].Error != x.refuse {
+		t.Fatalf("refused: told %+v", x.told)
+	}
+	if live, err := x.q.ListOns(DefaultTeam); err != nil || len(live) != 0 {
+		t.Fatalf("still live after refusal: %+v %v", live, err)
+	}
+	if x.tick() != 0 || len(x.told) != 1 {
+		t.Fatalf("looped after refusal: told %+v", x.told)
+	}
+	// Check that o1 ended with OnFired.
+	var endedWhy string
+	dueFacts, err := x.q.DueFacts(100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range dueFacts {
+		if d.What == DueOnRemoved && d.ID == o1.ID {
+			endedWhy = d.Why
+		}
+	}
+	if endedWhy != OnFired {
+		t.Errorf("ended reason = %q, want %q", endedWhy, OnFired)
+	}
+
+	// A fault tries again on a later tick, even past timerLate.
+	x.refuse = ""
+	due2 := x.c.now().Add(10 * time.Minute).UTC()
+	if _, err := x.q.RegisterTimer(DefaultTeam, Timer{At: due2.Format(time.RFC3339), Key: x.key, Turn: json.RawMessage(`{"prompt":"hi"}`)}, "", "", Maker{Key: x.key}); err != nil {
+		t.Fatal(err)
+	}
+	x.fault = errors.New("queue full")
+	x.c.add(10 * time.Minute)
+	if x.tick() != 0 {
+		t.Fatal("started despite fault")
+	}
+	x.fault = nil
+	x.c.add(5 * time.Minute)
+	if x.tick() != 1 || len(x.started) != 1 {
+		t.Fatalf("after fault cleared: started %d", len(x.started))
+	}
+}
+
+// A one-time timer in the past is refused when made; a retry with the same
+// idempotency key after its time has passed returns the timer it made.
+func TestOneTimeTimerPastAndIdempotency(t *testing.T) {
+	x := newTimerRig(t)
+	past := x.c.now().Add(-time.Minute).UTC().Format(time.RFC3339)
+	var bad *ScheduleError
+	if _, err := x.q.RegisterTimer(DefaultTeam, Timer{At: past, Key: x.key, Turn: json.RawMessage(`{"prompt":"hi"}`)}, "", "", Maker{Key: x.key}); !errors.As(err, &bad) || bad.Why != errAtPast {
+		t.Fatalf("past: %v, want %v", err, errAtPast)
+	}
+	nowStr := x.c.now().UTC().Format(time.RFC3339)
+	if _, err := x.q.RegisterTimer(DefaultTeam, Timer{At: nowStr, Key: x.key, Turn: json.RawMessage(`{"prompt":"hi"}`)}, "", "", Maker{Key: x.key}); !errors.As(err, &bad) || bad.Why != errAtPast {
+		t.Fatalf("now: %v, want %v", err, errAtPast)
+	}
+	future := x.c.now().Add(5 * time.Minute).UTC().Format(time.RFC3339)
+	reg := func(atStr string) (On, error) {
+		return x.q.RegisterTimer(DefaultTeam, Timer{At: atStr, Key: x.key, Turn: json.RawMessage(`{"prompt":"hi"}`)}, "", "once-k1", Maker{Key: x.key})
+	}
+	o, err := reg(future)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.c.add(10 * time.Minute)
+	if x.tick() != 1 {
+		t.Fatal("did not fire")
+	}
+	// Retry after at has passed and fired: returns the same on.
+	if again, err := reg(future); err != nil || again.ID != o.ID {
+		t.Fatalf("retry after firing: %+v %v", again, err)
+	}
+	if _, err := reg(x.c.now().Add(time.Hour).UTC().Format(time.RFC3339)); !errors.Is(err, ErrKeyConflict) {
+		t.Errorf("different at with same key: %v, want ErrKeyConflict", err)
+	}
+
+	// Revoking a key ends its pending one-time timer with OnKeyEnded.
+	pendingDue := x.c.now().Add(time.Hour).UTC().Format(time.RFC3339)
+	pending, err := x.q.RegisterTimer(DefaultTeam, Timer{At: pendingDue, Key: x.key, Turn: json.RawMessage(`{"prompt":"hi"}`)}, "", "", Maker{Key: x.key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.q.RevokeKey(DefaultTeam, x.key); err != nil {
+		t.Fatal(err)
+	}
+	if live, err := x.q.ListOns(DefaultTeam); err != nil || len(live) != 0 {
+		t.Fatalf("live after key revoke: %+v %v", live, err)
+	}
+	var revokeWhy string
+	dueFacts, err := x.q.DueFacts(100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range dueFacts {
+		if d.What == DueOnRemoved && d.ID == pending.ID {
+			revokeWhy = d.Why
+		}
+	}
+	if revokeWhy != OnKeyEnded {
+		t.Errorf("revoked key on.removed reason = %q, want %q", revokeWhy, OnKeyEnded)
 	}
 }

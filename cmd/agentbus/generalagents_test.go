@@ -51,7 +51,7 @@ func saveGeneral(t testing.TB, home string) {
 		t.Fatal(err)
 	}
 	defer q.Close()
-	if _, _, err := q.CreateKey(queue.DefaultTeam, firstKeyName, false, policy.Root(), nil, api.HashOf(tok), time.Now()); err != nil {
+	if _, err := q.CreateKey(queue.DefaultTeam, firstKeyName, policy.Root(), nil, api.HashOf(tok), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := queuetest.General(q, "own_0123456789abcdef"); err != nil {

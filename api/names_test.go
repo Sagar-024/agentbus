@@ -69,6 +69,7 @@ var wordsOnly = map[string]string{
 	"every":        "an interval, as the person wrote it",
 	"cron":         "five fields of times, as the person wrote them",
 	"timezone":     "a zone of the IANA list",
+	"at":           "a time with its offset, as the person wrote it",
 	"digest":       "a hash of the file",
 	"title":        "the automation's own file, which its reader reads",
 	"summary":      "the automation's own file, which its reader reads",
@@ -241,17 +242,17 @@ var byKinds = []event.Kind{event.OnRegistered, event.AutomationAdded, event.Auto
 
 // Who added, stopped and removed an automation, and made its on, is left out,
 // whole, for a reader who may not read it, and the event is sent all the same,
-// under the seq it has: a person's key to an agent with the Copy lines, and a turn
+// under the seq it has: a person's key to an agent with the Builder's lines, and a turn
 // of a session one may not read. The record keeps it.
 func TestWhoDidItIsLeftOutAndTheEventStays(t *testing.T) {
 	t.Parallel()
 	x := newAutoEnv(t)
 	w := x.adder(t)
-	lines, _ := json.Marshal(policy.Spec{Forbid: policy.CopyLines()})
+	lines, _ := json.Marshal(policy.Spec{Forbid: []policy.Rule{{Action: "permissions"}, {Action: "applyWorkspace"}}})
 	copyKey := madeWith(t, x, string(lines))
 	private := madeWith(t, x, `{"forbid":[{"action":"read","on":"Session::`+w.Session+`"}]}`)
 	for _, c := range []struct{ name, maker, reader, hides string }{
-		{"a person, to an agent with the Copy lines", token, copyKey, "key_"},
+		{"a person, to an agent with the Builder's lines", token, copyKey, "key_"},
 		{"a turn, to one that may not read its session", "tok_" + w.Turn, private, w.Session},
 	} {
 		name := "a" + strings.ToLower(queue.NewID(""))[:8]

@@ -13,7 +13,6 @@ import (
 	"testing/fstest"
 
 	"github.com/staysup/agentbus/event"
-	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/packages"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/run"
@@ -48,7 +47,7 @@ func toolPackages(t *testing.T, name, inputs, call string) *packages.Set {
 func TestAskAgentFromItsPackage(t *testing.T) {
 	t.Parallel()
 	e, grants := askOneEnv(t)
-	for _, tok := range []string{"tok_copy", "tok_scratch"} {
+	for _, tok := range []string{"tok_direct", "tok_scratch"} {
 		before := leftNow(t, e)
 		// session and report empty, as a model that fills every field sends them.
 		const args = `{"agent":"Writer","prompt":"help","session":"","report":""}`
@@ -60,15 +59,8 @@ func TestAskAgentFromItsPackage(t *testing.T) {
 			}
 		}
 		st, again := answers[0], answers[1]
-		home, _, err := e.store.WorkspaceOf(ids.SessionID(grants[tok].Session))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if tok == "tok_scratch" {
-			home = "" // no folder, so no workspace is named
-		}
-		if st.Turn == "" || st.Session == "" || st.Message == "" || st.State != queue.TurnSubmitted || st.Workspace != ids.WorkspaceID(home) {
-			t.Errorf("%s: answered %+v, want a turn, a session, a message, submitted, in %q", tok, st, home)
+		if st.Turn == "" || st.Session == "" || st.Message == "" || st.State != queue.TurnSubmitted || st.Workspace != "" {
+			t.Errorf("%s: answered %+v, want a turn, a session, a message, submitted, in no workspace", tok, st)
 		}
 		if again.Turn != st.Turn || again.Session != st.Session || again.Workspace != st.Workspace || !again.Existing {
 			t.Errorf("%s: sent again it answered %+v, first %+v", tok, again, st)
@@ -92,7 +84,7 @@ func TestAskAgentFromItsPackage(t *testing.T) {
 	}
 	// The record says of each call what it said before: the tool, no error,
 	// and no status, a refused one too.
-	useTool(t, e, "tok_copy", 8, "ask_agent", `{"agent":"Nobody","prompt":"x"}`)
+	useTool(t, e, "tok_direct", 8, "ask_agent", `{"agent":"Nobody","prompt":"x"}`)
 	served := kindEvents(t, e, event.ToolServed)
 	last := served[len(served)-1]
 	if last.ToolName != "ask_agent" || last.ToolError == nil || !*last.ToolError || last.Status != 0 {
@@ -100,7 +92,7 @@ func TestAskAgentFromItsPackage(t *testing.T) {
 	}
 	// A repeat that straddles the upgrade: ask_agent keyed its turn by the
 	// step named start, and still does.
-	g := grants["tok_copy"]
+	g := grants["tok_direct"]
 	args := map[string]any{"agent": "Writer", "prompt": "x"}
 	st, _ := e.api.servedByName("ask_agent")
 	_, _, body, why := packageRequest(&g, st, args, "9")
@@ -116,25 +108,25 @@ func TestAskAgentFromItsPackage(t *testing.T) {
 func TestAnAskSentAgainAcrossTheUpgradeIsNeverTwoTurns(t *testing.T) {
 	t.Parallel()
 	e, grants := askOneEnv(t)
-	g, writer := grants["tok_copy"], agentIDOf(t, e, "Writer")
+	g, writer := grants["tok_direct"], agentIDOf(t, e, "Writer")
 	for id, both := range map[int]bool{21: true, 22: false} {
 		prompt := fmt.Sprintf("ask %d", id)
 		args := map[string]any{"agent": string(writer), "prompt": prompt}
 		key := func(step string) string { return deriveKey(&g, "ask_agent", strconv.Itoa(id), args, step) }
 		// The two calls the app made, as it made them.
-		code, raw := callAs(t, e, "tok_copy", "POST", "/api/v0/sessions", fmt.Sprintf(`{"agent":%q,"idempotency_key":%q}`, writer, key("session")))
+		code, raw := callAs(t, e, "tok_direct", "POST", "/api/v0/sessions", fmt.Sprintf(`{"agent":%q,"idempotency_key":%q}`, writer, key("session")))
 		var s CreateSessionResponse
 		if code != http.StatusCreated || json.Unmarshal([]byte(raw), &s) != nil {
 			t.Fatalf("the app's session: %d %s", code, raw)
 		}
 		if both {
-			if code, raw := callAs(t, e, "tok_copy", "POST", "/api/v0/turns", fmt.Sprintf(`{"session":%q,"agent":%q,"prompt":%q,"idempotency_key":%q}`,
+			if code, raw := callAs(t, e, "tok_direct", "POST", "/api/v0/turns", fmt.Sprintf(`{"session":%q,"agent":%q,"prompt":%q,"idempotency_key":%q}`,
 				s.Session, writer, prompt, key("start"))); code != http.StatusAccepted {
 				t.Fatalf("the app's turn: %d %s", code, raw)
 			}
 		}
 		sent, _ := json.Marshal(args)
-		isErr, text := useTool(t, e, "tok_copy", id, "ask_agent", string(sent))
+		isErr, text := useTool(t, e, "tok_direct", id, "ask_agent", string(sent))
 		if isErr != both || both && !strings.HasPrefix(text, "HTTP 409") {
 			t.Errorf("after both steps %v: %v %s", both, isErr, text)
 		}
@@ -172,11 +164,12 @@ func TestAskAgentGivesItsCallerNothing(t *testing.T) {
 	e := newJobsEnv(t)
 	withAgents(t, e)
 	jobTurnTokens(e)
-	saveAgentBody(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`)
-	saveAgentBody(t, e, `{"name":"Other","harness":"claude","access":"subscription","mode":"copy"}`)
-	lead := saveAgentBody(t, e, `{"name":"Lead","harness":"claude","access":"subscription","mode":"copy","policy":{"forbid":[{"action":"startTurn","on":"Agent::Writer"}]}}`)
+	saveWorker(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"direct"}`)
+	saveWorker(t, e, `{"name":"Other","harness":"claude","access":"subscription","mode":"direct"}`)
+	lead := saveWorker(t, e, `{"name":"Lead","harness":"claude","access":"subscription","mode":"direct","policy":{"forbid":[{"action":"startTurn","on":"Agent::Writer"}]}}`).ID
 	ref, m := e.folderRef(t, namedDir(t, "held"))
-	tok := "tok_" + startTurnOf(t, e, e.makeSession(t, e.makeWorkspace(t, ref, m, true)), lead)
+	tok := "tok_" + startTurnOf(t, e, e.makeSession(t, e.makeWorkspace(t, ref, m, false)), lead)
+	takenBy(t, e, folderRunner(t, e), strings.TrimPrefix(tok, "tok_")) // its machine is known
 	before := leftNow(t, e)
 	code, byHand := callAs(t, e, tok, "POST", "/api/v0/turns", `{"agent":"Writer","prompt":"x"}`)
 	isErr, text := useTool(t, e, tok, 1, "ask_agent", `{"agent":"Writer","prompt":"x"}`)

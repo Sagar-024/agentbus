@@ -1,16 +1,16 @@
 package api
 
-// A timer: POST /api/v0/ons with every or cron, and the turn control starts for
-// it when it is due (queue/timer.go says when, StartTimer here says how).
+// A timer: POST /api/v0/ons with every, cron or at, and the turn control starts
+// for it when it is due (queue/timer.go says when, StartTimer here says how).
 //
 // A due turn goes the way of POST /api/v0/turns sent with the timer's key: the
 // same checks, read then, and the same job write. So the timer's key decides
 // what it may start each time, and not only when it was made.
 //
 // A timer a turn made reaches no further than that turn's own asks do: its
-// session is one the turn may send to, its folder one of the turn's own, and its
-// agent works in a copy when the turn did (checkTimerTurn). Without that a turn
-// in a copy could have work done outside it by asking for it a minute later.
+// session is one the turn may send to, and it works on a folder only when
+// the turn did (checkTimerTurn). Without that a turn in scratch could have work
+// done outside it by asking for it a minute later.
 
 import (
 	"bytes"
@@ -67,8 +67,8 @@ type OnSkip struct {
 
 // Refusals of a timer. Fixed wording.
 const (
-	timerOneOf    = "send exactly one of every, cron and event"
-	timerNotEvent = "every, cron, timezone, key and turn make a timer: an on over an event takes none of them"
+	timerOneOf    = "send exactly one of every, cron, at and event"
+	timerNotEvent = "every, cron, at, timezone, key and turn make a timer: an on over an event takes none of them"
 	timerNeedsKey = "key is required: who asks for each turn. It must be your own key or one it made, by its id or its name (GET /api/v0/keys lists them)"
 	timerBadKey   = "key must be your own key or one it made, by its id or its name (GET /api/v0/keys lists them)"
 	timerTwoKeys  = "two keys have that name: send the key's id (GET /api/v0/keys lists them)"
@@ -110,7 +110,7 @@ func isTimer(data []byte) bool {
 	if json.Unmarshal(data, &m) != nil {
 		return false
 	}
-	for _, f := range []string{"every", "cron", "timezone", "key"} {
+	for _, f := range []string{"every", "cron", "at", "timezone", "key"} {
 		if _, ok := m[f]; ok {
 			return true
 		}
@@ -131,10 +131,12 @@ func (a *API) registerTimer(w http.ResponseWriter, r *http.Request, data []byte)
 		}
 		return n, first
 	}
-	if n, which := sent("every", "cron", "event"); n != 1 {
+	n, which := sent("every", "cron", "at", "event")
+	if n != 1 {
 		invalid(timerOneOf)
 		return
-	} else if which == "event" {
+	}
+	if which == "event" {
 		invalid(timerNotEvent)
 		return
 	}
@@ -143,7 +145,7 @@ func (a *API) registerTimer(w http.ResponseWriter, r *http.Request, data []byte)
 		return
 	}
 	if _, name := sent("filter", "report", "session"); name != "" {
-		invalid(name + " does not go with every or cron: it is of an on over an event")
+		invalid(name + " does not go with every, cron or at: it is of an on over an event")
 		return
 	}
 	var parts struct {
@@ -159,8 +161,14 @@ func (a *API) registerTimer(w http.ResponseWriter, r *http.Request, data []byte)
 	}
 	var body OnRequest
 	if !decodeObjectBytes(data, &body) || body.Turn == nil {
-		invalid("the body must be a JSON object with every or cron, key and turn")
+		invalid("the body must be a JSON object with every, cron or at, key and turn")
 		return
+	}
+	if which == "at" {
+		if err := queue.CheckAt(body.At, body.Timezone); err != nil {
+			invalid(err.Error())
+			return
+		}
 	}
 	if msg := checkIdempotencyKey(body.IdempotencyKey); msg != "" {
 		invalid(msg)
@@ -215,7 +223,7 @@ func (a *API) registerTimer(w http.ResponseWriter, r *http.Request, data []byte)
 		a.internal(w)
 		return
 	}
-	on, err := a.cfg.Queue.RegisterTimer(queue.DefaultTeam, queue.Timer{Every: body.Every, Cron: body.Cron, Timezone: body.Timezone, Key: key, Turn: turn},
+	on, err := a.cfg.Queue.RegisterTimer(queue.DefaultTeam, queue.Timer{Every: body.Every, Cron: body.Cron, Timezone: body.Timezone, At: body.At, Key: key, Turn: turn},
 		body.Turn.Session, body.IdempotencyKey, maker)
 	var bad *queue.ScheduleError
 	switch {
@@ -279,9 +287,6 @@ func (a *API) timerKey(c *caller, name string) (id, msg string, err error) {
 			continue
 		}
 		at := k.ID
-		if k.SignIn {
-			at = own // a sign-in holds its maker's key in a browser
-		}
 		if k.ID == name {
 			return at, "", nil
 		}
@@ -374,7 +379,7 @@ func (a *API) checkTimerTurn(w http.ResponseWriter, c *caller, body TurnRequest)
 			id = bound
 		}
 	}
-	if ag, ok = a.turnAgent(w, id, queue.Asked{}); !ok {
+	if ag, ok = a.turnAgent(w, id, ids.SessionID(body.Session), queue.Asked{}); !ok {
 		return ag, false
 	}
 	if h, known := harness.Get(ag.Harness); known && h.Info().NoModel {
@@ -405,19 +410,19 @@ func (a *API) checkTimerTurn(w http.ResponseWriter, c *caller, body TurnRequest)
 	}
 	switch {
 	case body.Session != "":
-		in, err := a.maySendTo(made.g, body.Session)
+		why, err := a.toldRefusal(c.Grant, made.g, body.Session)
 		if err != nil {
 			a.internal(w)
 			return ag, false
 		}
-		if !in {
-			writeError(w, http.StatusForbidden, turnSendRefused)
+		if why != "" {
+			writeError(w, http.StatusForbidden, why)
 			return ag, false
 		}
 	case body.Folder == "" && body.FolderRef == "":
 		scratch = ids.SessionID(made.g.Session) // some scratch: which one is nothing to the check
-	case !policy.Of(ag.Mode).Within(made.g.Policy):
-		writeError(w, http.StatusForbidden, turnSendRefused)
+	case !made.g.InFolder && ag.Mode != policy.Copy:
+		writeError(w, http.StatusForbidden, turnSendFolder)
 		return ag, false
 	}
 	return ag, a.mayAskUnboxed(w, &caller{Grant: made.g, limits: made.agentLimits}, scratch, ag)
@@ -486,7 +491,7 @@ func (a *API) startTimer(w http.ResponseWriter, on queue.On, f queue.Firing) {
 	}
 	r := withCaller(context.Background(), c)
 	k := queue.Asked{Key: f.Key(), Sent: turnFingerprint(body), Fire: &f}
-	a.noteKeyUse(key)
+	a.noteKeyUse(key, "")
 	if body.Session == "" {
 		a.firstTurn(w, r, &body, k)
 		return

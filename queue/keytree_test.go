@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -36,7 +35,7 @@ func TestRevokeOnlyMarksTheKey(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	mk := func(name, madeBy string) Key {
 		t.Helper()
-		k, _, err := q.CreateKey(DefaultTeam, name, false, policy.Spec{}, byRef(madeBy), "h-"+name, now)
+		k, err := q.CreateKey(DefaultTeam, name, policy.Spec{}, byRef(madeBy), "h-"+name, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -86,7 +85,7 @@ func TestRevokeOnlyMarksTheKey(t *testing.T) {
 func TestNothingNewBelowAnEndedKey(t *testing.T) {
 	q := keysQueue(t)
 	now := time.Unix(1_800_000_000, 0)
-	k, _, err := q.CreateKey(DefaultTeam, "leaked", false, policy.Spec{}, nil, "h-leaked", now)
+	k, err := q.CreateKey(DefaultTeam, "leaked", policy.Spec{}, nil, "h-leaked", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +118,7 @@ func TestNothingNewBelowAnEndedKey(t *testing.T) {
 			t.Errorf("%s: %v, want it refused, naming %s", name, err, k.ID)
 		}
 	}
-	if _, _, err := q.CreateKey(DefaultTeam, "late", false, policy.Spec{}, byRef(parent.Turn), "h-late", now); !errors.Is(err, ErrMakerRevoked) {
+	if _, err := q.CreateKey(DefaultTeam, "late", policy.Spec{}, byRef(parent.Turn), "h-late", now); !errors.Is(err, ErrMakerRevoked) {
 		t.Errorf("a key its turn makes: %v", err)
 	}
 	if _, err := q.AddAgent("a_late", json.RawMessage(`{"id":"a_late"}`), policy.Spec{}, agentrow.Change{Asker: byRef(parent.Turn), Keys: []string{"a_late"}}); !errors.Is(err, ErrTreeRevoked) {
@@ -151,7 +150,7 @@ func TestAContinueNeedsTheTurnsKeys(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			q, _ := open(t)
 			r := runner(t, q, 1)
-			k, _, err := q.CreateKey(DefaultTeam, "asked", false, policy.Spec{}, nil, "h-asked", time.Now())
+			k, err := q.CreateKey(DefaultTeam, "asked", policy.Spec{}, nil, "h-asked", time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -174,42 +173,6 @@ func TestAContinueNeedsTheTurnsKeys(t *testing.T) {
 				t.Errorf("%d turns wait (%v), want none", len(w), err)
 			}
 		})
-	}
-}
-
-// What a cockpit sign-in makes is made by the key that made the sign-in, so
-// rotating sign-ins ends nothing: past MaxSignInKeys the oldest goes, and the
-// key and the agent it made keep working.
-func TestSignInRotationEndsNothingItMade(t *testing.T) {
-	q := keysQueue(t)
-	now := time.Unix(1_800_000_000, 0)
-	var oldest Key
-	for i := 0; i < MaxSignInKeys; i++ {
-		k, _, err := q.CreateKey(DefaultTeam, "cockpit", true, policy.Spec{}, nil, fmt.Sprintf("h-sign-%d", i), now.Add(time.Duration(i)*time.Second))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if i == 0 {
-			oldest = k
-		}
-	}
-	made, _, err := q.CreateKey(DefaultTeam, "made by the sign-in", false, policy.Spec{}, byRef(oldest.ID), "h-made", now)
-	if err != nil || made.MadeBy != oldest.MadeBy {
-		t.Fatalf("a key a sign-in made: %+v %v, want made by the sign-in's maker %s", made, err, oldest.MadeBy)
-	}
-	agentKey, err := q.AddAgent("a_made", []byte(`{"id":"a_made"}`), policy.Spec{}, agentrow.Change{Asker: byRef(oldest.ID), Keys: []string{"a_made"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, evicted, err := q.CreateKey(DefaultTeam, "cockpit", true, policy.Spec{}, nil, "h-more", now.Add(time.Hour))
-	if err != nil || evicted == nil || evicted.ID != oldest.ID {
-		t.Fatalf("the eleventh sign-in evicted %+v, err %v; want the oldest", evicted, err)
-	}
-	if _, err := q.KeyByHash("h-made"); err != nil {
-		t.Errorf("the key it made: %v, want it to work", err)
-	}
-	if err := q.Live(DefaultTeam, agentKey); err != nil {
-		t.Errorf("the agent it made: %v, want it to work", err)
 	}
 }
 
@@ -301,8 +264,7 @@ func TestAnAgentIsRuledFromAbove(t *testing.T) {
 	above := add("a_above", testRoot(t, q).ID)
 	below := add("a_below", above)
 	beside := add("a_beside", testRoot(t, q).ID)
-	lose := policy.CopyLines()
-	if err := q.SetAgent("a_above", json.RawMessage(`{"x":1}`), lose, agentrow.Change{Asker: byRef(below)}); !errors.Is(err, ErrNotAbove) {
+	if err := q.SetAgent("a_above", json.RawMessage(`{"x":1}`), agentrow.Change{Asker: byRef(below)}); !errors.Is(err, ErrNotAbove) {
 		t.Errorf("changed from below: %v", err)
 	}
 	if err := q.RemoveAgent("a_above", agentrow.Change{Asker: byRef(below)}); !errors.Is(err, ErrNotAbove) {
@@ -311,14 +273,14 @@ func TestAnAgentIsRuledFromAbove(t *testing.T) {
 	if k, err := q.Key(DefaultTeam, above); err != nil || k.Version != 1 {
 		t.Errorf("its key after both: %+v %v", k, err)
 	}
-	if err := q.SetAgent("a_above", json.RawMessage(`{"x":1}`), nil, agentrow.Change{Asker: byRef(beside)}); !errors.Is(err, ErrNotAbove) {
+	if err := q.SetAgent("a_above", json.RawMessage(`{"x":1}`), agentrow.Change{Asker: byRef(beside)}); !errors.Is(err, ErrNotAbove) {
 		t.Errorf("changed from beside: %v", err)
 	}
 	if err := q.RemoveAgent("a_above", agentrow.Change{Asker: byRef(beside)}); !errors.Is(err, ErrNotAbove) {
 		t.Errorf("removed from beside: %v", err)
 	}
 	for _, by := range []string{above, testRoot(t, q).ID, ""} {
-		if err := q.SetAgent("a_above", json.RawMessage(`{"x":2}`), nil, agentrow.Change{Asker: byRef(by)}); err != nil {
+		if err := q.SetAgent("a_above", json.RawMessage(`{"x":2}`), agentrow.Change{Asker: byRef(by)}); err != nil {
 			t.Errorf("changed by %s: %v", by, err)
 		}
 	}
@@ -443,73 +405,6 @@ func TestKeysMixInNoTurnAndNoOn(t *testing.T) {
 	}
 }
 
-// What is asked through a sign-in belongs to the key it holds, though its job names the
-// sign-in: the sign-in's end cancels nothing that waits, a folder job too, and refuses
-// nothing a turn sends. The end of the key it holds does.
-func TestASignInsEndReachesNoWork(t *testing.T) {
-	q := keysQueue(t)
-	held := madeKey(t, q, "held", "", policy.Spec{})
-	in, _, err := q.CreateKey(DefaultTeam, "cockpit, Dec 28", true, policy.Spec{}, byRef(held.ID), "h-in", time.Unix(1_800_000_000, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	turn := treeJob(t, q, Links{KeyID: in.ID, KeyName: in.Name})
-	folder, _, err := q.create(DefaultTeam, KindFolder, "", Spec{Machine: conA}, Links{ApplyBy: &By{Kind: SenderPerson, KeyID: in.ID}}, "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct {
-		key  string
-		want bool
-	}{{in.ID, true}, {held.ID, false}} {
-		if _, err := q.RevokeKey(DefaultTeam, c.key); err != nil {
-			t.Fatal(err)
-		}
-		if err := q.Live(DefaultTeam, turn.Turn); (err == nil) != c.want {
-			t.Errorf("after the end of %s its turn may send: %v, want %v", c.key, err, c.want)
-		}
-		for _, j := range []Job{turn, folder} {
-			err := q.tx(func(tx *sql.Tx) error { return jobLive(tx, DefaultTeam, j.ID) })
-			if (err == nil) != c.want {
-				t.Errorf("after the end of %s a %s starts: %v, want %v", c.key, j.Kind, err, c.want)
-			}
-		}
-	}
-}
-
-// With the root revoked every key has ended, the agents' too. A sign-in made on
-// the machine, with no key, is the way back in: it gets a new root, and a
-// command, which acts with its caller's key, works again. The person's agent
-// stays ended: what the old root made is not brought back.
-func TestSignInAfterTheRootIsRevoked(t *testing.T) {
-	q := keysQueue(t)
-	now := time.Unix(1_800_000_000, 0)
-	root, err := rootOf(q.db, DefaultTeam)
-	if err != nil || root == "" {
-		t.Fatalf("the root: %q %v", root, err)
-	}
-	if _, err := q.RevokeKey(DefaultTeam, root); err != nil {
-		t.Fatal(err)
-	}
-	spec := Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi"}
-	if _, _, err := q.Create(DefaultTeam, KindTurn, "", spec, Links{}); !errors.Is(err, ErrTreeRevoked) {
-		t.Fatalf("a turn with every key ended: %v, want ErrTreeRevoked", err)
-	}
-	k, _, err := q.CreateKey(DefaultTeam, "cockpit", true, policy.Spec{}, nil, "h-back", now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := q.KeyByHash("h-back"); err != nil || k.MadeBy == "" || k.MadeBy == root {
-		t.Fatalf("the sign-in: %+v %v, want it live below a new root", k, err)
-	}
-	if j, _, err := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "shell", Folder: "/x", Prompt: "ls"}, Links{KeyID: k.ID}); err != nil || j.Spec.AgentKey != k.MadeBy {
-		t.Errorf("a command: %+v %v, want it made with the sign-in's maker's key", j.Spec, err)
-	}
-	if _, _, err := q.Create(DefaultTeam, KindTurn, "", spec, Links{KeyID: k.ID}); !errors.Is(err, ErrTreeRevoked) {
-		t.Errorf("a turn of the old root's agent: %v, want ErrTreeRevoked", err)
-	}
-}
-
 // The time of a key's end is read under the queue's lock, so of two ends the one that
 // waited for the other is never the earlier. The clock moves with each reading, and
 // the transaction reads it as it begins.
@@ -521,7 +416,7 @@ func TestAKeysEndIsTimedUnderTheLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { q.Close() })
-	k, _, err := q.CreateKey(DefaultTeam, "k", false, policy.Spec{}, nil, "h-k", time.Unix(1, 0))
+	k, err := q.CreateKey(DefaultTeam, "k", policy.Spec{}, nil, "h-k", time.Unix(1, 0))
 	if err != nil {
 		t.Fatal(err)
 	}

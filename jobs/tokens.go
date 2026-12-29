@@ -102,8 +102,7 @@ func (s *Server) attemptJob(msg string) (queue.Job, run.Grant, bool) {
 		return queue.Job{}, run.Grant{}, false
 	}
 	// The attempt stays current from the child's exit until the runner reports
-	// it finished, which it does only after uploading the turn's changes (a
-	// large changeset takes seconds). The token and the stand-in must not
+	// it finished, which can take seconds. The token and the stand-in must not
 	// outlive the child: the engine stores the turn's run.ended once the child
 	// has exited and its output is in, before the runner finishes the attempt,
 	// so from then on a process the child left behind holds neither. A record
@@ -232,7 +231,7 @@ func (s *Server) TurnGrant(tok string) (run.Grant, bool) {
 }
 
 // assignedSession is the session control assigned a job when it made it: a
-// turn's own. Any other job (apply, folder) has none. B15: a review is a normal
+// turn's own. Any other job (a folder's check) has none. B15: a review is a normal
 // turn, so it has no separate review session.
 func assignedSession(j queue.Job) string {
 	if j.Kind == queue.KindTurn {

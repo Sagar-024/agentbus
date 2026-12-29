@@ -70,6 +70,37 @@ type Capabilities struct {
 	// Role was RoleConnector for a connector of a build before 0.5. A
 	// runner stored with it is listed as such; none may report it now.
 	Role string `json:"role,omitempty"`
+	// Finishing says the runner was told to stop and lets the jobs it took
+	// end first, taking no new one (runner.Config.Retire): agentbus up's
+	// built-in runner when up starts from another build, and agentbus runner
+	// -finish-within on SIGTERM. The runner reports it; control hands such a
+	// runner no job and answers its takes at once (TakesJobs). Nil from
+	// a runner that is not finishing.
+	Finishing *Finishing `json:"finishing,omitempty"`
+}
+
+// Finishing is a runner's report that it is finishing (Capabilities.Finishing).
+type Finishing struct {
+	Turns int `json:"turns" doc:"How many turns it still runs: it stops once they have ended. 0 once the last has."`
+}
+
+// FinishingNow is what rn's runner reported of its finishing, while it is
+// online (seen within RunnerFresh of now), else nil: a runner that left is
+// finishing nothing. The runner reports it; control only reads it, for its
+// row in GET /api/v0/runners and for the turns that wait for its machine.
+func (rn Runner) FinishingNow(now time.Time) *Finishing {
+	if rn.Caps == nil || rn.Caps.Finishing == nil || now.Sub(rn.Seen) > RunnerFresh {
+		return nil
+	}
+	f := *rn.Caps.Finishing
+	return &f
+}
+
+// TakesJobs says the runner that reported c asks for jobs: every runner but
+// one that is finishing. Control reads it at every take and decides nothing
+// of it.
+func (c *Capabilities) TakesJobs() bool {
+	return c == nil || c.Finishing == nil
 }
 
 // WallReport is what a runner's probe of its wall found. Levels are the
@@ -110,10 +141,8 @@ const RoleConnector = "connector"
 type FolderInfo struct {
 	Ref  string `json:"ref"`
 	Name string `json:"name"`
-	// Method and Fallback: how a new copy of the folder is made on its
-	// machine, as its runner works it out (isolation.PlanFor): clone,
-	// reflink, overlay or copy, and why it is not a faster one, in a
-	// space's Fallback words.
+	// Method and Fallback: how a new copy of the folder was made on its
+	// machine, before 0.7.7. No runner of this version sends them.
 	Method   string `json:"method,omitempty"`
 	Fallback string `json:"fallback,omitempty"`
 	// Used is when a job last named the folder on its machine. Missing:
@@ -126,8 +155,8 @@ type FolderInfo struct {
 // CopiesReport is how a machine makes copies, as its runner found: whether
 // it can mount an overlay, and when not, why.
 type CopiesReport struct {
-	Overlay    bool   `json:"overlay" doc:"True when the runner can mount an overlay here, so a new copy of any folder is one."`
-	OverlayWhy string `json:"overlay_why,omitempty" doc:"Why it cannot, in words for the person, such as that this kernel has no overlay filesystem, or that the runner runs outside a user namespace of its own and why. Absent when it can."`
+	Overlay    bool   `json:"overlay" doc:"Retired in 0.7.7 with Copy: no runner reports it."`
+	OverlayWhy string `json:"overlay_why,omitempty" doc:"Retired in 0.7.7 with Copy: no runner reports it."`
 }
 
 // MaxFolders bounds the folders one runner reports.
@@ -179,6 +208,9 @@ func (c Capabilities) Check() string {
 	if msg := c.Storage.check(); msg != "" {
 		return msg
 	}
+	if f := c.Finishing; f != nil && (f.Turns < 0 || f.Turns > 1<<16) {
+		return "capabilities.finishing.turns must be 0 to 65536"
+	}
 	if w := c.Wall; w != nil {
 		if len(w.Engine) > 32 || len(w.Version) > 64 || len(w.Problem) > 512 || len(w.Levels) > 16 {
 			return "capabilities.wall lists too much"
@@ -218,15 +250,15 @@ const harnessTake = `(j.session IS NOT NULL AND EXISTS (SELECT 1 FROM copies s W
 // folder. One exception keeps a session made before 0.5 going: a next job of
 // a session whose copy another machine holds (its first turn was built there
 // from a snapshot) stays with that machine (copyHeldBy). Folder jobs never take it:
-// an apply is always the folder's own machine's.
+// one is always the folder's own machine's.
 var machineTake = `COALESCE(json_extract(j.spec, '$.machine'), '') = ''
 	OR json_extract(j.spec, '$.machine') = json_extract(r.caps, '$.machine')
 	OR (j.kind NOT IN ` + folderKinds + ` AND EXISTS (SELECT 1 FROM copies s WHERE s.id = COALESCE(NULLIF(json_extract(j.spec, '$.workspace'), ''), j.session) AND s.team = j.team AND ` + copyHeldBy("s", "r") + `))`
 
 // folderKinds are the jobs a runner does to its machine's folders, not in a
 // session's copy: they take a runner's folder places (Take), not its turn
-// places, so an apply never waits behind running turns.
-const folderKinds = `('apply','preview','folder','home','processes')`
+// places, so a folder check never waits behind running turns.
+const folderKinds = `('folder','home','processes')`
 
 // FolderCapacity is how many folder jobs (folderKinds) a runner of this
 // build runs at once, besides its turns, and reports as its
@@ -235,18 +267,19 @@ const folderKinds = `('apply','preview','folder','home','processes')`
 // connector).
 const FolderCapacity = 4
 
-// SpaceShape is a copy's id on its runner (isolation): a job id.
+// SpaceShape is an old copy's id on its runner: a job id.
 var SpaceShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 
-// inCopy says a turn job runs in a copy (an isolated copy, or a worktree):
-// TurnMode's first question, in SQL.
+// inCopy says a turn job is one of a copy (or a worktree) an older build queued:
+// it asks for the wall, and is refused before it runs (WorksInCopy).
 const inCopy = `(COALESCE(json_extract(j.spec, '$.isolate'), 0) != 0
 	OR COALESCE(json_extract(j.spec, '$.repo'), '') != '' OR COALESCE(json_extract(j.spec, '$.repo_ref'), '') != '')`
 
 // boxInPlace says a turn job runs in the box in the folder as it is: not in a
 // copy, and it does not ask for no box (NoBox). A job that says nothing of the
 // box is one.
-const boxInPlace = `(j.kind = 'turn' AND NOT ` + inCopy + ` AND COALESCE(json_extract(j.spec, '$.agent_box'), '') != '` + policy.BoxNone + `')`
+// A turn in a boxed scratch is one whatever it asks (NoBox).
+var boxInPlace = `(j.kind = 'turn' AND NOT ` + inCopy + ` AND (COALESCE(json_extract(j.spec, '$.agent_box'), '') != '` + policy.BoxNone + `' OR ` + scratchBoxed("j") + `))`
 
 // wallOf is the wall a job's turn runs in, from the job itself: the Copy wall
 // for every turn in a copy, and for a turn in the box in the folder as it is:
@@ -255,7 +288,7 @@ const boxInPlace = `(j.kind = 'turn' AND NOT ` + inCopy + ` AND COALESCE(json_ex
 // existed (by a build before 0.6.9, then taken again after a lapsed attempt,
 // or found again by an idempotent retry) needs the wall all the same (found
 // in review 2026-11-28).
-const wallOf = `(CASE WHEN ` + boxInPlace + ` OR j.kind = 'turn' AND ` + inCopy + ` THEN '` + WallCopy + `' ELSE '' END)`
+var wallOf = `(CASE WHEN ` + boxInPlace + ` OR j.kind = 'turn' AND ` + inCopy + ` THEN '` + WallCopy + `' ELSE '' END)`
 
 // wallTake: a job whose turn runs in a wall (wallOf) goes to a runner whose
 // last wall probe lists that level. When no runner that could take the job
@@ -269,7 +302,7 @@ const wallOf = `(CASE WHEN ` + boxInPlace + ` OR j.kind = 'turn' AND ` + inCopy 
 // build walls such a turn (WallReport.InPlace), so on a machine whose runner
 // is older it waits until the runner is updated. Its parameter is the
 // freshness cut, as harnessTake's.
-const wallTake = wallOf + ` = ''
+var wallTake = wallOf + ` = ''
 	OR (NOT ` + boxInPlace + ` OR COALESCE(json_extract(r.caps, '$.wall.in_place'), 0) != 0) AND (
 	EXISTS (SELECT 1 FROM json_each(r.caps, '$.wall.levels') l WHERE l.value = ` + wallOf + `)
 	OR (json_extract(r.caps, '$.wall') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM runners o, json_each(o.caps, '$.wall.levels') l
@@ -353,10 +386,10 @@ type RunnerFolder struct {
 	Machine string `json:"machine" doc:"The machine that holds the folder (con_ and 16 hex digits): a session in it names it as machine, and runs there."`
 	Runner  string `json:"runner" doc:"The machine whose runner reported it, by its id: the same as machine, as GET /api/v0/runners names it."`
 	// Method and Fallback are the machine's own choice (FolderInfo).
-	Method   string     `json:"method,omitempty" doc:"How a new copy of the folder is made on its machine, as its runner works it out: clone (one copy-on-write clone, APFS), reflink (copy-on-write file by file, btrfs or xfs), overlay (an overlay over a snapshot, Linux) or copy (a plain copy). Absent from a runner before 0.6.11."`
-	Fallback string     `json:"fallback,omitempty" doc:"Why the method is not a faster one, in the words a copy's own fallback uses: each method that cannot be used and why, then the one that was. Absent when the fastest one is used."`
-	Used     *time.Time `json:"used,omitempty" doc:"When a job last named the folder (a turn, a copy made, an apply), or it was last added, by its machine's clock. A folder not used for 30 days is not listed; it stays protected on its machine."`
-	Missing  bool       `json:"missing,omitempty" doc:"True when the folder is no longer there on its machine, so a screen says folder missing in place of its method, and a new session does not offer it. Its machine forgets it after 7 days missing; added again, it gets the same reference."`
+	Method   string     `json:"method,omitempty" doc:"Retired in 0.7.7 with Copy: no runner reports it."`
+	Fallback string     `json:"fallback,omitempty" doc:"Retired in 0.7.7 with Copy: no runner reports it."`
+	Used     *time.Time `json:"used,omitempty" doc:"When a job last named the folder (a turn), or it was last added, by its machine's clock. A folder not used for 30 days is not listed; it stays protected on its machine."`
+	Missing  bool       `json:"missing,omitempty" doc:"True when the folder is no longer there on its machine, so a screen says folder missing, and a new session does not offer it. Its machine forgets it after 7 days missing; added again, it gets the same reference."`
 	// Since, ReportedAt and Reason read the row as a CLI's row is read
 	// (report.go): by control's clock, and stale by the one rule.
 	Since      *time.Time `json:"since,omitempty" doc:"When the folder first appeared in its machine's report, by control's clock. Absent for a folder reported before control kept the time."`
@@ -367,7 +400,7 @@ type RunnerFolder struct {
 // MachineSeen says whether a runner on the machine of this id (one that
 // reports it as its machine) asked for work within RunnerFresh. A
 // connected one asks about once a second, so one not seen that long is
-// gone: its folders' applies and checks wait for nothing.
+// gone: its folders' checks wait for nothing.
 func (q *Queue) MachineSeen(team, machine string) (bool, error) {
 	var n int
 	err := q.db.QueryRow(`SELECT COUNT(*) FROM runners WHERE team = ? AND seen >= ? AND removed IS NULL
@@ -488,6 +521,9 @@ func addColumns(db *sql.DB) error {
 		// mark (runner.enrolled).
 		{"runners", "named", "INTEGER"},
 		{"runners", "named_due", "INTEGER"},
+		// 0.7.7: a scratch's mark, written once as it is made (scratch.go,
+		// scratchBoxed). A scratch made before it is unmarked, as it was.
+		{"copies", "boxed", "INTEGER NOT NULL DEFAULT 0"},
 	} {
 		var n int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.column).Scan(&n); err != nil {
@@ -634,10 +670,6 @@ func addColumns(db *sql.DB) error {
 	return nil
 }
 
-// SnapshotShape is a snapshot id: the hex SHA-256 of a checkpoint's root
-// tree (package isolation).
-var SnapshotShape = regexp.MustCompile(`^[0-9a-f]{64}$`)
-
 // The highest end number given, 0 before the first. The IS NOT NULL term
 // lets the partial index jobs_end_seq serve MAX: without it SQLite reads
 // every job, at every end (TestEndNumbersUseTheirIndex; CodeRabbit on 0.6.14
@@ -649,7 +681,7 @@ const maxEndSQL = `SELECT COALESCE(MAX(end_seq), 0) FROM jobs WHERE end_seq IS N
 //
 // A job's end number counts up across the queue, one per job that ends, in
 // the transaction that sets its ended, whatever path ends it: the finisher,
-// a lost lease, a stop, a put-away, a removal. It is the one order of ends:
+// a lost lease, a stop, a removal. It is the one order of ends:
 // the turn of a session that ended last is its job with the highest end
 // number (watchon.go, lastRead). The record's event order is not that order
 // (the runner pushes a started turn's end late, control writes a

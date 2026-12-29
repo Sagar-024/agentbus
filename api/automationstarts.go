@@ -412,7 +412,7 @@ func (a *API) startFired(on queue.On, f queue.Firing) (reason, why string, err e
 	}
 	e := event.Event{ID: runStartedID(of.Run), Time: a.cfg.Now().UTC(), IdempotencyKey: f.Key()}
 	e.RequestHash = requestHash("automation run", m.ID, string(of.Inputs))
-	a.noteKeyUse(of.KeyID)
+	a.noteKeyUse(of.KeyID, "")
 	err = a.cfg.Queue.FireRun(f, of.Run, func() error {
 		// Removed since it was read.
 		if now, there, err := a.liveAutomation(m.Name); err != nil {

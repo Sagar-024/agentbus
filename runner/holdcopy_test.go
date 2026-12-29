@@ -14,8 +14,8 @@ import (
 // The one rule of a copy's line (copyHolder.waitsFor), with a command control
 // declared lost whose process is still stopping, so it still holds the copy:
 // a turn passes it, as control lets a turn run beside a command; everything
-// else waits until it lets go. (Review t_e820610203a4480d P1: discard, update,
-// close and put-away passed it and changed the copy under the command.)
+// else waits until it lets go. (Review t_e820610203a4480d P1: jobs that change
+// the files passed it. A removal waits too, by a line of its own: waitForCopy.)
 func TestOnlyATurnPassesACommandInItsCopy(t *testing.T) {
 	of := func(kind, harness, session string) queue.Job {
 		return queue.Job{ID: "job_" + session, Kind: kind, Session: session, Spec: queue.Spec{Workspace: "ws_1", Harness: harness}}
@@ -38,10 +38,6 @@ func TestOnlyATurnPassesACommandInItsCopy(t *testing.T) {
 		{"a turn, a person's line", line, of(queue.KindTurn, "claude", "s_1"), false},
 		{"a second command, an old one", old, of(queue.KindTurn, harness.Shell, "s_2"), false},
 		{"an old second command", command, old, false},
-		{"a discard", command, of(queue.KindDiscard, "", ""), false},
-		{"an update", command, of(queue.KindUpdate, "", ""), false},
-		{"a close", command, of(queue.KindClose, "", ""), false},
-		{"a put-away", command, of(queue.KindPutAway, "", ""), false},
 		{"a kind added later", command, of("a kind added later", "", ""), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {

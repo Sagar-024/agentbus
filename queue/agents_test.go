@@ -130,11 +130,11 @@ func TestAWaitingTurnIsHeldToItsKeysAtTheTake(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			q, _ := open(t)
-			first, _, err := q.CreateKey(DefaultTeam, "first", false, policy.Spec{}, nil, "h-first", time.Now())
+			first, err := q.CreateKey(DefaultTeam, "first", policy.Spec{}, nil, "h-first", time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
-			maker, _, err := q.CreateKey(DefaultTeam, "maker", false, policy.Spec{}, nil, "h-maker", time.Now())
+			maker, err := q.CreateKey(DefaultTeam, "maker", policy.Spec{}, nil, "h-maker", time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -150,7 +150,7 @@ func TestAWaitingTurnIsHeldToItsKeysAtTheTake(t *testing.T) {
 			if err := c.end(q, first, maker, own); err != nil {
 				t.Fatal(err)
 			}
-			got, _, ok, _, err := q.Take(r.ID, lease, LaneInteractive)
+			got, _, ok, err := q.Take(r.ID, lease, LaneInteractive)
 			if err != nil || ok {
 				t.Fatalf("took %s %v (%v), want none", got.ID, ok, err)
 			}
@@ -163,8 +163,8 @@ func TestAWaitingTurnIsHeldToItsKeysAtTheTake(t *testing.T) {
 }
 
 // The record is owed every key's making and its end, each marked in the write
-// that did it: a key with a value, a sign-in's, an agent's, a built-in one's, the
-// root's and a new root's. A making comes before its end.
+// that did it: a key with a value, an agent's, a built-in one's, the root's and
+// a new root's, and so is a sign-in's making. A making comes before its end.
 func TestEveryKeysMakingAndEndIsDue(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	q, err := Open(filepath.Join(t.TempDir(), "jobs.db"), func() time.Time { return now }, "own_0123456789abcdef")
@@ -172,16 +172,16 @@ func TestEveryKeysMakingAndEndIsDue(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { q.Close() })
-	mk := func(name string, signIn bool, by string) Key {
+	mk := func(name string, by string) Key {
 		t.Helper()
-		k, _, err := q.CreateKeyBy(DefaultTeam, name, signIn, policy.Spec{}, byRef(by), "h-"+name, json.RawMessage(`{"kind":"person"}`), now)
+		k, err := q.CreateKeyBy(DefaultTeam, name, policy.Spec{}, byRef(by), "h-"+name, json.RawMessage(`{"kind":"person"}`), now)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return k
 	}
-	root := mk("first", false, "")
-	mk("script", false, root.ID)
+	root := mk("first", "")
+	mk("script", root.ID)
 	if _, err := q.AddAgent("a_gone", json.RawMessage(`{"id":"a_gone"}`), policy.Spec{}, agentrow.Change{Keys: []string{"a_gone"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -191,10 +191,17 @@ func TestEveryKeysMakingAndEndIsDue(t *testing.T) {
 	if _, err := q.RevokeKey(DefaultTeam, root.ID); err != nil {
 		t.Fatal(err)
 	}
-	mk("cockpit", true, "") // below a new root
+	in, _, err := q.CreateSignIn(DefaultTeam, "cockpit", nil, "h-cockpit", json.RawMessage(`{"kind":"person"}`), now) // of a new root
+	if err != nil {
+		t.Fatal(err)
+	}
 	made, ended := map[string]bool{}, map[string]bool{}
 	if _, err := q.SettleDue(100, func(d Due) error {
 		switch d.What {
+		case DueSignInMade:
+			if made[d.SignIn.ID] = true; !made[d.SignIn.Key] {
+				t.Errorf("the sign-in was told before its key %s", d.SignIn.Key)
+			}
 		case DueKeyMade:
 			made[d.APIKey.ID] = true
 			if d.APIKey.Name == "script" && string(d.Actor) != `{"kind":"person"}` {
@@ -225,8 +232,11 @@ func TestEveryKeysMakingAndEndIsDue(t *testing.T) {
 			t.Errorf("key %s: made told %v, end told %v; want its making, and its end %v", name, made[id], ended[id], over)
 		}
 	}
-	// Two roots, script, the sign-in, and the agent's.
-	if want := 5; n != want {
+	if !made[in.ID] {
+		t.Error("the sign-in's making is not told")
+	}
+	// Two roots, script and the agent's: the sign-in is no key.
+	if want := 4; n != want {
 		t.Errorf("%d keys, want %d", n, want)
 	}
 }
@@ -247,7 +257,7 @@ func TestAFileOfAnotherShapeIsRefused(t *testing.T) {
 	for _, c := range []struct {
 		mark string
 		want error
-	}{{"0.7.4", ErrNotUpgraded}, {"0.7.3", ErrTooOld}, {"", ErrTooOld}, {"9.9.9", ErrOtherShape}} {
+	}{{"0.7.4", ErrTooOld}, {"0.7.3", ErrTooOld}, {"", ErrTooOld}, {"9.9.9", ErrOtherShape}} {
 		db, err := OpenFile(path, false)
 		if err != nil {
 			t.Fatal(err)

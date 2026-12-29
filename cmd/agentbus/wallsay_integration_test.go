@@ -17,7 +17,7 @@ import (
 // it was started, that turns in the box cannot start on the runner's
 // machine and why, in the words of the runner's wall report, before any
 // turn; control lists the same report (GET /api/v0/runners, wall.problem);
-// and a Copy turn ends failed
+// and a turn in the box ends failed
 // with that reason before it starts. Before, a source build learned it only
 // from its first failed turn (#451).
 func TestXProcUpSaysTheWallProblem(t *testing.T) {
@@ -51,15 +51,16 @@ func TestXProcUpSaysTheWallProblem(t *testing.T) {
 	}
 	said := "Turns in the box cannot start on " + name + ": " + wall.NotInstalled + ". Turns with no box still run"
 	waitFor(t, "up to say the wall problem", func() bool { return up.says(said) })
-	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder": folder, "prompt": "hi", "isolate": true})
+	boxed := boxedAgent(t, x, map[string]any{"name": "Boxed", "harness": "claude", "access": "subscription"})
+	code, st := x.startTurnX(map[string]any{"agent": boxed, "folder": folder, "prompt": "hi"})
 	if code/100 != 2 || st.Turn == "" {
 		t.Fatalf("start: %d %+v", code, st)
 	}
 	want := "this turn must run in a copy wall, and this runner cannot build one: " + wall.NotInstalled
 	var state, why string
-	waitFor(t, "the Copy turn to end", func() bool { state, why = x.turnOf(st.Turn); return state == "failed" || state == "completed" })
+	waitFor(t, "the boxed turn to end", func() bool { state, why = x.turnOf(st.Turn); return state == "failed" || state == "completed" })
 	if state != "failed" || why != want {
-		t.Fatalf("the Copy turn: %s %q, want failed with %q", state, why, want)
+		t.Fatalf("the boxed turn: %s %q, want failed with %q", state, why, want)
 	}
 	if _, err := os.Stat(filepath.Join(folder, "made.txt")); !os.IsNotExist(err) {
 		t.Fatalf("the agent ran in %s", folder)

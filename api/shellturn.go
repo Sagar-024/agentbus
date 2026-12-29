@@ -47,7 +47,6 @@ const (
 	commandNoStart      = "control's record holds no start of your turn, so it cannot say what a command of your turn may do, and the command does not run"
 	commandBadLine      = "command is required: from 1 byte to 16 KiB, no NUL byte"
 	commandBadTimeout   = "timeout_minutes must be from 1 to 240"
-	commandNoWorkspace  = "your session has no workspace to run a command in"
 )
 
 // refuseLimit refuses a command that would get more than its turn may do.
@@ -57,19 +56,19 @@ func refuseLimit(w http.ResponseWriter, limit string) {
 
 // commandElsewhere refuses a turn's command that names a place: it runs where
 // the turn works, on the files its caller's own box holds, and nowhere else.
-const commandElsewhere = "a command of an agent's turn runs where your turn works, always: leave out session, folder, folder_ref and on"
+const commandElsewhere = "a command of an agent's turn runs where your turn works, always: leave out session, folder, folder_ref, on and scratch"
 
 // placesCommand says b, a turn's, is a command that names where to run. It is
 // asked for both forms a command has, command and agent shell.
 func (b *TurnRequest) placesCommand(c *caller, sentSession bool) bool {
-	return c.Turn != "" && agents.IsCommand(string(b.Agent)) && (sentSession || b.Folder != "" || b.FolderRef != "" || b.On != "")
+	return c.Turn != "" && agents.IsCommand(string(b.Agent)) && (sentSession || b.Folder != "" || b.FolderRef != "" || b.On != "" || b.Scratch != "")
 }
 
 // commandAlone refuses a command sent with what names an agent's work.
 const commandAlone = "send command, or agent and prompt, not both: a command names no agent and no model"
 
 // commandNoFolder refuses a command that names a folder: it runs where its
-// caller works, and a session opened on a folder may get a copy of it.
+// caller works, and a command on a folder needs a workspace of it.
 const commandNoFolder = "a command runs where its caller works, so it names no folder: send session to run it in that session's"
 
 // badCommandLine says line is none a shell turn runs.

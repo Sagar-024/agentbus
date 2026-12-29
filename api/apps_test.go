@@ -171,8 +171,8 @@ func TestResolveValue(t *testing.T) {
 	}
 
 	// A conditional value: "then" when if_present resolves to a non-empty
-	// string, "else" otherwise, each branch interpolated. review_turn uses it so
-	// one app answers a call with a turn and one without.
+	// string, "else" otherwise, each branch interpolated, so one app answers a
+	// call that gives an optional input and one that leaves it out.
 	cond := map[string]any{
 		"if_present": "$inputs.turn",
 		"then":       "turn {$inputs.turn}",
@@ -191,50 +191,6 @@ func TestResolveValue(t *testing.T) {
 	lit := map[string]any{"k": "v"}
 	if out, why := resolveValue(lit, args, caller, steps); why != "" || !reflect.DeepEqual(out, lit) {
 		t.Fatalf("a plain object was not kept as a literal: %v %q", out, why)
-	}
-}
-
-// The review_turn app's prompt adapts to its input: a named turn points the
-// reviewer at that turn's diff; no turn points it at the workspace's whole
-// unapplied set, named by the session step's workspace output.
-func TestReviewTurnAppPrompt(t *testing.T) {
-	t.Parallel()
-	a := &API{}
-	var start toolreg.Step
-	for _, s := range reviewTurnApp().Run.App.Steps {
-		if s.StepID == "start" {
-			start = s
-		}
-	}
-	if start.StepID == "" {
-		t.Fatal("review_turn has no start step")
-	}
-	// The session step hands on the asker's workspace, which the no-turn prompt
-	// names: the one it reviews, whichever workspace the reviewer runs in.
-	stepOut := map[string]map[string]any{"session": {"session": "s_rev", "workspace": "ws_own", "reviews_workspace": "ws_abc"}}
-
-	withTurn, _, why := a.resolveStep(start, map[string]any{"turn": "t_7", "agent": "codex"}, "s_caller", stepOut)
-	if why != "" {
-		t.Fatalf("resolve with a turn: %s", why)
-	}
-	if p, _ := withTurn["prompt"].(string); !strings.Contains(p, "GET /api/v0/turns/t_7/diff") || strings.Contains(p, "/workspaces/") {
-		t.Fatalf("with a turn, the prompt should read the turn diff, not the workspace: %q", p)
-	}
-
-	noTurn, _, why := a.resolveStep(start, map[string]any{"agent": "codex"}, "s_caller", stepOut)
-	if why != "" {
-		t.Fatalf("resolve with no turn: %s", why)
-	}
-	if p, _ := noTurn["prompt"].(string); !strings.Contains(p, "GET /api/v0/workspaces/ws_abc/changes") || strings.Contains(p, "/api/v0/turns/") {
-		t.Fatalf("with no turn, the prompt should read the workspace's unapplied set, not a turn: %q", p)
-	}
-	// A direct workspace keeps no record of its changes (0.6.5): neither prompt
-	// promises a diff without saying so.
-	for _, p := range []any{withTurn["prompt"], noTurn["prompt"]} {
-		if s, _ := p.(string); !strings.Contains(s, "direct workspace") && !strings.Contains(s, "the workspace is direct") ||
-			!strings.Contains(s, "keeps no record of its changes") {
-			t.Fatalf("the prompt should say a direct workspace has no diff: %q", s)
-		}
 	}
 }
 

@@ -36,7 +36,7 @@ package queue
 // (Cause.After). So a stop never reaches what only follows, and the circle is
 // still seen.
 //
-// Control's own work on its machines (a put-away, an archive's removal) is
+// Control's own work on its machines (an archive's removal) is
 // caused by no turn and carries none, so a stop never keeps a copy from being
 // put away.
 
@@ -92,9 +92,6 @@ func (l Links) cause() Cause {
 	}
 	if l.Fired != nil {
 		c.Ons = append(c.Ons, l.Fired.On)
-	}
-	if l.Because != nil {
-		c.Ons = append(c.Ons, l.Because.On)
 	}
 	return c.and(l.ApplyBy.cause())
 }
@@ -195,14 +192,10 @@ func (q *Queue) runsFor(db reader, team string, c Cause) (carried, error) {
 			}
 		}
 	}
-	var asked []string // a sign-in too, which may ask only while it lasts
 	for _, ref := range c.Turns {
 		keys, err := keysOf(db, team, ref)
 		if err != nil {
 			return carried{}, err
-		}
-		if isKey(ref) {
-			asked = append(asked, ref)
 		}
 		for _, key := range keys {
 			out.all = append(out.all, carry{carryKey, key})
@@ -219,7 +212,7 @@ func (q *Queue) runsFor(db reader, team string, c Cause) (carried, error) {
 			return carried{}, ErrRunEnded
 		}
 	}
-	if err := live(db, team, append(asked, out.of(carryKey)...)); err != nil {
+	if err := live(db, team, out.of(carryKey)); err != nil {
 		return carried{}, err
 	}
 	return out, nil
@@ -307,7 +300,7 @@ func (q *Queue) Stop(team string, by *By, automation string, record func() (runs
 // started never starts its work (Start says so), and its turns and commands at work
 // are told to stop. Whether the run it is below still goes on is not asked.
 //
-// Other work a runner has started, such as an apply, finishes: cut off in the
+// Other work a runner has started, such as a folder check, finishes: cut off in the
 // middle it could leave the person's folder half written.
 func stopTx(tx *sql.Tx, team string, runs []string, at time.Time) error {
 	b, _ := json.Marshal(runs) // strings

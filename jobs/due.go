@@ -115,13 +115,15 @@ func dueEvent(d queue.Due) event.Event {
 		return e
 	case queue.DueKeyRevoked:
 		return keyEvent("evt_kr_", event.KeyRevoked, d.APIKey, byOf(d.Actor), time.Unix(0, d.At))
+	case queue.DueSignInMade, queue.DueSignInEnded:
+		return signInEvent(d)
 	}
 	if d.What == queue.DueTurnAsked || d.What == queue.DueTurnTaken {
 		j := d.Job
 		ws, mode := placeOf(j)
 		e := event.Event{ID: "evt_tq_" + j.ID, Kind: event.TurnAsked, Time: time.Unix(0, d.At).UTC(), Turn: j.Turn, JobSession: j.Session,
 			JobWorkspace: ws, AgentID: j.Spec.AgentID, Origin: jobOrigin(j), Message: j.Links.Message,
-			KeyID: j.Links.KeyID, KeyName: j.Links.KeyName, AgentKeyID: j.Spec.AgentKey, Policy: mode}
+			KeyID: j.Links.KeyID, KeyName: j.Links.KeyName, SignIn: signInOf(j), AgentKeyID: j.Spec.AgentKey, Policy: mode}
 		if d.What == queue.DueTurnTaken {
 			e.ID, e.Kind, e.Runner = "evt_tk_"+j.ID, event.TurnTaken, d.By
 		}
@@ -135,7 +137,7 @@ func dueEvent(d queue.Due) event.Event {
 	if m := o.Maker; m.Turn != "" {
 		e.By = &event.By{Kind: event.ByAgent, Session: m.Session, Turn: m.Turn, Agent: ids.AgentID(d.Agent)}
 	} else if m.Key != "" {
-		e.By = &event.By{Kind: event.ByPerson, KeyID: m.Key, KeyName: d.Key}
+		e.By = &event.By{Kind: event.ByPerson, KeyID: m.Key, KeyName: d.Key, SignIn: m.SignIn}
 	}
 	if d.What == queue.DueOnRemoved {
 		e.ID, e.Kind, e.Time, e.By = "evt_of_"+o.ID, event.OnRemoved, time.Unix(0, d.Off).UTC(), nil
@@ -160,7 +162,7 @@ func onOf(o queue.On) *event.On {
 	on := &event.On{ID: o.ID, Event: o.Event, Watches: o.Filter.Session, Subject: o.Subject, Report: o.Report,
 		Automation: o.Action.Name, WatchesAgent: o.Filter.Agent, WatchesAutomation: o.Filter.Automation}
 	if t := o.Timer; t != nil {
-		on.Every, on.Cron, on.Timezone = t.Every, t.Cron, t.Timezone
+		on.Every, on.Cron, on.Timezone, on.At = t.Every, t.Cron, t.Timezone, t.At
 	}
 	return on
 }
@@ -206,6 +208,26 @@ func byOf(raw json.RawMessage) *event.By {
 // keyEvent is the event of a key's making or end. Its id is fixed by the key,
 // which is made once and ends once. Made or changed, it holds the key's own
 // lines and their version.
+// signInEvent is the signin.created or signin.ended of d: its key, its id, its
+// label, why it ended, and who did it. Never its secret or its hash.
+func signInEvent(d queue.Due) event.Event {
+	s := d.SignIn
+	e := event.Event{ID: "evt_sc_" + s.ID, Kind: event.SignInCreated, Time: time.Unix(0, d.At).UTC(), KeyID: s.Key, KeyName: s.KeyName,
+		SignIn: &event.SignInRef{ID: s.ID, Label: s.Label}, By: byOf(d.Actor)}
+	if d.What == queue.DueSignInEnded {
+		e.ID, e.Kind, e.SignIn.Reason = "evt_se_"+s.ID, event.SignInEnded, s.Why
+	}
+	return e
+}
+
+// signInOf is the sign-in j's turn was asked through, for its events.
+func signInOf(j queue.Job) *event.SignInRef {
+	if j.Links.SignIn == "" {
+		return nil
+	}
+	return &event.SignInRef{ID: j.Links.SignIn}
+}
+
 func keyEvent(prefix string, kind event.Kind, k queue.Key, by *event.By, at time.Time) event.Event {
 	e := event.Event{ID: prefix + k.ID, Kind: kind, Time: at.UTC(), KeyID: k.ID, KeyName: k.Name, AgentID: k.Agent, By: by}
 	if kind != event.KeyRevoked && k.Policy != nil {

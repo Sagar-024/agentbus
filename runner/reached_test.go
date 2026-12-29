@@ -378,12 +378,8 @@ func TestControlsOwnFailuresForAWhileLoseNoTurn(t *testing.T) {
 			if n := control.finishes.Load(); n != 0 {
 				t.Fatalf("control took %d finishes, want none", n)
 			}
-			// A lease of tries; the finish then goes small, for recordTries
-			// more (smallFinish), and is refused the same way.
+			// A lease of tries.
 			want := int32(triesInALease)
-			if suffix == "/finish" {
-				want += recordTries
-			}
 			if n := control.fails.Load(); n != want {
 				t.Fatalf("the call was tried %d times, want %d", n, want)
 			}

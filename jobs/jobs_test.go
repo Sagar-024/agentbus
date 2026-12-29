@@ -270,16 +270,15 @@ func TestEnrollCapabilities(t *testing.T) {
 	}
 }
 
-// Sessions: removed for the runner's own sessions only, and the idle
-// heartbeat, for the runner the token names.
+// The routes of a runner that no longer are, and the idle heartbeat, for the runner the token names.
 func TestSessionRoutes(t *testing.T) {
 	srv := newServer(t)
 	a, b := enroll(t, srv, 1), enrollOther(t, srv, 1)
-	if got := send(t, srv, a.Token, "POST", "/api/v0/runner/removed", RemovedReport{Session: "s_none"}, nil); got != 404 {
-		t.Fatalf("removed unknown: %d", got)
-	}
-	if got := send(t, srv, b.Token, "POST", "/api/v0/runner/removed", RemovedReport{Session: "s"}, nil); got != 404 {
-		t.Fatalf("removed as another runner: %d", got)
+	// Control takes no blob and no report of a removed copy: Copy is retired.
+	for path, method := range map[string]string{"removed": "POST", "blobs": "POST", "packs": "POST", "packs/fetch": "POST", "blobs/" + strings.Repeat("a", 64): "PUT"} {
+		if got := send(t, srv, a.Token, method, "/api/v0/runner/"+path, map[string]string{"session": "s"}, nil); got != 404 {
+			t.Errorf("%s %s: %d, want no such route", method, path, got)
+		}
 	}
 	var rn queue.Runner
 	// A beat's capacity is ignored since 0.6.11: the row's turns at once
