@@ -4,11 +4,15 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/staysup/agentbus/queue"
 )
 
 // A workspace of several folders across processes: control and a separate
@@ -41,15 +45,15 @@ func TestXProcSeveralFolders(t *testing.T) {
 	for _, f := range fs {
 		refs[f.Name] = f.Ref
 	}
-	code, b := x.post("/api/v0/workspaces", map[string]any{"machine": fs[0].Machine,
-		"folders": []map[string]string{{"folder_ref": refs["one"]}, {"folder_ref": refs["two"]}}})
-	var ws struct {
-		Workspace string `json:"workspace"`
+	// Copy is retired (0.7.7): no new workspace of several folders is made,
+	// and one an earlier release left goes on.
+	if code, b := x.post("/api/v0/workspaces", map[string]any{"machine": fs[0].Machine,
+		"folders": []map[string]string{{"folder_ref": refs["one"]}, {"folder_ref": refs["two"]}}}); code != http.StatusGone || !strings.Contains(string(b), queue.CopyWorkspaceRetired) {
+		t.Fatalf("a new workspace of several folders: %d %s, want 410", code, b)
 	}
-	if code != 201 || json.Unmarshal(b, &ws) != nil {
-		t.Fatalf("workspace: %d %s", code, b)
-	}
-	code, b = x.post("/api/v0/sessions", map[string]any{"workspace": ws.Workspace})
+	var ws struct{ Workspace string }
+	ws.Workspace = x.severalCopyOf(fs[0].Machine, []string{"one", "two"}, []string{refs["one"], refs["two"]})
+	code, b := x.post("/api/v0/sessions", map[string]any{"workspace": ws.Workspace})
 	var sc struct {
 		Session string `json:"session"`
 	}

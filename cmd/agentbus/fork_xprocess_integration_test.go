@@ -5,19 +5,22 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/staysup/agentbus/queue"
 	"time"
 )
 
 // A workspace made from another workspace's copy, through control and a
-// separate runner: its first turn runs in a copy the runner holding the source
-// made from the source's checkpoint (the files the checkpoint recorded, and the
-// ignored folders the source holds), never in the source's copy; its turn's
-// changes start from that checkpoint; apply refuses it; and once its turn ends
-// AgentBus puts its copy away, while the source keeps its own as it was.
+// separate runner, made a new copy from the source's checkpoint. Copy is
+// retired (0.7.7): the source, a copy an earlier release left, takes its turn
+// and records its checkpoint as before, the fork from that checkpoint is
+// refused with the words and nothing is made, and the source keeps its copy
+// as it was.
 func TestXProcWorkspaceFromACopy(t *testing.T) {
 	t.Parallel()
 	folder := t.TempDir()
@@ -124,11 +127,8 @@ func TestXProcWorkspaceFromACopy(t *testing.T) {
 		return out
 	}
 
-	code, raw := x.post("/api/v0/workspaces", map[string]any{"machine": f.Machine, "folder_ref": f.Ref})
 	var src workspace
-	if code != 201 || json.Unmarshal(raw, &src) != nil {
-		t.Fatalf("source: %d %s", code, raw)
-	}
+	src.Workspace = x.copyWorkspaceOf(f.Ref, f.Machine) // a copy made before Copy was retired
 	t1 := turnIn(src.Workspace)
 	srcCopy := reports()[0].Cwd
 	// The source's own work goes on after its checkpoint t1: a tracked file
@@ -143,36 +143,12 @@ func TestXProcWorkspaceFromACopy(t *testing.T) {
 		}
 	}
 
-	code, raw = x.post("/api/v0/workspaces", map[string]any{"from": map[string]any{"workspace": src.Workspace, "checkpoint": t1}})
-	var fork workspace
-	if code != 201 || json.Unmarshal(raw, &fork) != nil || fork.From == nil || fork.From.Checkpoint != t1 || fork.FolderRef != f.Ref {
-		t.Fatalf("fork: %d %s", code, raw)
+	code, raw := x.post("/api/v0/workspaces", map[string]any{"from": map[string]any{"workspace": src.Workspace, "checkpoint": t1}})
+	if code != http.StatusGone || !strings.Contains(string(raw), queue.CopyWorkspaceRetired) {
+		t.Fatalf("fork: %d %s, want 410 with the words", code, raw)
 	}
-	ft := turnIn(fork.Workspace)
-	got := reports()[1]
-	if got.Cwd == srcCopy {
-		t.Fatal("the fork's turn ran in the source's copy")
-	}
-	for rel, want := range map[string]string{"a.txt": "base\n", "made.txt": "agent\n", "cache/obj": "o"} {
-		if got.Files[rel] != want {
-			t.Errorf("the fork's turn found %s = %q, want %q (all: %v)", rel, got.Files[rel], want, got.Files)
-		}
-	}
-	// Its changes start from the checkpoint, which already held made.txt.
-	code, raw = x.get("/api/v0/turns/" + ft + "/changes")
-	var ch struct {
-		Count int `json:"count"`
-	}
-	if code != 200 || json.Unmarshal(raw, &ch) != nil || ch.Count != 0 {
-		t.Fatalf("the fork turn's changes: %d %s, want none", code, raw)
-	}
-	if code, raw = x.post("/api/v0/workspaces/"+fork.Workspace+"/apply", map[string]any{}); code != 400 {
-		t.Fatalf("apply of a fork: %d %s, want 400", code, raw)
-	}
-	// Its copy is put away once its turn ends; the source's stays as it was.
-	waitFor(t, "the fork's copy to be put away", func() bool { return readWS(fork.Workspace).Closed != nil })
-	if _, err := os.Stat(got.Cwd); err == nil {
-		t.Error("the fork's copy is still on disk after it was put away")
+	if len(reports()) != 1 {
+		t.Fatalf("a turn ran after the refused fork: %d reports", len(reports()))
 	}
 	if readWS(src.Workspace).Closed != nil {
 		t.Fatal("the source was put away")

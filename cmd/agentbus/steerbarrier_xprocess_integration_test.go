@@ -127,8 +127,10 @@ func TestXProcMessageAfterADiscard(t *testing.T) {
 		c.afterVar+"=["+c.step1+","+c.step2+"]", "ABTEST_FAKE_AFTER_PROMPT=one",
 		"ABTEST_FAKE_AFTER_UNTIL="+stop0, "ABTEST_FAKE_AFTER_HOLD=1="+stop1)
 	x.addRunner("far", t.TempDir())
-	heard := x.follow()
+	// The copy is left while control is stopped (sessionIn): the stream is
+	// followed once control is back.
 	session, ws := sessionIn(t, x, x.folders()[0], "copy")
+	heard := x.follow()
 	one := startAs(t, x, x.tok, session, c.harness, "one")
 	waitFor(t, "turn 1's first call", func() bool { return len(seen()) >= 1 })
 

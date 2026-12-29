@@ -36,8 +36,13 @@ type leftByEarlier struct {
 
 type leftCopy struct {
 	ref, machine, folder, runnerRoot string
-	asked                            bool   // made for an asked agent (ask_agent)
-	ws                               string // filled in: the workspace's id
+	asked                            bool // made for an asked agent (ask_agent)
+	// recordOnly leaves the workspace's record and no copy: a Copy
+	// workspace whose first turn has not run.
+	recordOnly bool
+	// places, in place of ref and folder, for a copy of several folders.
+	places []isolation.Place
+	ws     string // filled in: the workspace's id
 }
 
 // leaveAsEarlier writes what an earlier release left, while control is
@@ -59,11 +64,17 @@ func (x *xproc) leaveAsEarlier(left *leftByEarlier) {
 		for i := range left.copies {
 			c := &left.copies[i]
 			c.ws = queue.NewID("ws_")
-			if _, _, err := st.Append(event.Event{ID: "wc_" + c.ws, Kind: event.WorkspaceCreated, Time: time.Now().UTC(),
-				Workspace: c.ws, FolderRef: c.ref, Machine: c.machine, Sandbox: &yes, Mode: store.ModeCopy, Asked: c.asked}); err != nil {
+			made := event.Event{ID: "wc_" + c.ws, Kind: event.WorkspaceCreated, Time: time.Now().UTC(),
+				Workspace: c.ws, FolderRef: c.ref, Machine: c.machine, Sandbox: &yes, Mode: store.ModeCopy, Asked: c.asked}
+			for _, pl := range c.places {
+				made.Folders = append(made.Folders, event.WorkspaceFolderEntry{Name: pl.Name, FolderRef: pl.Ref})
+			}
+			if _, _, err := st.Append(made); err != nil {
 				t.Fatal(err)
 			}
-			copytest.MadeWith(t, copytest.Copy(), copytestRequest(c))
+			if !c.recordOnly {
+				copytest.MadeWith(t, copytest.Copy(), copytestRequest(c))
+			}
 		}
 		if len(left.copyAgents) == 0 {
 			return
@@ -222,7 +233,27 @@ func TestXProcNoNewCopyAnExistingOneGoesOn(t *testing.T) {
 // copytestRequest is the copy request of c: its folder, in its runner's
 // copies, under its workspace's id.
 func copytestRequest(c *leftCopy) isolation.Request {
+	if len(c.places) > 0 {
+		return isolation.Request{Workdir: newCopies(c.runnerRoot), Places: c.places, Key: workspace.KeyOf(c.ws, "")}
+	}
 	return isolation.Request{Workdir: newCopies(c.runnerRoot), Folder: c.folder, Ref: c.ref, Key: workspace.KeyOf(c.ws, "")}
+}
+
+// severalCopyOf is a copy workspace of several folders on machine, each a
+// folder ref under its name, as POST /api/v0/workspaces with folders made one
+// before Copy was retired (0.7.7), left as that release left it.
+func (x *xproc) severalCopyOf(machine string, names, refs []string) string {
+	t := x.t
+	t.Helper()
+	c := leftCopy{machine: machine}
+	for i, ref := range refs {
+		root, folder := x.folderOn(machine, ref)
+		c.runnerRoot = root
+		c.places = append(c.places, isolation.Place{Name: names[i], Folder: folder, Ref: ref})
+	}
+	left := &leftByEarlier{copies: []leftCopy{c}}
+	x.leaveAsEarlier(left)
+	return left.copies[0].ws
 }
 
 // existingCopy is a copy workspace of the folder of the direct workspace
@@ -315,13 +346,7 @@ func (x *xproc) saveCopyAgent(body map[string]any) string {
 // askedCopyOf is copyWorkspaceOf for an asked copy: one made for an asked
 // agent, which is put away when a turn of it ends with nothing to apply.
 func (x *xproc) askedCopyOf(ref, machine string) string {
-	t := x.t
-	t.Helper()
-	code, raw := x.postWorkspace(map[string]any{"folder_ref": ref, "machine": machine, "mode": "direct"})
-	var ws struct{ Workspace string }
-	if code/100 != 2 || json.Unmarshal(raw, &ws) != nil || ws.Workspace == "" {
-		t.Fatalf("askedCopyOf: the folder's workspace: %d %s", code, raw)
-	}
+	x.t.Helper()
 	root, folder := x.folderOn(machine, ref)
 	left := &leftByEarlier{copies: []leftCopy{{ref: ref, machine: machine, folder: folder, runnerRoot: root, asked: true}}}
 	x.leaveAsEarlier(left)
@@ -332,14 +357,11 @@ func (x *xproc) askedCopyOf(ref, machine string) string {
 // exists already (existingCopy), for a test that made one with POST
 // /api/v0/workspaces before Copy was retired.
 func (x *xproc) copyWorkspaceOf(ref, machine string) string {
-	t := x.t
-	t.Helper()
-	code, raw := x.postWorkspace(map[string]any{"folder_ref": ref, "machine": machine, "mode": "direct"})
-	var ws struct{ Workspace string }
-	if code/100 != 2 || json.Unmarshal(raw, &ws) != nil || ws.Workspace == "" {
-		t.Fatalf("copyWorkspaceOf: the folder's workspace: %d %s", code, raw)
-	}
-	return x.existingCopy(ws.Workspace)
+	x.t.Helper()
+	root, folder := x.folderOn(machine, ref)
+	left := &leftByEarlier{copies: []leftCopy{{ref: ref, machine: machine, folder: folder, runnerRoot: root}}}
+	x.leaveAsEarlier(left)
+	return left.copies[0].ws
 }
 
 // upLeftCopy leaves, before up starts on data folder home, what a release

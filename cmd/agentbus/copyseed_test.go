@@ -39,7 +39,11 @@ func copySession(t *testing.T, svc *service, tok, folder string, wsBody map[stri
 		t.Fatalf("the folder's workspace %s: %+v %v %v", direct, w, ok, err)
 	}
 	ws = copyWorkspaceOf(t, svc, w.FolderRef, w.Machine)
-	copytest.Made(t, copiesOf(t, svc), ws, folder)
+	dir, ok := machineCopies.Load(string(w.Machine))
+	if !ok {
+		dir = copiesOf(t, svc)
+	}
+	copytest.Made(t, dir.(string), ws, folder)
 	return openSessionIn(t, svc, tok, ws), ws
 }
 
@@ -88,12 +92,17 @@ func newCopies(root string) string {
 	return copiesIn(workOf(root))
 }
 
-// runnerFolderOf is the path of the folder ref on the runner of control svc,
-// read from that runner's folders (read only): the runner's folder holds its
-// copies under work/copies and its folders under state.
-func runnerFolderOf(t *testing.T, svc *service, _, ref string) string {
+// runnerFolderOf is the path of the folder ref on the runner of machine, or
+// with none known (machineCopies) the runner of control svc, read from that
+// runner's folders (read only): the runner's folder holds its copies under
+// work/copies and its folders under state.
+func runnerFolderOf(t *testing.T, svc *service, machine, ref string) string {
 	t.Helper()
-	root := filepath.Dir(filepath.Dir(copiesOf(t, svc)))
+	dir, ok := machineCopies.Load(machine)
+	if !ok {
+		dir = copiesOf(t, svc)
+	}
+	root := filepath.Dir(filepath.Dir(dir.(string)))
 	b, err := os.ReadFile(filepath.Join(stateOf(root), "folders.json"))
 	if err != nil {
 		t.Fatal(err)

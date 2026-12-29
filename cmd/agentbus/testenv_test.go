@@ -345,3 +345,8 @@ func TestOwnEnvHasItsOwnTurnTempRoot(t *testing.T) {
 // started for that control. A test helper that has only control finds the
 // runner's copies there (copySession).
 var runnerCopies sync.Map
+
+// machineCopies is where the runner of a machine keeps its copies, by the
+// machine's id, for a test with several runners of one control: copySession
+// reads it before runnerCopies.
+var machineCopies sync.Map

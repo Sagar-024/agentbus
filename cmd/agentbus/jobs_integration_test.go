@@ -119,7 +119,8 @@ func queueTurn(t *testing.T, svc *service, tok string, spec map[string]any) queu
 			// Copy is retired (0.7.7): a copy that exists already.
 			folder, _ := spec["folder"].(string)
 			if folder == "" {
-				folder = runnerFolderOf(t, svc, tok, spec["folder_ref"].(string))
+				machine, _ := spec["machine"].(string)
+				folder = runnerFolderOf(t, svc, machine, spec["folder_ref"].(string))
 			}
 			sc.Session, ws = copySession(t, svc, tok, folder, wsBody)
 		} else {

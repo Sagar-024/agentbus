@@ -387,7 +387,7 @@ func TestRunCommandNeverGetsMoreThanItsTurn(t *testing.T) {
 		var ws string
 		if mode == "copy" {
 			// A copy left by a release before 0.7.7 (Copy is retired).
-			_, ws = copySession(t, e.server, e.tok, runnerFolderOf(t, e.server, e.tok, e.ref), map[string]any{"folder_ref": e.ref, "machine": e.machine})
+			_, ws = copySession(t, e.server, e.tok, runnerFolderOf(t, e.server, e.machine, e.ref), map[string]any{"folder_ref": e.ref, "machine": e.machine})
 		} else {
 			ws = newWorkspaceOf(t, e.server, e.tok, map[string]any{"folder_ref": e.ref, "machine": e.machine, "mode": mode})
 		}

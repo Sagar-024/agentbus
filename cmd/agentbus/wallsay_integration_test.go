@@ -32,6 +32,9 @@ func TestXProcUpSaysTheWallProblem(t *testing.T) {
 		"ABTEST_FAKE_AGENT=1", "ABTEST_FAKE_MARK=made.txt",
 		"ANTHROPIC_BASE_URL=", "OPENAI_BASE_URL=",
 	)
+	// A copy an earlier release left: Copy is retired, so a Copy turn runs
+	// only in one.
+	left := upLeftCopy(t, home, folder)
 	up := startUp(t, bin, "up", "", env)
 	t.Cleanup(func() { waitRunnerGone(t, home, up.addr) })
 	t.Cleanup(func() {
@@ -51,7 +54,12 @@ func TestXProcUpSaysTheWallProblem(t *testing.T) {
 	}
 	said := "Turns in the box cannot start on " + name + ": " + wall.NotInstalled + ". Turns with no box still run"
 	waitFor(t, "up to say the wall problem", func() bool { return up.says(said) })
-	code, st := x.startTurnX(map[string]any{"agent": "claude", "folder": folder, "prompt": "hi", "isolate": true})
+	code, sb := x.post("/api/v0/sessions", map[string]any{"workspace": left})
+	var sc struct{ Session string }
+	if code != 201 || json.Unmarshal(sb, &sc) != nil {
+		t.Fatalf("a session in the copy: %d %s", code, sb)
+	}
+	code, st := x.startTurnX(map[string]any{"agent": "claude", "session": sc.Session, "prompt": "hi"})
 	if code/100 != 2 || st.Turn == "" {
 		t.Fatalf("start: %d %+v", code, st)
 	}

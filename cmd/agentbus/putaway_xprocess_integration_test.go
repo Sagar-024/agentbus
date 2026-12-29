@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/staysup/agentbus/queue"
 	"time"
 
 	"github.com/staysup/agentbus/event"
@@ -115,8 +118,14 @@ func TestXProcSettledCopyIsPutAway(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(folder, "session.txt")); err != nil || string(got) != "session\n" {
 		t.Fatalf("folder after the put-away: %q %v", got, err)
 	}
-	start()
-	if closed() {
-		t.Fatal("the next turn did not make a fresh copy")
+	// The next turn would need a fresh copy, and Copy is retired (0.7.7):
+	// it ends failed with the words.
+	code, next := x.startTurnX(map[string]any{"session": session.Session, "agent": "claude", "prompt": "edit"})
+	if code/100 != 2 {
+		t.Fatalf("turn: %d %+v", code, next)
+	}
+	x.waitTurnEnd(next.Turn, "failed")
+	if _, why := x.turnOf(next.Turn); !strings.Contains(why, queue.CopyRetired) {
+		t.Fatalf("the turn after the put-away: %q, want %q", why, queue.CopyRetired)
 	}
 }

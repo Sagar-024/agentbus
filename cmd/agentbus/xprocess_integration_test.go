@@ -438,6 +438,19 @@ func (x *xproc) spawnProc(t *testing.T, tag string, args, env []string, ready *r
 	}()
 	select {
 	case addr := <-got:
+		// The first control a test spawns by hand is its control, which
+		// whileStopped stops and starts with the same arguments.
+		if x.control == nil && len(args) >= 3 && args[0] == "server" && args[1] == "-listen" {
+			x.control = &xControl{env: env, cmd: cmd, done: done, more: append([]string(nil), args[3:]...)}
+		}
+		// A runner's folder, where folderOn finds the folders it holds.
+		if len(args) > 0 && args[0] == "runner" {
+			for _, kv := range env {
+				if v, ok := strings.CutPrefix(kv, runnerHomeEnv+"="); ok && !slices.Contains(x.copyRoots, v) {
+					x.copyRoots = append(x.copyRoots, v)
+				}
+			}
+		}
 		return addr, cmd, done
 	case <-done:
 		t.Fatalf("%s exited before it was ready", tag)

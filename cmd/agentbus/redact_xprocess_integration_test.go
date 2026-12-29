@@ -194,7 +194,9 @@ func TestXProcRunnerOnlyKeyReachesNoRecord(t *testing.T) {
 	x.setAgentEnv("FAKE_SERVICE_API_KEY=" + key)
 	x.addRunner("far", folder)
 	fs := x.folders()
-	code, st := x.startTurnX(map[string]any{"agent": "shell", "folder_ref": fs[0].Ref, "machine": fs[0].Machine,
+	// In a copy left before Copy was retired: its diff is what reaches the
+	// record as turn.changed.
+	code, st := x.startTurnX(map[string]any{"agent": "shell", "folder_ref": fs[0].Ref, "machine": fs[0].Machine, "mode": "copy",
 		"prompt": `echo "the key is $FAKE_SERVICE_API_KEY" | tee key.txt`})
 	if code/100 != 2 || st.Turn == "" {
 		t.Fatalf("POST /api/v0/turns: %d %+v", code, st)

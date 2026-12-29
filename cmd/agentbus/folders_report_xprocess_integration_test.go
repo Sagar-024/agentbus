@@ -145,7 +145,7 @@ func TestXProcTypedFolderOnRemoteRunnerUnderUp(t *testing.T) {
 
 	// A workspace typed by path: 202 with the check, made once it registers.
 	key := "typed-" + testKey(t)
-	code, b = x.post("/api/v0/workspaces", map[string]any{"folder": other, "idempotency_key": key})
+	code, b = x.post("/api/v0/workspaces", map[string]any{"folder": other, "mode": "direct", "idempotency_key": key})
 	if code != 202 || json.Unmarshal(b, &c) != nil || c.Kind != "folder.check" || c.Result == nil || c.Result.Workspace == "" {
 		t.Fatalf("POST /api/v0/workspaces with a typed folder: %d %s", code, b)
 	}
@@ -154,7 +154,7 @@ func TestXProcTypedFolderOnRemoteRunnerUnderUp(t *testing.T) {
 		FolderRef                  string `json:"folder_ref"`
 	}
 	waitFor(t, "the workspace is made", func() bool {
-		code, b = x.post("/api/v0/workspaces", map[string]any{"folder": other, "idempotency_key": key})
+		code, b = x.post("/api/v0/workspaces", map[string]any{"folder": other, "mode": "direct", "idempotency_key": key})
 		return code == 201 && json.Unmarshal(b, &ws) == nil
 	})
 	if ws.Workspace != c.Result.Workspace || ws.Machine != machine || ws.FolderRef == "" || ws.Folder != "" {
