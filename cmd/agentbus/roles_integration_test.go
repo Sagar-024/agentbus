@@ -33,8 +33,9 @@ import (
 	"github.com/staysup/agentbus/testchild"
 )
 
-// pinStandIn is claude for these tests. A turn appends its prompt, which
-// claude reads on stdin (harness.StdinPrompter), to a.txt, adds new.txt when
+// pinStandIn is claude for these tests. A turn appends the last line of its
+// prompt, which claude reads on stdin (harness.StdinPrompter), to a.txt (a later
+// turn in the box gets the earlier turns as text above it, #877), adds new.txt when
 // it is missing and removes it when it is there, and prints the result line
 // claude prints.
 const pinStandIn = `#!/bin/sh
@@ -42,7 +43,7 @@ case "$1" in
 --version) echo "0.0.0 (agentbus test stand-in)"; exit 0 ;;
 auth) exit 0 ;;
 esac
-last=$(cat)
+last=$(tail -n 1)
 if [ "$last" = restore ]; then
 	printf 'one\n' > a.txt
 else
