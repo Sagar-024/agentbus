@@ -58,6 +58,8 @@ type RunnerInfo struct {
 	Generation int64            `json:"generation,omitempty" doc:"The generation of the report control holds: its runner's own counter, which grows with each report that replaces the last. A beat that confirms the report leaves it as it is. Read the runner again on a runner.reported event: the same generation is the same report. Absent before its first report."`
 	Inventory  *queue.Inventory `json:"inventory,omitempty" doc:"What it can run at once, per class, as its runner reported it: turns is the machine's own default turns at once, folder_jobs its folder jobs, cpus its CPUs. capacity is what holds now: a value set on its row, else this turns. How many are used is counted by control (delegated). Absent before its first report, and from a runner of a build before 0.6.11."`
 	Traits     []string         `json:"traits" doc:"Its yes-or-no qualities now, worked out from its report: OS_<GOOS>, ARCH_<GOARCH>, WALL_COPY when it can build the wall, CLI_<NAME> for each CLI installed (NAME is the registry name in upper case) and CLI_<NAME>_LOGGED_IN for each whose login reads yes. A custom agent's row is named CUSTOM_<NAME>, and stands for CLI_<NAME>. Sorted. Empty while its report is not fresh: a trait is never read from a report too old to trust."`
+	// Finishing: the runner said it was told to stop (queue.FinishingNow).
+	Finishing *queue.Finishing `json:"finishing,omitempty" doc:"Set while its runner was asked to stop and finishes the turns it runs first, taking no new ones: agentbus up's built-in runner when up starts from another build, and agentbus runner -finish-within on SIGTERM, as at an upgrade. turns is how many it still runs. New turns for this machine wait, queued, and start on the runner that replaces it once those have ended; each such turn says so (wait_reason runner_finishing). The runner reports it, control only reads it. Absent when its runner reports nothing of it, and once it is offline."`
 	// OlderProtocol: the refusal control keeps on the runner.
 	OlderProtocol int `json:"older_protocol,omitempty" doc:"Set when its last call was refused for speaking an older runner protocol: this machine runs an older AgentBus, and takes no work until it is updated there. Its rows then read unknown with reason older_agentbus. Absent when it speaks control's."`
 }
@@ -272,6 +274,7 @@ func runnerInfo(rn queue.Runner, now time.Time) RunnerInfo {
 	if c.Role == queue.RoleConnector {
 		v.Role = queue.RoleConnector
 	}
+	v.Finishing = rn.FinishingNow(now)
 	v.OS, v.Arch = c.OS, c.Arch
 	if c.Inventory != nil {
 		// As the runner reported it: turns is its default; capacity is

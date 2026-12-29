@@ -10,6 +10,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/runner"
 	"github.com/staysup/agentbus/testwait"
 )
@@ -253,5 +255,85 @@ func TestXProcRetiringRunnerRunsTheJobHandedAsItRetires(t *testing.T) {
 	}
 	if _, err := os.Stat(f.mark); err != nil {
 		t.Fatal("the turn's agent never ran")
+	}
+}
+
+// finishingOf is the finishing section of the one runner's row in GET
+// /api/v0/runners, nil when it has none.
+func (x *xproc) finishingOf(t *testing.T) *queue.Finishing {
+	t.Helper()
+	code, body := x.get("/api/v0/runners")
+	var list struct {
+		Runners []struct {
+			Finishing *queue.Finishing `json:"finishing"`
+		} `json:"runners"`
+	}
+	if code != 200 || json.Unmarshal(body, &list) != nil || len(list.Runners) != 1 {
+		t.Fatalf("GET /api/v0/runners: %d %s", code, body)
+	}
+	return list.Runners[0].Finishing
+}
+
+// waitOf is a turn's wait_reason and wait_why in GET /api/v0/turns/{id}.
+func (x *xproc) waitOf(t *testing.T, turn string) (reason, why string) {
+	t.Helper()
+	code, body := x.get("/api/v0/turns/" + turn)
+	var one struct {
+		Turn struct {
+			WaitReason string `json:"wait_reason"`
+			WaitWhy    string `json:"wait_why"`
+		} `json:"turn"`
+	}
+	if code != 200 || json.Unmarshal(body, &one) != nil {
+		t.Fatalf("GET /api/v0/turns/%s: %d %s", turn, code, body)
+	}
+	return one.Turn.WaitReason, one.Turn.WaitWhy
+}
+
+// A runner that finishes its turns before it stops says so in its row, with
+// how many turns it still runs, and a turn that waits for its machine says
+// why, in its row and in words (#851). The next runner's row is as any
+// runner's again. (Before, the row looked like any online machine's, and the
+// turn said nothing of why it waited.)
+func TestXProcFinishingRunnerShowsInItsRowAndTheWaitingTurn(t *testing.T) {
+	t.Parallel() // its own control, runner and data folders
+	f := startFinishRunner(t, "3h")
+	x := f.x
+	first := f.running(t)
+	if fin := x.finishingOf(t); fin != nil {
+		t.Fatalf("a runner not told to stop reads finishing %+v", fin)
+	}
+	f.term(t)
+	f.finishingHeld(t)
+	if fin := x.finishingOf(t); fin == nil || fin.Turns != 1 {
+		t.Fatalf("the finishing runner's row reads finishing %+v, want 1 turn", fin)
+	}
+	second := f.turn(t, "second")
+	reason, why := x.waitOf(t, second)
+	if reason != "runner_finishing" || !strings.Contains(why, "is being replaced: new turns start when its running turns end (1 still running)") {
+		t.Fatalf("the turn waiting for the finishing runner says %q: %q", reason, why)
+	}
+	if reason, _ := x.waitOf(t, first); reason != "" {
+		t.Fatalf("the running turn says it waits: %q", reason)
+	}
+	if err := os.WriteFile(f.release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := f.gone(t); code != 0 {
+		t.Errorf("the runner exited %d, want 0", code)
+	}
+	// Its last report, sent before it left: no turn runs.
+	if fin := x.finishingOf(t); fin == nil || fin.Turns != 0 {
+		t.Fatalf("the runner that left reads finishing %+v, want 0 turns", fin)
+	}
+	x.runRunnerAt(x.base, "far", f.home, f.folder)
+	if state, why := waitEndedState(t, x, second); state != "completed" {
+		t.Fatalf("the queued turn ended %s (%s) on the next runner, want completed", state, why)
+	}
+	if fin := x.finishingOf(t); fin != nil {
+		t.Fatalf("the next runner's row reads finishing %+v", fin)
+	}
+	if reason, _ := x.waitOf(t, second); reason != "" {
+		t.Fatalf("the turn that ran still says it waits: %q", reason)
 	}
 }

@@ -81,9 +81,19 @@ type Capabilities struct {
 
 // Finishing is a runner's report that it is finishing (Capabilities.Finishing).
 type Finishing struct {
-	// Turns is how many turns the runner still runs, which it waits for
-	// before it stops.
-	Turns int `json:"turns"`
+	Turns int `json:"turns" doc:"How many turns it still runs: it stops once they have ended. 0 once the last has."`
+}
+
+// FinishingNow is what rn's runner reported of its finishing, while it is
+// online (seen within RunnerFresh of now), else nil: a runner that left is
+// finishing nothing. The runner reports it; control only reads it, for its
+// row in GET /api/v0/runners and for the turns that wait for its machine.
+func (rn Runner) FinishingNow(now time.Time) *Finishing {
+	if rn.Caps == nil || rn.Caps.Finishing == nil || now.Sub(rn.Seen) > RunnerFresh {
+		return nil
+	}
+	f := *rn.Caps.Finishing
+	return &f
 }
 
 // TakesJobs says the runner that reported c asks for jobs: every runner but
