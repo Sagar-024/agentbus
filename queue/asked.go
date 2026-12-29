@@ -22,7 +22,6 @@ import (
 	"github.com/staysup/agentbus/harness"
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/notice"
-	"github.com/staysup/agentbus/workspace"
 )
 
 // Chain is where a job sits in a request tree. Root is the session the
@@ -242,10 +241,6 @@ func (q *Queue) SessionFolder(team, session string) (ref, machine string, repo b
 // that turn was asked. guard is
 // createAt's: a delivery it refuses is not made, and its error is returned.
 func (q *Queue) deliverResult(team, onID, toSession string, maker Maker, j Job, to func(session string) (DeliverTo, bool, error), name func(id string) string, agent AgentOf, guard func(*sql.Tx) error) (string, string, error) {
-	c, err := q.changesOf(j)
-	if err != nil {
-		return "", "", err
-	}
 	reply, err := q.replyOf(j)
 	if err != nil {
 		return "", "", err
@@ -254,7 +249,7 @@ func (q *Queue) deliverResult(team, onID, toSession string, maker Maker, j Job, 
 	if err != nil {
 		return "", "", err
 	}
-	d := delivery{key: ResultKey(onID, j.ID, toSession), on: onID, prompt: ResultPrompt(j, c, reply, ran, name), from: j.Spec,
+	d := delivery{key: ResultKey(onID, j.ID, toSession), on: onID, prompt: ResultPrompt(j, reply, ran, name), from: j.Spec,
 		of: ResultOf{Job: j.ID, Kind: j.Kind, Session: resultSession(j), Turn: j.Turn, Agent: agentName(j.Spec), ReplyTo: j.Answering()}}
 	if c := j.Links.Chain; j.Kind == KindExec && c != nil {
 		d.askedBy = c.By
@@ -548,11 +543,6 @@ func agentName(sp Spec) string {
 // MaxResultReply bounds the reply a delivered result quotes, in bytes.
 const MaxResultReply = 8 << 10
 
-// MaxResultFiles bounds the lines a delivered result lists the changed files
-// in. A list of more files is folded to fit (workspace.Fold): of the last 400
-// commits here on 2026-12-23, four in five changed no more than this.
-const MaxResultFiles = 20
-
 // MaxResultLine bounds one listed line of a delivered result (a finding's
 // summary, a path, an error), in bytes.
 const MaxResultLine = 500
@@ -562,11 +552,10 @@ const MaxResultLine = 500
 const MaxResultPrompt = 32 << 10
 
 // ResultPrompt is the prompt of the turn that delivers job j's result: who
-// did the work, how it ended, where, what it changed (c), and its final reply,
-// or a review's verdict and findings. It is a notice from that agent
+// did the work, how it ended, where, and its final reply. It is a notice from that agent
 // (notice.Result). ran is how long the turn ran by the record (Queue.ranOf), 0 when
 // unknown. name gives a saved agent's name; nil names it by id.
-func ResultPrompt(j Job, c *workspace.Changes, reply string, ran time.Duration, name func(id string) string) string {
+func ResultPrompt(j Job, reply string, ran time.Duration, name func(id string) string) string {
 	if j.Kind == KindExec {
 		return CommandPrompt(j)
 	}
@@ -621,29 +610,6 @@ func ResultPrompt(j Job, c *workspace.Changes, reply string, ran time.Duration, 
 		fmt.Fprintf(&b, "Error: %s\n", short(msg))
 	}
 	b.WriteString(unreachedLine(j))
-	if c != nil {
-		lines, rest := workspace.Fold(c.Files, MaxResultFiles, !c.Truncated)
-		fmt.Fprintf(&b, "Changed files: %d", c.Count)
-		if len(c.Files) > MaxResultFiles {
-			// A list that was cut is cut in the record too, which the route
-			// reads.
-			listed := "each file"
-			if c.Truncated {
-				listed = fmt.Sprintf("the first %d files", len(c.Files))
-			}
-			fmt.Fprintf(&b, " (folders with many are one line; GET /api/v0/turns/%s/changes lists %s)", j.Turn, listed)
-		}
-		b.WriteString("\n")
-		for _, l := range lines {
-			fmt.Fprintf(&b, "- %s\n", l.Text(short))
-		}
-		if rest.Files > 0 {
-			fmt.Fprintf(&b, "- %s\n", rest.Text(short))
-		}
-		if c.Truncated {
-			b.WriteString("- (more; the list stops here)\n")
-		}
-	}
 	if reply != "" {
 		b.WriteString("\nIts final reply:\n\n")
 		if len(reply) > MaxResultReply {

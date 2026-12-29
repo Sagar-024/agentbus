@@ -42,11 +42,12 @@ func TestDueMarksUseTheirIndexes(t *testing.T) {
 	}
 }
 
-// Control's own ons, which GET /api/v0/ons does not list, are not the
-// record's to tell of.
-func TestControlsOwnOnsAreNotDue(t *testing.T) {
+// The put-away ons a release before 0.7.7 made for itself, which GET /api/v0/ons
+// does not list, are not the record's to tell of.
+func TestOldPutAwayOnsAreNotDue(t *testing.T) {
 	q, _ := open(t)
-	if _, err := q.RegisterRecordOn(DefaultTeam, "workspace.applied", Action{Queue: KindPutAway}, "builtin/x", 0); err != nil {
+	if _, err := q.db.Exec(`INSERT INTO ons(id, team, event, subject, session, maker, idem_key, created, action, cursor)
+		VALUES('on_x', ?, 'workspace.applied', '', '', '{}', 'builtin/put_away/workspace.applied', 1, '{"queue":"put_away"}', 0)`, DefaultTeam); err != nil {
 		t.Fatal(err)
 	}
 	if due, err := q.DueFacts(10); err != nil || len(due) != 0 {

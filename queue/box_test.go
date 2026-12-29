@@ -19,7 +19,7 @@ func unboxed(id, folder string) Spec {
 // takeStart takes r's next job and starts it, and answers both.
 func takeStart(t *testing.T, q *Queue, r Runner) (Job, error) {
 	t.Helper()
-	j, a, ok, _, err := q.Take(r.ID, lease, LaneInteractive)
+	j, a, ok, err := q.Take(r.ID, lease, LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}
@@ -198,7 +198,7 @@ func TestACommandDoesNoMoreThanItsCallersKey(t *testing.T) {
 				key, links, lane = k.ID, Links{KeyID: k.ID}, LaneInteractive
 			}
 			start := func() (Job, error) {
-				j, a, ok, _, err := q.Take(r.ID, lease, lane)
+				j, a, ok, err := q.Take(r.ID, lease, lane)
 				if err != nil || !ok {
 					t.Fatalf("take: %v %v", ok, err)
 				}
@@ -239,7 +239,7 @@ func TestACommandDoesNoMoreThanItsCallersKey(t *testing.T) {
 			if _, err := q.RevokeKey(DefaultTeam, key); err != nil {
 				t.Fatal(err)
 			}
-			if j, _, ok, _, err := q.Take(r.ID, lease, lane); err != nil || ok {
+			if j, _, ok, err := q.Take(r.ID, lease, lane); err != nil || ok {
 				t.Errorf("took %s %v after its caller's key ended", j.ID, err)
 			}
 			if got := get(t, q, last.ID); got.State != Cancelled {
@@ -254,7 +254,7 @@ func TestACommandDoesNoMoreThanItsCallersKey(t *testing.T) {
 // scratch asked for with scratch own, whose agent does not ask for no box.
 func TestWallOfInSQL(t *testing.T) {
 	q, _ := open(t)
-	for _, kind := range []string{KindTurn, KindPutAway} {
+	for _, kind := range []string{KindTurn, KindRemove} {
 		for _, place := range []Spec{{Folder: "/x"}, {Folder: "/x", Isolate: true}, {RepoRef: "fld_0123456789abcdef"},
 			{Scratch: "s_1", Workspace: "s_1"}, {Scratch: "s_1", Workspace: "s_1", ScratchOwn: true}} {
 			for _, box := range []string{"", "none", "None", "other"} {
@@ -296,16 +296,16 @@ func TestAnOlderRunnerGetsNoBoxedTurnInTheFolder(t *testing.T) {
 	copied.Isolate = true
 	for _, sp := range []Spec{unboxed("none", "/none"), copied} {
 		want := makeJob(t, q, sp)
-		if j, _, ok, _, err := q.Take(old.ID, lease, LaneInteractive); err != nil || !ok || j.ID != want.ID {
+		if j, _, ok, err := q.Take(old.ID, lease, LaneInteractive); err != nil || !ok || j.ID != want.ID {
 			t.Fatalf("the older runner took %q %v %v, want the %s turn", j.ID, ok, err, sp.Prompt)
 		}
 	}
-	if j, _, ok, _, _ := q.Take(old.ID, lease, LaneInteractive); ok {
+	if j, _, ok, _ := q.Take(old.ID, lease, LaneInteractive); ok {
 		t.Fatalf("the older runner took %s, a boxed turn in the folder", j.Spec.Prompt)
 	}
 	// The older one lists the level, and still does not stand in the way.
 	broken := capsRunner(t, q, nil, &Capabilities{Machine: conB, Wall: &WallReport{Engine: "srt", Problem: "x", InPlace: true}})
-	if j, _, ok, _, err := q.Take(broken.ID, lease, LaneInteractive); err != nil || !ok || j.ID != waits.ID || j.Spec.Wall != WallCopy {
+	if j, _, ok, err := q.Take(broken.ID, lease, LaneInteractive); err != nil || !ok || j.ID != waits.ID || j.Spec.Wall != WallCopy {
 		t.Fatalf("this build's runner with no wall took %q %v %v, want the boxed turn, to refuse it", j.ID, ok, err)
 	}
 }

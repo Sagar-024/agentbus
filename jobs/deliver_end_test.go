@@ -44,7 +44,7 @@ func TestDoneDeliversTheEnd(t *testing.T) {
 			appendEvent(event.Event{ID: "created", Kind: event.SessionCreated, Session: session})
 			if want == queue.TurnFailed {
 				r := newRunner(t, q)
-				jb, a, ok, _, err := q.Take(r.ID, testLease, queue.LaneInteractive)
+				jb, a, ok, err := q.Take(r.ID, testLease, queue.LaneInteractive)
 				if err != nil || !ok || jb.ID != j.ID {
 					t.Fatalf("take: %s ok=%v err=%v", jb.ID, ok, err)
 				}

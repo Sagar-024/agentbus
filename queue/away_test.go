@@ -124,18 +124,13 @@ func TestControlAwayPastTheLeaseFirstCall(t *testing.T) {
 			}
 		}},
 		{"another runner's take, just past the lease", lease + time.Second, func(t *testing.T, q *Queue, r, other Runner, a Attempt) {
-			if _, _, ok, _, err := q.Take(other.ID, lease, LaneInteractive); err != nil || ok {
+			if _, _, ok, err := q.Take(other.ID, lease, LaneInteractive); err != nil || ok {
 				t.Fatalf("the first take: ok %v %v", ok, err)
 			}
 		}},
 		{"pin login, three hours", 3 * time.Hour, func(t *testing.T, q *Queue, r, other Runner, a Attempt) {
 			if _, err := q.PinLogin(r.ID, a.ID, 1, LoginChoice{}); err != nil {
 				t.Fatalf("the first pin login: %v", err)
-			}
-		}},
-		{"update asks, three hours", 3 * time.Hour, func(t *testing.T, q *Queue, r, other Runner, a Attempt) {
-			if _, err := q.AttemptUpdate(r.ID, a.ID, 1); err != nil {
-				t.Fatalf("the first update asks: %v", err)
 			}
 		}},
 		{"read of the pinned rules, three hours", 3 * time.Hour, func(t *testing.T, q *Queue, r, other Runner, a Attempt) {
@@ -507,10 +502,6 @@ func TestControlAwayInsideOneTransactionJudgesOneInstant(t *testing.T) {
 			_, _, err := q.Pinned(r.ID, a.ID, 1)
 			return err
 		}},
-		{"update asks", func(q *Queue, r Runner, a Attempt) error {
-			_, err := q.AttemptUpdate(r.ID, a.ID, 1)
-			return err
-		}},
 		{"notes", func(q *Queue, r Runner, a Attempt) error {
 			_, err := q.AttemptNotes(r.ID, a.ID, 1)
 			return err
@@ -536,7 +527,6 @@ func TestControlAwayInsideOneTransactionJudgesOneInstant(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { q.Close() })
-			withRecord(t, q)
 			watch(t, q)
 			r := runner(t, q, 1)
 			job, a := startedBy(t, q, r, "")
@@ -564,7 +554,6 @@ func TestLeaseJudgedByTheClockWithoutWatching(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { q.Close() })
-	withRecord(t, q)
 	r := runner(t, q, 1)
 	job, a := startedBy(t, q, r, "")
 	j.arm(1)
@@ -594,7 +583,6 @@ func TestControlStallAfterACallBeganIsAGapForTheNext(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { q.Close() })
-	withRecord(t, q)
 	watch(t, q)
 	r := runner(t, q, 1)
 	job, a := startedBy(t, q, r, "")

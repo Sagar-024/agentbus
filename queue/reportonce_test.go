@@ -549,7 +549,6 @@ func (x *reportRig) reopen(change ...string) {
 		x.t.Fatal(err)
 	}
 	x.t.Cleanup(func() { q.Close() })
-	withRecord(x.t, q)
 	q.ReadReplyWith(reply)
 	x.q = q
 	x.read = func(kind string, after int64, limit int) ([]RecordEvent, error) {

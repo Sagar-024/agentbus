@@ -87,7 +87,7 @@ func TestUnstampedCopyJobIsHandedItsWall(t *testing.T) {
 	if _, err := q.db.Exec(`UPDATE jobs SET spec = json_remove(spec, '$.wall') WHERE id = ?`, j.ID); err != nil {
 		t.Fatal(err)
 	}
-	got, _, ok, _, err := q.Take(old.ID, lease, laneOf(false))
+	got, _, ok, err := q.Take(old.ID, lease, laneOf(false))
 	if err != nil || !ok || got.ID != j.ID {
 		t.Fatalf("the runner with a probe and no levels took %q %v %v, want %s to refuse", got.ID, ok, err, j.ID)
 	}

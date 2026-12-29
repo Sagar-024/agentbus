@@ -104,7 +104,7 @@ func TestSessionFromTypedFolder(t *testing.T) {
 	_, machine := e.folderRef(t, t.TempDir())
 	end := func(status, result string) {
 		t.Helper()
-		j, a, ok, _, err := e.q.Take(e.reporter, time.Minute, queue.LaneFolders)
+		j, a, ok, err := e.q.Take(e.reporter, time.Minute, queue.LaneFolders)
 		if err != nil || !ok || j.Kind != queue.KindFolder {
 			t.Fatalf("take: %+v %v %v", j, ok, err)
 		}

@@ -15,7 +15,7 @@ import (
 func TestPassesInSQL(t *testing.T) {
 	q, _ := open(t)
 	var jobs []Job
-	for _, kind := range []string{KindTurn, KindExec, KindDiscard, KindUpdate, KindClose, KindPutAway, KindRemove} {
+	for _, kind := range []string{KindTurn, KindExec, KindRemove} {
 		for _, name := range []string{"", "claude", harness.Shell} {
 			for _, scratch := range []ids.SessionID{"", "s_1"} {
 				for _, session := range []string{"", "s_1", "s_2"} {
@@ -98,7 +98,6 @@ func TestATurnPassesACommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	withRecord(t, q)
 	rn := setAtOnce(t, q, capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conA}), 8)
 	place := Spec{Harness: "claude", AgentID: "a_1", FolderRef: refX, Machine: conA, Workspace: "ws_1", Session: "s_1"}
 	asking := laneTurn(t, q, place, Links{})
@@ -131,7 +130,6 @@ func TestATurnPassesACommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { q.Close() })
-	withRecord(t, q)
 	waitsBehind(t, q, "a second command", second, cmd.ID)
 	next := laneTurn(t, q, place, Links{})
 	waitsBehind(t, q, "the person's turn after a restart", next)

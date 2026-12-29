@@ -652,7 +652,7 @@ func (x *autoEnv) takesAll(t *testing.T) {
 	for _, lane := range []queue.Lane{queue.LaneInteractive, queue.LaneDelegated} {
 		for ok := true; ok; {
 			var err error
-			if _, _, ok, _, err = x.q.Take(x.runner, time.Minute, lane); err != nil {
+			if _, _, ok, err = x.q.Take(x.runner, time.Minute, lane); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -665,7 +665,7 @@ func (x *autoEnv) takes(t *testing.T, turn string) (a queue.Attempt) {
 	t.Helper()
 	for _, lane := range []queue.Lane{queue.LaneInteractive, queue.LaneDelegated} {
 		for {
-			j, a, ok, _, err := x.q.Take(x.runner, time.Minute, lane)
+			j, a, ok, err := x.q.Take(x.runner, time.Minute, lane)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1096,7 +1096,7 @@ func TestAStoredRefusalNamesNoKey(t *testing.T) {
 	waits := x.session(t, "Below")
 	x.endsKey(t, parent.ID)
 	for _, lane := range []queue.Lane{queue.LaneInteractive, queue.LaneDelegated} {
-		if j, _, ok, _, err := x.q.Take(x.runner, time.Minute, lane); err != nil || ok {
+		if j, _, ok, err := x.q.Take(x.runner, time.Minute, lane); err != nil || ok {
 			t.Fatalf("took %s %v", j.Turn, err)
 		}
 	}

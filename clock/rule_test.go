@@ -71,8 +71,6 @@ var clockAllowed = map[string]int{
 	"store/store.go":             7,  // the open's lock retry and its 1 s limit; busy_timeout (3, guess); row times
 	"jobs/finisher.go":           3,  // the finisher's pace; event times
 	"jobs/jobs.go":               4,  // event times; the take's long poll, 30 s (real) and its lease tick (a pace)
-	"jobs/blobs.go":              2,  // a pack's write deadline (real)
-	"jobs/sweep.go":              1,  // the sweep's pace
 	"proctag/proctag.go":         2,  // its default clock and pause
 	"runner/caps.go":             6,  // plan read times; the report's pace; when a report was sent
 	"runner/outbox.go":           3,  // when an entry opened; the drain's pace; outbox age 7 d (real)

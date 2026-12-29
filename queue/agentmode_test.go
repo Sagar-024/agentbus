@@ -41,7 +41,7 @@ func TestModeRefusalHoldsATurnToItsAgent(t *testing.T) {
 	if no := ModeRefusal(KindTurn, Spec{Folder: "/x", Isolate: true, AgentMode: "admin"}); no == nil || no.Gone {
 		t.Errorf("an agent mode AgentBus does not know: %+v, want it refused", no)
 	}
-	if no := ModeRefusal(KindApply, Spec{Folder: "/x", AgentMode: ModeCopy}); no != nil {
+	if no := ModeRefusal(KindFolder, Spec{Folder: "/x", AgentMode: ModeCopy}); no != nil {
 		t.Errorf("a job that is no turn was held to an agent's mode: %q", no.Why)
 	}
 }

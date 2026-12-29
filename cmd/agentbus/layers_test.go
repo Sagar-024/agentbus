@@ -83,18 +83,14 @@ func TestPackageLayers(t *testing.T) {
 		{[]string{"jobs"}, []string{"runner", "api"}},
 		{[]string{"runner"}, []string{"api"}},
 		{[]string{"folders"}, anything},
-		{controlSide, []string{"folders", "connector", "isolation", "runner"}},
+		{controlSide, []string{"folders", "connector", "isolation", "runner", "blobs"}},
 		// The folder side uses the queue's types for its answers (and
 		// through them harness), and nothing of the runner side or of the
 		// record.
 		{[]string{"connector"}, []string{"run", "agents", "isolation", "api", "gateway", "adapter", "event",
 			"cost", "replay", "store", "body", "logfile", "settings", "cmd", "jobs", "runner"}},
 		{[]string{"isolation", "run"}, []string{"folders", "connector"}},
-		{[]string{"runner"}, []string{"connector"}},
-		// applied, a workspace's applied state and its fold, uses nothing of
-		// the module: the record folds it, the queue holds it, and the folder
-		// side, which uses the queue's types, must not reach the record.
-		{[]string{"applied"}, anything},
+		{[]string{"runner"}, []string{"connector", "blobs"}},
 		// notice, the one shape of what AgentBus adds to a turn, uses nothing
 		// of the module: the queue, the runner side and replay write or read
 		// it, and the folder side must not reach the record through it.
@@ -132,7 +128,7 @@ func TestPackageLayers(t *testing.T) {
 		// runner's report, never builds one.
 		{[]string{"wall"}, append([]string{"harness", "run", "agents", "workspace", "isolation", "api", "gateway", "adapter", "event",
 			"cost", "replay", "store", "body", "logfile", "settings", "cmd", "folders", "connector", "blobs", "credentials", "netjail",
-			"homefiles", "applied", "models", "ids"}, jobSide...)},
+			"homefiles", "models", "ids"}, jobSide...)},
 		{controlSide, []string{"wall"}},
 		// testwait, the one way a test waits, proctest, how a test reads a
 		// process's state, racetest, the race setting of a test's

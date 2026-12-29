@@ -12,12 +12,6 @@ package queue
 //	on a time that comes -> start a saved turn (timer.go): POST /api/v0/ons.
 //	on a time that comes, or turn.completed of any turn a filter names ->
 //	   start a run of an automation (starts.go): made with the automation.
-//	on <a kind on the record> -> queue a job (recordon.go), such as the
-//	   built-in put-away of a workspace whose work was applied or discarded.
-//
-// This is what today's delivery already does (asked.go, Deliver); the on row
-// generalises it so later events (apply, before-apply) are the same
-// primitive with another event, not another mechanism.
 //
 // An on over one turn is one-shot: it fires once, when its subject turn ends,
 // and is then off. An on over a session repeats until it is removed, and may
@@ -37,8 +31,7 @@ import (
 )
 
 // OnTurnCompleted is the turn's event: the subject turn has ended. Its action
-// is to deliver the turn's reply. The other events an on may watch are kinds
-// on the record (RecordEvents, recordon.go), whose action is to queue a job.
+// is to deliver the turn's reply.
 const OnTurnCompleted = "turn.completed"
 
 // OnCommandEnded is a command's event: the subject command (an exec job, by
@@ -48,7 +41,7 @@ const OnTurnCompleted = "turn.completed"
 const OnCommandEnded = "command.ended"
 
 // Delivers says an on of event delivers a result to a session (a turn's or a
-// command's), as opposed to one over a kind on the record, which queues a job.
+// command's).
 func Delivers(event string) bool { return event == OnTurnCompleted || event == OnCommandEnded }
 
 // ErrUnknownEvent: RegisterOn was given an event it does not know. Caught at
@@ -499,11 +492,3 @@ func (q *Queue) FireOns(team string, ended func(turn string) (bool, error), to f
 	}
 	return n, nil
 }
-
-// An asked session is not closed here. Closing it (which retires its workspace
-// copy) safely needs more than a delivered turn's change count: the session
-// must be an asked one, every turn ended, with no unapplied changes anywhere
-// (an unreadable diff counts as changes) and no reply still owed to it.
-// Deciding that from one turn in the delivery sweep closed sessions that had
-// changes or pending replies, so it is a separate "safe to retire" check, a
-// follow-up with those cases as its tests. Until then nothing auto-closes.

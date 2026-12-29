@@ -7,5 +7,14 @@
   at that turn's tool calls.
 - **Old records stay readable.** An old session still shows what was applied or
   discarded in its events.
+- **A workspace no longer has `head_turn`, `applied_turn`, `discarded_at`,
+  `closed` or `last_action`.** What happened to an old copy is in its sessions'
+  events.
+- **The setting `put_away_after_minutes` is gone.** A stored value is kept and
+  not read.
+- **The runner protocol moves no files.** Its blob routes and
+  `POST /api/v0/runner/removed` answer 404. Files that old changes were made of
+  stay where they are, in control's `blobs` folder and each runner's
+  `blob-cache`. AgentBus does not read or remove them.
 - A key whose lines name one of these actions, such as `applyWorkspace`, still
   loads. Such a line matches nothing now, and no key may do more than before.

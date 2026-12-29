@@ -189,7 +189,7 @@ func TestAScratchUnboxedFirstStaysAsToday(t *testing.T) {
 // every other kind is refused, naming scratch own. A kind added later is
 // refused until it is decided here.
 func TestEveryKindInABoxedScratch(t *testing.T) {
-	kinds := []string{KindTurn, KindApply, KindPreview, KindDiscard, KindClose, KindPutAway, KindUpdate, KindFolder, KindHome, KindProcesses, KindExec, KindRemove}
+	kinds := []string{KindTurn, KindFolder, KindHome, KindProcesses, KindExec, KindRemove}
 	runs := map[string]bool{KindTurn: true, KindRemove: true}
 	for _, kind := range kinds {
 		sp := Spec{Scratch: "s1", Workspace: "s1", ScratchBoxed: true, Harness: "claude"}

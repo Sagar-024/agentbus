@@ -35,7 +35,6 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/staysup/agentbus/applied"
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/workspace"
@@ -94,53 +93,14 @@ const (
 // with ask_agent and a prompt that names what to review.
 const (
 	KindTurn = "turn"
-	// KindApply puts a session's changes, up to one turn, into the person's
-	// folder, on the runner of the folder's machine (apply.go). It starts no
-	// turn.
-	KindApply = "apply"
-	// KindPreview is an apply's dry run: what an apply of the session up to
-	// its latest turn would write in the person's folder, each file's diff
-	// against the folder now, and the files that would refuse it. The
-	// runner of the folder's machine runs the apply's own code and writes
-	// nothing (apply.go). It starts no turn and records no event.
-	KindPreview = "preview"
-	// KindDiscard drops a Copy workspace's unapplied changes: the runner
-	// holding the copy resets it to the last applied checkpoint, or to base when
-	// nothing was applied, and control records workspace.discarded. It changes
-	// the copy, so it waits in the workspace lane behind a running turn
-	// (laneKinds). It starts no turn.
-	KindDiscard = "discard"
-	// KindClose removes a Copy workspace's copy to reclaim its disk: the
-	// runner holding the copy removes it, and control records workspace.closed.
-	// The next turn rebuilds a fresh copy from the folder. Like a discard it is a
-	// lane job (laneKinds): it waits behind a running or queued turn, and changes
-	// not applied when it runs are dropped with the copy (the person applies or
-	// discards on the session to keep them). Its workspace.closed resets the
-	// record's applied state. It starts no turn.
-	KindClose = "close"
-	// KindPutAway is a close that AgentBus asks for itself (putaway.go): the
-	// built-in on queues one when a Copy workspace's work is applied or
-	// discarded, to run once the workspace has been quiet for the setting's
-	// time (not_before). When it is due, control reads the record and the lane
-	// before any runner gets it: if anything happened in the workspace since
-	// the event that queued it, or work is still unapplied, it ends kept and
-	// the record says why. Otherwise the runner holding the copy removes it as a
-	// close does, and control records workspace.closed with the put-away's why.
-	// It is a lane job, but one not yet due holds no place in the lane.
-	KindPutAway = "put_away"
-	// KindUpdate brings the person's folder as it is now into a sandbox
-	// workspace's copy by a three-way merge, so the session's work sits on top
-	// of the folder and the next apply writes only that work (update.go). The
-	// runner holding the copy reads the folder (its own machine, the local fast
-	// path), merges in the private git, and control records workspace.updated.
-	// Like a discard it changes the copy, so it waits in the workspace lane and
-	// at most one apply, discard or update runs per workspace. It starts no turn.
-	KindUpdate = "update"
+	// The kinds apply, preview, discard, close, put_away and update worked on a
+	// copy. Copy is retired (0.7.7): nothing makes one, and one an earlier
+	// version left queued ends undone (oldkinds.go).
 	// A "snapshot" job (a folder's snapshot, for a runner that built a copy
 	// from it before 0.5) is retired in 0.5.1: a session runs on its
 	// folder's machine, so nothing asks for one. One stored before is read
-	// as it is: its blobs stay kept (roots.go). A runner refuses one, as
-	// any kind it does not run.
+	// as it is, and a runner refuses one, as any kind it
+	// does not run.
 	// KindFolder checks a folder a person typed, on the runner of the machine
 	// named, and registers it there: its result is the folder's reference
 	// (folder.go). It starts no turn.
@@ -166,11 +126,9 @@ const (
 	// digits), the key its delivery on watches; JobByTurn never returns it.
 	// It waits in the workspace's lane behind the work made before it, so it
 	// starts once the asking turn has ended; while it runs, a turn the person
-	// sends does not wait for it, but a discard, update, close or put-away
-	// does, since those change or remove the copy under it (laneTake). It
-	// records no changes of its own: what it writes in a copy shows in the
-	// next turn's diff. Its end is command.ended in the record, and its on
-	// delivers its exit code and the end of its output to the asking session.
+	// sends does not wait for it, but a removal does (laneTake). Its end is
+	// command.ended in the record, and its on delivers its exit code and the end
+	// of its output to the asking session.
 	KindExec = "exec"
 )
 
@@ -180,10 +138,9 @@ const (
 	ReasonAgent      = "agent"       // the agent's turn ended in failure
 	ReasonRunnerLost = "runner_lost" // the runner's lease expired while running
 	ReasonTimeout    = "timeout"
-	ReasonConflict   = "conflict" // an apply refused: files changed in the person's folder
-	ReasonExit       = "exit"     // a command (an exec job) exited with a code other than 0
-	ReasonRevoked    = "revoked"  // the key it acts with ended before it was taken (live.go)
-	ReasonNoBox      = "box"      // its agent asks for no box, and the agent's key does not allow it (box.go)
+	ReasonExit       = "exit"    // a command (an exec job) exited with a code other than 0
+	ReasonRevoked    = "revoked" // the key it acts with ended before it was taken (live.go)
+	ReasonNoBox      = "box"     // its agent asks for no box, and the agent's key does not allow it (box.go)
 )
 
 // DefaultTeam is the one team every job and runner belongs to for now. The id
@@ -402,9 +359,6 @@ var (
 	ErrBadState = errors.New("queue: not allowed in this state")
 	// ErrSessionClosed: the session was closed; it takes no more jobs.
 	ErrSessionClosed = errors.New("queue: the session is closed")
-	// ErrSessionBusy: the session has a job that has not ended, so it cannot
-	// be closed.
-	ErrSessionBusy = errors.New("queue: the session has a job that has not ended")
 )
 
 // GapError: an events batch starts after the next expected sequence number.
@@ -509,37 +463,6 @@ type Spec struct {
 	// line names it. Never stored: it is read where the turn of an on is
 	// decided (onMayStart).
 	AgentName string `json:"-"`
-	// ApplyFrom and ApplyTo, for an apply job: the changesets
-	// (workspace.Changeset) it goes from and to, by their blobs in the
-	// control plane's store. ApplyFrom empty is the session's base: no turn
-	// of it was applied before.
-	ApplyFrom string `json:"apply_from,omitempty"`
-	ApplyTo   string `json:"apply_to,omitempty"`
-	// Restore, for a discard job: the checkpoint the runner resets the copy to
-	// (the last applied turn's end checkpoint). Empty means the copy's base --
-	// the folder as it was first copied, when no turn was applied.
-	Restore string `json:"restore,omitempty"`
-	// Merge, for an update job: on a conflict, leave the conflicting files in
-	// the copy between conflict markers and record the merge (the folder
-	// baseline moves), rather than change nothing. The person's Merge asks for
-	// it, and the agent's next turn resolves the markers.
-	Merge bool `json:"merge,omitempty"`
-	// CheckMarkers, for an apply or preview job: a merge left conflict
-	// markers in the copy since the last finished apply or discard, so the
-	// folder side refuses any file to write that still holds them. Off in a
-	// workspace with no such merge, so a file that only shows the markers (a
-	// doc) applies there.
-	CheckMarkers bool `json:"check_markers,omitempty"`
-	// CheckLeft, with CheckMarkers: the paths an update's write left as they
-	// were in the copy since the last finished apply or discard, each with
-	// what it held then. A file to write or remove that the copy still
-	// holds so is refused by the same check, never applied.
-	CheckLeft []LeftFile `json:"check_left,omitempty"`
-	// Against, for an apply job: what it was planned against (the update in
-	// force, the unresolved markers, the left paths), which a successful
-	// apply resolves and nothing more (applied.Against). CheckLeft is its
-	// Left, which the runner reads.
-	Against *applied.Against `json:"against,omitempty"`
 	// Typed and TypedMachine: a new session's folder as the request typed
 	// it, and the machine it named. They are never stored; they only keep
 	// the request's hash what was asked, so a retry with the same key gets
@@ -598,15 +521,11 @@ type Spec struct {
 	Wall string `json:"wall,omitempty"`
 	// Fork, on a job of a workspace made from another workspace's copy: the
 	// source and the checkpoint its copy is made from. Filled by control from
-	// the record, never by a caller. A turn that finds no copy of its
-	// workspace makes one from the source's (forkTake sends it to the runner
-	// that holds the source), and a put-away of the workspace does not wait
-	// for its changes to be applied, since they never are.
+	// the record, never by a caller. Copy is retired, so its turn is refused.
 	Fork *Fork `json:"fork,omitempty"`
 	// Asked: the workspace was made for an asked session (event.Event.Asked),
-	// filled by control from the record. On a put-away its copy goes only when
-	// nothing is left unapplied, even when it is a fork; on a turn, the asked
-	// agent is told it runs apart from its asker (run.Request.AskedApart).
+	// filled by control from the record. The asked agent is told it runs apart from
+	// its asker (run.Request.AskedApart).
 	Asked bool `json:"asked,omitempty"`
 	// TimeLimit, for a turn: the most seconds it may run before its runner
 	// stops it, as a stop does, and it ends failed with reason timeout. 0 is
@@ -697,18 +616,8 @@ type Links struct {
 	// ResultOf: this turn job delivers that job's result. AgentBus started
 	// it, not the person.
 	ResultOf *ResultOf `json:"result_of,omitempty"`
-	// AppliesTurn and AppliesJob: for an apply job, the turn whose changes
-	// it applies, and that turn's job.
-	AppliesTurn string `json:"applies_turn,omitempty"`
-	AppliesJob  string `json:"applies_job,omitempty"`
-	// AppliesTurns: for an apply job, every turn whose changes it carries,
-	// oldest first: the session's turns after its last apply, up to
-	// AppliesTurn. ApplyBy: who asked for it.
-	AppliesTurns []string `json:"applies_turns,omitempty"`
-	ApplyBy      *By      `json:"apply_by,omitempty"`
-	// Because: for a job an on queued (a put-away), the on and the record
-	// event that fired it. The record's outcome of the job repeats it.
-	Because *Because `json:"because,omitempty"`
+	// ApplyBy: who asked for a folder, home or processes job.
+	ApplyBy *By `json:"apply_by,omitempty"`
 	// Fired: a timer started this turn (timer.go). Control sets it as the job
 	// is made (createAt).
 	Fired *Fired `json:"fired,omitempty"`
@@ -771,14 +680,6 @@ func (l Links) AskedIn() string {
 		return ""
 	}
 	return l.Chain.BySession
-}
-
-// Because is why an on queued a job: the on, and the record event it fired on,
-// by its id and its seq in the record.
-type Because struct {
-	On    string `json:"on"`
-	Event string `json:"event"`
-	Seq   int64  `json:"seq"`
 }
 
 // Job is one requested turn.
@@ -935,18 +836,6 @@ type Workspace struct {
 	// RemovalError: the runner could not remove the worktree. It is left on
 	// disk, and the session counts as removed so it is not tried forever.
 	RemovalError string `json:"removal_error,omitempty"`
-	// DiffFrom: the checkpoint the session's latest turn whose changes
-	// control holds (its changeset) ended at, as a job's workspace names
-	// it. A later turn's diff starts there, so whatever the copy holds
-	// since, from a turn whose runner was lost or whose finish was refused,
-	// shows in that diff, as an apply would write it.
-	DiffFrom string `json:"diff_from,omitempty"`
-	// CopyClosed: a close or put-away removed the copy after the last turn,
-	// discard or update that touched it, so the next turn makes a fresh copy
-	// from the folder. While it is false, the copy this row names must be on
-	// its runner: a turn whose copy is gone ends failed, and no copy is made
-	// in its place (#197).
-	CopyClosed bool `json:"copy_closed,omitempty"`
 }
 
 // Attempt is one execution of a job.
@@ -1140,9 +1029,6 @@ type Queue struct {
 	// sweptAt is when a sweep of the queue last committed (takeidle.go),
 	// under mu.
 	sweptAt time.Time
-	// applyMu makes Apply's read of a session's applies and its new job
-	// one step. One process keeps a queue (the record's lock says so).
-	applyMu sync.Mutex
 	// typed holds the paths of each folder job that waits, by job id: in
 	// memory only, never in the file (folder.go).
 	typedMu sync.Mutex
@@ -1155,21 +1041,11 @@ type Queue struct {
 	// its answer, in nanoseconds of the queue's clock (SetFolderLimit);
 	// zero is FolderWait.
 	folderLimit atomic.Int64
-	// changes reads a job's changes from the record (ReadChangesWith).
-	changes ChangesReader
 	// reply reads a turn's whole reply from the record (ReadReplyWith), in
 	// place of a copy in the job result.
 	reply ReplyReader
 	// span reads a turn's start and end from the record (ReadSpanWith).
 	span SpanReader
-	// applied reads a workspace's applied state from the record, its one
-	// owner (ReadAppliedWith). The queue keeps no copy of it.
-	applied AppliedReader
-	// activity reads whether a workspace was used after a record seq, for a
-	// put-away (putaway.go).
-	activity ActivityReader
-	// putAwayOn reads whether putting copies away is on now (putaway.go).
-	putAwayOn PutAwaySetting
 	// refused records a delivery an on refused (ReportRefusedWith).
 	refused RefusedReporter
 	// idleSeen, in tests only, runs once a held result's session is seen
@@ -1245,14 +1121,6 @@ func (b *By) ref() string {
 	return cmp.Or(b.Turn, b.KeyID)
 }
 
-// ChangesReader reads what a turn job changed, from where it is kept.
-type ChangesReader func(j Job) (*workspace.Changes, error)
-
-// ReadChangesWith sets how the queue reads a job's changes kept in the
-// record (Result.ChangesEvent), for the prompts of a review and of asked
-// work's result. Set it before the queue is used.
-func (q *Queue) ReadChangesWith(r ChangesReader) { q.changes = r }
-
 // ReplyReader reads the whole text of a turn's last reply from the record,
 // by its session and turn. "" when there is none.
 type ReplyReader func(session, turn string) (string, error)
@@ -1281,29 +1149,6 @@ type MadeReader func(session string) (bool, error)
 // the Made of every turn job it makes in an existing session (createAt). Set
 // it before the queue is used. A queue without one marks no session made.
 func (q *Queue) ReadMadeWith(r MadeReader) { q.made = r }
-
-// AppliedReader reads a workspace's applied state from the record
-// (applied.State): its appliable turns, how far an apply went, the update that
-// sets the folder's baseline.
-type AppliedReader func(ws ids.WorkspaceID) (applied.State, error)
-
-// ReadAppliedWith sets how the queue reads a workspace's applied state from
-// the record. Apply, preview, discard and update read it there and nowhere
-// else: the queue's job rows say only how each job stands (his call,
-// 2026-11-24: one owner per fact).
-func (q *Queue) ReadAppliedWith(r AppliedReader) { q.applied = r }
-
-// ErrNoRecord: the queue was given no record to read a workspace's applied
-// state from (ReadAppliedWith).
-var ErrNoRecord = errors.New("queue: no record to read the applied state from")
-
-// appliedState is the workspace's applied state, read from the record.
-func (q *Queue) appliedState(ws ids.WorkspaceID) (applied.State, error) {
-	if q.applied == nil {
-		return applied.State{}, ErrNoRecord
-	}
-	return q.applied(ws)
-}
 
 // replyOf is the whole text of job j's turn's last reply, read from the
 // record. "" when no reader is set or the turn has no reply. A command answers
@@ -1348,19 +1193,6 @@ func (q *Queue) ranOf(j Job) (time.Duration, error) {
 		return 0, err
 	}
 	return ended.Sub(started), nil
-}
-
-// changesOf is what job j changed: from its result for a job from before
-// 0.5, else from the record. nil when it holds none.
-func (q *Queue) changesOf(j Job) (*workspace.Changes, error) {
-	r, err := ReadResult(j.Result)
-	if err != nil {
-		return nil, err
-	}
-	if r.ChangesEvent == "" || q.changes == nil {
-		return r.Changes, nil
-	}
-	return q.changes(j)
 }
 
 // Open opens or creates the queue at path on SQLite (openOn).
@@ -1440,7 +1272,7 @@ func openOn(driver, path string, now func() time.Time, owner ids.OwnerID) (*Queu
 			return nil, fmt.Errorf("queue: migrate sessions to copies: %w", err)
 		}
 	}
-	if _, err := db.Exec(schema + loginsSchema + notesSchema + carriesSchema + updateAsksSchema + keysSchema + signInsSchema + agentsSchema + integrationsSchema); err != nil {
+	if _, err := db.Exec(schema + loginsSchema + notesSchema + carriesSchema + keysSchema + signInsSchema + agentsSchema + integrationsSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("queue: create tables: %w", err)
 	}
@@ -1841,33 +1673,17 @@ func (q *Queue) HasAskedKey(team string, k Asked) (bool, error) {
 	return n > 0, nil
 }
 
-// laneKinds are the job kinds that share a workspace's one ordered lane: the
-// jobs that CHANGE the one copy: a turn, discard, update or close. They run
-// one at a time on the runner that holds the copy, so neither a discard nor an
-// update ever touches a copy a turn is editing, and what an update merges is
-// computed when it runs (like a discard's dropped turns). apply and preview are
-// NOT here: they read finished checkpoints (published changesets) and the
-// person's folder, never the live copy, so they leave the lane and never wait
-// on a running turn (his call, 2026-11-22). folder and home touch no workspace
-// copy. (B15: a review is a turn in its own session, so no review clause.)
-const laneKinds = `('turn','discard','update','close','put_away','remove')`
+// laneKinds are the job kinds that share a workspace's one ordered lane: its
+// turns, and the removal of an archived session's files. They run one at a time
+// on the runner of the workspace's machine. Folder jobs touch no workspace.
+const laneKinds = `('turn','remove')`
 
 // jobCopyKey is a job's workspace copy key in SQL, qualified by alias a (e.g.
 // "j"): its workspace, or its session when it names none, exactly as CopyKey
 // keys the copies row. It is the ONE expression wherever a job's copy is keyed,
 // so no `session IS NULL` / `session != ”` proxy can diverge from it -- a
-// session-less job (a discard) is keyed by its workspace, never treated as
-// needing no copy or no affinity.
-// forkTake: a job of a workspace made from another workspace's copy, whose
-// own copy is not made yet, goes to the runner that holds the source's open
-// copy, the only one that can make it. With no open copy of the source
-// anywhere, any runner the other rules allow takes it, and its turn ends
-// failed with why, rather than waiting for a copy that will not come.
-var forkTake = `json_extract(j.spec, '$.fork.workspace') IS NULL
-	OR EXISTS (SELECT 1 FROM copies s WHERE s.id = ` + jobCopyKey("j") + ` AND s.team = j.team AND s.closed IS NULL)
-	OR NOT EXISTS (SELECT 1 FROM copies f WHERE f.id = json_extract(j.spec, '$.fork.workspace') AND f.team = j.team AND f.closed IS NULL)
-	OR EXISTS (SELECT 1 FROM copies f WHERE f.id = json_extract(j.spec, '$.fork.workspace') AND f.team = j.team AND f.closed IS NULL AND ` + copyHeldBy("f", "r") + `)`
-
+// session-less job is keyed by its workspace, never treated as needing no
+// affinity.
 func jobCopyKey(a string) string {
 	return `COALESCE(NULLIF(json_extract(` + a + `.spec, '$.workspace'), ''), ` + a + `.session)`
 }
@@ -1880,17 +1696,16 @@ func jobCopyKey(a string) string {
 // comes before it in the lane's order (laneOrder). The lane key is the
 // workspace, or the session for a job with no workspace (its own workspace), as
 // CopyKey keys the copy row. A queued job that is not due yet (not_before after
-// now, in nanoseconds) holds no place: a put-away waiting out its quiet time
-// never holds up the turn the person sends meanwhile.
+// now, in nanoseconds) holds no place.
 //
 // A command (a turn with a command, or an old KindExec job) an agent asked for
 // stands in the same order as delegated work, so it is never ahead of the
 // person's work (laneOrder class 1). A command waits for every lane job a
 // runner holds, and for each queued one ahead of it, so it starts
 // once the turn that asked for it has ended, never beside another command and
-// never beside a turn of the person's. A barrier (discard, update, close,
-// put-away) waits for a command as for a turn, since it would change or remove
-// the copy under it. A turn does NOT wait for a command: the person can talk to
+// never beside a turn of the person's. A barrier (a removal) waits for a
+// command as for a turn, since it would remove the files under it. A turn does
+// NOT wait for a command: the person can talk to
 // the session while its long command runs. What a command is, and that one
 // exception, are passes'. A queued turn held by a full disk
 // holds no place (heldForDisk).
@@ -1908,11 +1723,10 @@ func due(a string) string {
 	return `(` + a + `.not_before IS NULL OR ` + a + `.not_before <= ` + nowParam + `)`
 }
 
-// barrierKinds are the lane jobs that are not turns: a discard, update, close,
-// put-away or an archive's removal. They keep the order they were made in against every job of the
-// lane, so a close made after a queued turn always runs after it, and a turn
-// made after a discard always runs after it.
-const barrierKinds = `('discard','update','close','put_away','remove')`
+// barrierKinds are the lane jobs that are not turns: an archive's removal. It
+// keeps the order it was made in against every job of the lane, so it always runs
+// after a turn queued before it, and before one made after it.
+const barrierKinds = `('remove')`
 
 // laneOrder is where the queued lane job of alias a stands in its workspace's
 // order, as a row value compared with <: (segment, class, rowid).
@@ -2113,10 +1927,8 @@ func (q *Queue) createAt(team, kind, key string, spec Spec, links Links, session
 		}
 		// A job runs on the runner that holds its workspace's copy, so its
 		// affinity is the workspace's, not the session's: an asked session goes to
-		// the runner holding the asker's copy, and a discard -- which names no
-		// session -- to the runner holding its workspace's copy. Keyed by the
-		// copy key (CopyKey), so a job with a workspace but no session still finds
-		// it (not `session != ""`, which would skip a discard).
+		// the runner holding the asker's. Keyed by the copy key (CopyKey), so a
+		// job with a workspace but no session still finds it.
 		if copyID := CopyKey(spec.Workspace, session); copyID != "" {
 			var closed sql.NullInt64
 			var removed bool
@@ -2532,7 +2344,7 @@ func (q *Queue) Get(team, id string) (Job, error) { return jobOf(q.rd, team, id)
 
 // jobOf is Get through db. A write that answers its job reads it in its own
 // transaction: once that has committed, whoever waited for the job may drop
-// it (DropPreview and the like), and a read after it answers ErrNotFound for a
+// it (DropHome and the like), and a read after it answers ErrNotFound for a
 // write that was taken (the Mac gate, 2026-12-23).
 func jobOf(db reader, team, id string) (Job, error) {
 	j, err := scanJob(db.QueryRow(`SELECT `+jobCols+` FROM jobs WHERE id = ? AND team = ?`, id, team))
@@ -2660,28 +2472,6 @@ func (w *Workspace) setWhere(v string) {
 	}
 }
 
-// workspaceHeadSQL reads the checkpoint a workspace's copy is at, and
-// whether its copy was closed since (see workspaceOf), from its jobs: each
-// part one read of jobs_workspace. Its arguments are the team and the
-// workspace, four times.
-var workspaceHeadSQL = `SELECT checkpoint, closed FROM (
-		SELECT ended, rowid, COALESCE(json_extract(result, '$.checkpoint'), json_extract(result, '$.changes.to'), '') AS checkpoint, 0 AS closed
-			FROM jobs WHERE team = ? AND kind = 'turn' AND ` + jobWorkspace + ` = ?
-			AND ended IS NOT NULL AND attempt IS NOT NULL AND COALESCE(json_extract(result, '$.changeset'), '') != ''
-		UNION ALL
-		SELECT ended, rowid, COALESCE(json_extract(spec, '$.restore'), '') AS checkpoint, 0 AS closed
-			FROM jobs WHERE team = ? AND kind = 'discard' AND ` + jobWorkspace + ` = ?
-			AND ended IS NOT NULL AND state = 'finished'
-		UNION ALL
-		SELECT ended, rowid, json_extract(result, '$.update.merged_checkpoint') AS checkpoint, 0 AS closed
-			FROM jobs WHERE team = ? AND kind = 'update' AND ` + jobWorkspace + ` = ?
-			AND ended IS NOT NULL AND state = 'finished' AND COALESCE(json_extract(result, '$.update.merged_checkpoint'), '') != ''
-		UNION ALL
-		SELECT ended, rowid, '' AS checkpoint, 1 AS closed
-			FROM jobs WHERE team = ? AND kind IN ('close', 'put_away', 'remove') AND ` + jobWorkspace + ` = ?
-			AND ended IS NOT NULL AND ` + copyGone("jobs") + `)
-		ORDER BY ended DESC, rowid DESC LIMIT 1`
-
 // workspaceOf is the workspace of the job's session: the one it continues,
 // the one its finish recorded, or for a review the reviewed job's. Nil when
 // the queue knows none.
@@ -2699,50 +2489,28 @@ func workspaceOf(db querier, j Job) (*Workspace, error) {
 	if err != nil {
 		return nil, fmt.Errorf("queue: read workspace: %w", err)
 	}
-	// The checkpoint the copy is at now, so the workspace's next turn diffs from
-	// the copy as it is, not from base: the latest of the workspace's turns that
-	// ended with a changeset (its end checkpoint is Result.Checkpoint, or in a
-	// result from before 0.5 its changes' to), its finished discards (which reset
-	// the copy to Restore -- empty means base), and its finished clean updates
-	// (which advance the copy to the merge, Result.Update.MergedCheckpoint). A
-	// discard after the latest turn moves the copy back, so the dropped turns are
-	// not diffed from again; an update after the latest turn moves it forward to
-	// the merge, so the next turn's diff does not include the folder's own changes
-	// that the update merged in as if the turn had made them. A finished close
-	// or put-away after all of them removed the copy: the next turn makes a
-	// fresh one and diffs from its base. A put-away that kept the copy changed
-	// nothing.
-	err = db.QueryRow(workspaceHeadSQL, j.Team, key, j.Team, key, j.Team, key, j.Team, key).Scan(&w.DiffFrom, &w.CopyClosed)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("queue: read workspace head: %w", err)
-	}
 	return &w, nil
 }
 
-// Take hands the runner one thing to do. First, a closed session of this
-// runner whose workspace it must remove (cleanup), once no job of it is left
-// running. Else the oldest queued job of the runner's team it may run, if it
-// has a free slot, as a new attempt with a lease: a job of a session the queue
+// Take hands the runner the oldest queued job of its team it may run, if it has a
+// free slot, as a new attempt with a lease: a job of a session the queue
 // knows goes only to a runner of its copy's machine, and a session's turn
-// jobs run one at a time, so a next turn waits for the one before it. Reviews
-// never wait:
-// each runs in a session of its own. The count of the lane's places and the
-// claim are one transaction. ok is false when there is no job; cleanup may
-// still be set.
+// jobs run one at a time, so a next turn waits for the one before it. The count of
+// the lane's places and the claim are one transaction. ok is false when there is
+// no job.
 //
 // lane says which of the runner's places the take is for (lanes.go): a folder
-// job of its own machine, in one of its FolderCapacity folder places, so an
-// apply never waits behind running turns; a delegated turn, in one of its
+// job of its own machine, in one of its FolderCapacity folder places, so a
+// folder check never waits behind running turns; a delegated turn, in one of its
 // delegated places; or interactive work, which is not counted.
-func (q *Queue) Take(runnerID string, lease time.Duration, lane Lane) (job Job, att Attempt, ok bool, cleanup *Workspace, err error) {
+func (q *Queue) Take(runnerID string, lease time.Duration, lane Lane) (job Job, att Attempt, ok bool, err error) {
 	if !lane.Known() {
-		return job, att, false, nil, ErrBadState
+		return job, att, false, ErrBadState
 	}
-	folders := lane == LaneFolders
 	q.prepareTakes()
 	// A take that would find nothing holds no write connection (takeidle.go).
 	if q.takeIdle(runnerID, lane) {
-		return job, att, false, nil, nil
+		return job, att, false, nil
 	}
 	var sweptAt time.Time
 	err = q.tx(func(tx *sql.Tx) error {
@@ -2769,11 +2537,6 @@ func (q *Queue) Take(runnerID string, lease time.Duration, lane Lane) (job Job, 
 		if _, err := tx.Exec(`UPDATE runners SET seen = ?, protocol = 0, protocol_at = NULL WHERE id = ?`, nanos(now), runnerID); err != nil {
 			return fmt.Errorf("queue: write runner: %w", err)
 		}
-		// Delete-on-close was retired (B14): closing a session no longer
-		// removes its copy, so no close hands the runner a cleanup here. The
-		// cleanup return and the runner's clean/remove path stay for release,
-		// which will mark a copy for removal under its own guard. Until then a
-		// copy is removed by nothing.
 		// Each lane counts against its own places; interactive work is not
 		// counted (lanes.go).
 		reported := capsOf(caps)
@@ -2787,22 +2550,13 @@ func (q *Queue) Take(runnerID string, lease time.Duration, lane Lane) (job Job, 
 				return nil
 			}
 		}
-		// A put-away now due on this runner is decided before any job is
-		// chosen, in this transaction (putaway.go): kept, it ends here; one
-		// that may go stays queued and is chosen below like a close.
-		if !folders {
-			if err := q.decidePutAways(tx, runnerID, team, now); err != nil {
-				return err
-			}
-		}
 		// A job goes only to a runner that can run it (caps.go): the job's
 		// machine, the session's runner, every label it asks for, and its
 		// harness. A runner stored as a connector of a build before 0.5
 		// takes nothing.
 		// A job's key is used when it is taken: one whose agent's key has
 		// ended (live.go) ends here, cancelled with reason
-		// revoked, and the take picks the next. A queued apply, update, close
-		// or discard a revoked key asked for never runs either.
+		// revoked, and the take picks the next.
 		var id string
 		for {
 			err = q.takeRow(tx, kinds, takeArgs(runnerID, team, now)...).Scan(&id)
@@ -2864,11 +2618,7 @@ func (q *Queue) Take(runnerID string, lease time.Duration, lane Lane) (job Job, 
 			job.Spec.TypedFolders = paths
 		}
 	}
-	if err == nil && ok && job.Kind == KindUpdate {
-		// Its merge base is read now, when it runs (update.go).
-		job, err = q.updateBaseNow(job)
-	}
-	return job, att, ok, cleanup, err
+	return job, att, ok, err
 }
 
 // takeSQL is Take's choice of the next job for runner r (the first of
@@ -2882,7 +2632,7 @@ func takeSQL(kinds string) string {
 				AND (j.kind IN ` + folderKinds + ` OR ` + jobCopyKey("j") + ` IS NULL OR NOT EXISTS (SELECT 1 FROM copies s WHERE s.id = ` + jobCopyKey("j") + ` AND s.team = j.team)
 					OR EXISTS (SELECT 1 FROM copies s WHERE s.id = ` + jobCopyKey("j") + ` AND s.team = j.team AND ` + copyHeldBy("s", "r") + ` AND s.closed IS NULL))
 				AND ((j.kind NOT IN ` + laneKinds + ` AND j.kind != '` + KindExec + `') OR NOT EXISTS (SELECT 1 FROM jobs o WHERE o.team = j.team AND o.id != j.id AND (` + laneTake() + `)))
-				AND (` + machineTake + `) AND (` + labelsTake + `) AND (` + harnessTake + `) AND (` + wallTake + `) AND (` + forkTake + `) AND (` + removeTake + `) AND (` + scratchTake + `)
+				AND (` + machineTake + `) AND (` + labelsTake + `) AND (` + harnessTake + `) AND (` + wallTake + `) AND (` + removeTake + `) AND (` + scratchTake + `)
 				ORDER BY j.created, j.id LIMIT 1`
 }
 
@@ -2929,8 +2679,8 @@ func endRefused(tx *sql.Tx, id string, now time.Time) error {
 		Cancelled, ReasonRevoked, string(res), nanos(now), nanos(now), id); err != nil {
 		return fmt.Errorf("queue: write job: %w", err)
 	}
-	// It ended with no finish: an apply, discard, update or close has its
-	// outcome marked due (lost.go). markOutcomeDue passes over other kinds.
+	// It ended with no finish: a removal has its outcome marked due (lost.go).
+	// markOutcomeDue passes over other kinds.
 	return markOutcomeDue(tx, id)
 }
 
@@ -3010,9 +2760,9 @@ func expire(tx *sql.Tx, now time.Time, a Attempt, j Job) error {
 			return err
 		}
 	}
-	// An apply, discard, update or close that ended here has no finish, so
-	// nothing wrote its outcome: mark it due (lost.go).
-	if lostOutcome(j.Kind) && (j.CancelRequested || a.State != Taken && j.Kind != KindRemove) {
+	// A removal that ended here has no finish, so nothing wrote its outcome:
+	// mark it due (lost.go).
+	if j.Kind == KindRemove && j.CancelRequested {
 		if err := markOutcomeDue(tx, j.ID); err != nil {
 			return err
 		}
@@ -3770,9 +3520,9 @@ func (q *Queue) End(runnerID, attemptID string, number int, f Finish) (Job, erro
 				return err
 			}
 		}
-		// A close, put-away or removal ends, in the same write, the turns
-		// queued before it that it leaves nothing to run in (lanes.go).
-		if (j.Kind == KindClose || j.Kind == KindPutAway) && f.Status == Finished || j.Kind == KindRemove {
+		// A removal ends, in the same write, the turns queued before it that
+		// it leaves nothing to run in (lanes.go).
+		if j.Kind == KindRemove {
 			if err := endClosedTx(tx, j, now); err != nil {
 				return err
 			}
@@ -3780,12 +3530,12 @@ func (q *Queue) End(runnerID, attemptID string, number int, f Finish) (Job, erro
 		// Held before the end commits, and for the first finish only
 		// (folder.go, keepShown).
 		q.keepShown(j.ID, shown)
-		// A turn that ran in a copy records the copy for its WORKSPACE (one row
-		// per workspace, keyed by the workspace id), so apply and changes find
-		// the one copy every session of the workspace shares. The first turn of
-		// the workspace writes it; a later turn, in the same or an asked session,
-		// changes nothing (ON CONFLICT DO NOTHING). A turn with no workspace (a
-		// hook or legacy session) keys the row by its session, its own workspace.
+		// A turn's finish records its WORKSPACE's place (one row per workspace,
+		// keyed by the workspace id), which every session of the workspace
+		// shares. The first turn of the workspace writes it; a later turn, in the
+		// same or an asked session, changes nothing (ON CONFLICT DO NOTHING). A
+		// turn with no workspace (a hook or legacy session) keys the row by its
+		// session, its own workspace.
 		if j.Kind == KindTurn && f.Session != "" && f.Session == j.Session && f.Workspace != nil {
 			id := CopyKey(j.Spec.Workspace, f.Session)
 			w := f.Workspace
@@ -3931,7 +3681,7 @@ func (q *Queue) Workspace(team string, ws ids.WorkspaceID) (w Workspace, ok bool
 // workspace, or its session for a job with no workspace (a hook or legacy
 // session, which is its own workspace). It is the ONE door that turns a job's
 // session into its workspace id, so routing, affinity, the copy row and the
-// workspace.applied event all agree; nothing else casts a session to a
+// archive's removal all agree; nothing else casts a session to a
 // workspace. It takes a job's own recorded session, never an unvalidated id.
 func CopyKey(ws ids.WorkspaceID, session string) ids.WorkspaceID {
 	return ids.WorkspaceID(workspace.KeyOf(string(ws), session).String())
@@ -4071,9 +3821,8 @@ func cancelTx(tx *sql.Tx, team, id string, now int64) error {
 		if _, err := tx.Exec(`UPDATE jobs SET state = ?, cancel = 1, updated = ?, ended = ? WHERE id = ?`, Cancelled, now, now, id); err != nil {
 			return fmt.Errorf("queue: write job: %w", err)
 		}
-		// It ended with no finish: an apply, discard, update or close has
-		// its outcome marked due (lost.go). markOutcomeDue passes over
-		// other kinds.
+		// It ended with no finish: a removal has its outcome marked due
+		// (lost.go). markOutcomeDue passes over other kinds.
 		return markOutcomeDue(tx, id)
 	case Taken, Running:
 		_, err = tx.Exec(`UPDATE jobs SET cancel = 1, updated = ? WHERE id = ?`, now, id)
@@ -4121,69 +3870,6 @@ func (q *Queue) Closed(team string) (map[ids.WorkspaceID]time.Time, error) {
 		out[ids.WorkspaceID(id)] = fromNanos(closed)
 	}
 	return out, rows.Err()
-}
-
-// CloseSession closes a session of team: it takes no more jobs, and its
-// runner removes its workspace on a later take. A session with a job that has
-// not ended gets ErrSessionBusy. Closing it again answers the same.
-//
-// Deprecated (B14): close is retired. The API maps closed:true to Archive and
-// nothing calls this; Take no longer hands a closed session's cleanup to a
-// runner. It is kept for release, which will reuse the runner cleanup path
-// under its own guard, and for the queue tests that cover it.
-func (q *Queue) CloseSession(team string, id ids.WorkspaceID) (Workspace, error) {
-	// The copy belongs to the workspace, so closing it closes the workspace's
-	// row and refuses while any session of the workspace still has an open job.
-	// The caller passes the workspace id; a session is resolved first.
-	key := string(id)
-	var w Workspace
-	err := q.tx(func(tx *sql.Tx) error {
-		var closed sql.NullInt64
-		err := tx.QueryRow(`SELECT closed FROM copies WHERE id = ? AND team = ?`, key, team).Scan(&closed)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("queue: read workspace: %w", err)
-		}
-		if !closed.Valid {
-			var open int
-			if err := tx.QueryRow(`SELECT COUNT(*) FROM jobs WHERE team = ? AND state IN ('queued','taken','running')
-				AND `+jobWorkspace+` = ?`, team, key).Scan(&open); err != nil {
-				return fmt.Errorf("queue: count jobs: %w", err)
-			}
-			if open > 0 {
-				return ErrSessionBusy
-			}
-			if _, err := tx.Exec(`UPDATE copies SET closed = ? WHERE id = ?`, nanos(q.now()), key); err != nil {
-				return fmt.Errorf("queue: write workspace: %w", err)
-			}
-		}
-		w, err = scanWorkspace(tx.QueryRow(`SELECT `+workspaceCols+` FROM copies WHERE id = ?`, key))
-		return err
-	})
-	if err == nil {
-		q.wake() // its runner has a cleanup to take
-	}
-	return w, err
-}
-
-// Removed records that the runner dealt with a closed session's workspace:
-// removed it, or, with removalErr, could not.
-func (q *Queue) Removed(runnerID, session, removalErr string) error {
-	res, err := q.db.Exec(`UPDATE copies SET removed = ?, removal_error = ? WHERE id = ? AND `+copyHeldByID("copies")+` AND closed IS NOT NULL AND removed IS NULL`,
-		nanos(q.now()), removalErr, session, runnerID)
-	if err != nil {
-		return fmt.Errorf("queue: write session: %w", err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		var one int
-		err := q.db.QueryRow(`SELECT 1 FROM copies WHERE id = ? AND `+copyHeldByID("copies")+` AND removed IS NOT NULL`, session, runnerID).Scan(&one)
-		if err != nil {
-			return ErrNotFound
-		}
-	}
-	return nil
 }
 
 // B15: Review, ReviewAs and review retired. A review is a normal turn asked

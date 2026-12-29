@@ -250,7 +250,7 @@ func (x *autoEnv) finish(t *testing.T, j queue.Job, reply, why string) {
 		ok := false
 		for _, lane := range []queue.Lane{queue.LaneInteractive, queue.LaneDelegated} {
 			var err error
-			if got, a, ok, _, err = x.q.Take(x.runner, time.Hour, lane); err != nil {
+			if got, a, ok, err = x.q.Take(x.runner, time.Hour, lane); err != nil {
 				t.Fatal(err)
 			} else if ok {
 				break

@@ -34,7 +34,6 @@ func open(t *testing.T) (*Queue, *clock) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { q.Close() })
-	withRecord(t, q)
 	return q, c
 }
 
@@ -99,7 +98,7 @@ func take(t *testing.T, q *Queue, r Runner) (Job, Attempt) {
 // takeFolder is take of a folder job, in one of the runner's folder places.
 func takeFolder(t *testing.T, q *Queue, r Runner) (Job, Attempt) {
 	t.Helper()
-	j, a, ok, _, err := q.Take(r.ID, lease, LaneFolders)
+	j, a, ok, err := q.Take(r.ID, lease, LaneFolders)
 	if err != nil || !ok {
 		t.Fatalf("take a folder job: ok %v err %v", ok, err)
 	}
@@ -158,11 +157,11 @@ func takeAny(q *Queue, r Runner) (Attempt, bool, error) {
 // takeEither takes the next job of the interactive lane, or else of the
 // delegated one, as a runner's two turn takes would between them.
 func takeEither(q *Queue, r Runner) (Job, Attempt, bool, error) {
-	j, a, ok, _, err := q.Take(r.ID, lease, LaneInteractive)
+	j, a, ok, err := q.Take(r.ID, lease, LaneInteractive)
 	if err != nil || ok {
 		return j, a, ok, err
 	}
-	j, a, ok, _, err = q.Take(r.ID, lease, LaneDelegated)
+	j, a, ok, err = q.Take(r.ID, lease, LaneDelegated)
 	return j, a, ok, err
 }
 
@@ -512,7 +511,7 @@ func TestCreateIdempotent(t *testing.T) {
 	if _, _, err := q.Create(DefaultTeam, KindTurn, "k1", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "other"}, Links{}); !errors.Is(err, ErrKeyConflict) {
 		t.Fatalf("other fields: %v", err)
 	}
-	if _, _, err := q.Create(DefaultTeam, KindApply, "k1", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi"}, Links{}); !errors.Is(err, ErrKeyConflict) {
+	if _, _, err := q.Create(DefaultTeam, KindFolder, "k1", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi"}, Links{}); !errors.Is(err, ErrKeyConflict) {
 		t.Fatalf("other kind: %v", err)
 	}
 	list, err := q.List(DefaultTeam, Filter{}, 10)
@@ -538,10 +537,8 @@ func TestEventsAfterLeaseNotCurrent(t *testing.T) {
 }
 
 // A session's first job ties the session to its runner. Its later jobs go to
-// that runner only, with the workspace. CloseSession refuses while a job of it
-// is open, then marks it closed so it takes no more jobs. Close is retired
-// (B14): it no longer hands the runner a cleanup, so a session closed before
-// the upgrade keeps its copy -- removal is reached only through release later.
+// that runner only, with the workspace. One a release before 0.4 closed
+// takes no more jobs, and nothing of it is removed.
 func TestSessionAffinityAndClose(t *testing.T) {
 	q, _ := open(t)
 	a, b := runner(t, q, 2), runner(t, q, 2)
@@ -550,7 +547,7 @@ func TestSessionAffinityAndClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, att, ok, _, err := q.Take(a.ID, lease, LaneInteractive)
+	_, att, ok, err := q.Take(a.ID, lease, LaneInteractive)
 	if err != nil || !ok || att.Job != first.ID {
 		t.Fatalf("take: %v %v", ok, err)
 	}
@@ -563,15 +560,12 @@ func TestSessionAffinityAndClose(t *testing.T) {
 		t.Fatalf("first: %+v %v", done.Workspace, err)
 	}
 	next, _, _ := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Session: ids.SessionID(s1), Prompt: "two"}, Links{})
-	if _, _, ok, _, _ := q.Take(b.ID, lease, LaneInteractive); ok {
+	if _, _, ok, _ := q.Take(b.ID, lease, LaneInteractive); ok {
 		t.Fatal("another runner took the session's job")
 	}
-	j, att2, ok, _, err := q.Take(a.ID, lease, LaneInteractive)
+	j, att2, ok, err := q.Take(a.ID, lease, LaneInteractive)
 	if err != nil || !ok || j.ID != next.ID || j.Workspace == nil || j.Workspace.Folder != "/w/job_1" {
 		t.Fatalf("the session's runner: %+v %v %v", j.Workspace, ok, err)
-	}
-	if _, err := q.CloseSession(DefaultTeam, ids.WorkspaceID(s1)); !errors.Is(err, ErrSessionBusy) {
-		t.Fatalf("close while a job is open: %v", err)
 	}
 	if _, _, err := q.Start(a.ID, att2.ID, 1, lease); err != nil {
 		t.Fatal(err)
@@ -581,26 +575,15 @@ func TestSessionAffinityAndClose(t *testing.T) {
 		Workspace: &Workspace{Kind: WorkspaceFolder, Folder: "/elsewhere"}}); err != nil {
 		t.Fatal(err)
 	}
-	w, err := q.CloseSession(DefaultTeam, ids.WorkspaceID(s1))
-	if err != nil || w.Closed == nil || w.Folder != "/w/job_1" {
-		t.Fatalf("close: %+v %v", w, err)
+	if _, err := q.db.Exec(`UPDATE copies SET closed = 1 WHERE id = ?`, s1); err != nil {
+		t.Fatal(err)
 	}
 	if _, _, err := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Session: ids.SessionID(s1), Prompt: "three"}, Links{}); !errors.Is(err, ErrSessionClosed) {
 		t.Fatalf("a job for a closed session: %v", err)
 	}
-	// Take hands no cleanup, to this runner or any other.
-	if _, _, _, c, err := q.Take(b.ID, lease, LaneInteractive); err != nil || c != nil {
-		t.Fatalf("another runner got a cleanup: %+v %v", c, err)
-	}
-	if _, _, _, c, err := q.Take(a.ID, lease, LaneInteractive); err != nil || c != nil {
-		t.Fatalf("the session's runner got a cleanup: %+v %v", c, err)
-	}
 	list, _ := q.Sessions(DefaultTeam, 10)
 	if len(list) != 1 || list[0].Closed == nil || list[0].Removed != nil {
 		t.Fatalf("the closed session: %+v", list)
-	}
-	if _, err := q.CloseSession("team_other", ids.WorkspaceID(s1)); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("another team's close: %v", err)
 	}
 }
 
@@ -609,7 +592,7 @@ func TestUnknownSessionAnyRunner(t *testing.T) {
 	q, _ := open(t)
 	r := runner(t, q, 1)
 	j, _, _ := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Session: "outside", Prompt: "x"}, Links{})
-	got, _, ok, _, err := q.Take(r.ID, lease, LaneInteractive)
+	got, _, ok, err := q.Take(r.ID, lease, LaneInteractive)
 	if err != nil || !ok || got.ID != j.ID || got.Workspace != nil {
 		t.Fatalf("%+v %v %v", got, ok, err)
 	}

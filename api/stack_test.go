@@ -188,7 +188,7 @@ func stackEnv(t *testing.T, s stack) *env {
 		q.Close()
 		st.Close()
 	})
-	e := &env{srv: srv, api: a, store: st, port: port, q: q, eng: eng, fr: fr, workdir: filepath.Join(dir, "sessions"), runs: true, away: away}
+	e := &env{srv: srv, api: a, store: st, port: port, q: q, eng: eng, fr: fr, jobsDB: filepath.Join(dir, "jobs.db"), workdir: filepath.Join(dir, "sessions"), runs: true, away: away}
 	// The runner's first report is the last event the stack writes of its
 	// own. A test that began before it saw one event more than it made
 	// (TestGetTurn, 2026-12-23).

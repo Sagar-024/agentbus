@@ -60,7 +60,7 @@ func startedOn(t *testing.T, e *env, runner, turn string) {
 func startedIn(t *testing.T, e *env, runner, turn string, lane queue.Lane) {
 	t.Helper()
 	for {
-		j, a, ok, _, err := e.q.Take(runner, time.Minute, lane)
+		j, a, ok, err := e.q.Take(runner, time.Minute, lane)
 		if err != nil || !ok {
 			t.Fatalf("take: %v %v, before turn %s started", ok, err, turn)
 		}

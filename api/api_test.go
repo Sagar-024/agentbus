@@ -45,6 +45,8 @@ type env struct {
 	// pre-registers a folder in it and sends the turn by folder_ref, so a
 	// queued turn waits for a runner, not for a folder job no one takes.
 	fr *folders.Registry
+	// jobsDB is the queue's file (newJobsEnv, stackEnv).
+	jobsDB string
 	// workdir is the runner's folder for copies.
 	workdir string
 	// reporter is a runner row that reports fr's folders at once

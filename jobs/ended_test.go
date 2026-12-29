@@ -37,7 +37,7 @@ func endTurn(t *testing.T, q *queue.Queue, r queue.Runner, status, reason string
 	if _, _, err := q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi"}, queue.Links{}); err != nil {
 		t.Fatal(err)
 	}
-	jb, a, ok, _, err := q.Take(r.ID, testLease, queue.LaneInteractive)
+	jb, a, ok, err := q.Take(r.ID, testLease, queue.LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: ok=%v err=%v", ok, err)
 	}
@@ -275,7 +275,7 @@ func TestTurnEndedCarriesEndNumber(t *testing.T) {
 	if _, _, err := q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "again", Session: ids.SessionID(session)}, queue.Links{}); err != nil {
 		t.Fatal(err)
 	}
-	jb, a, ok, _, err := q.Take(r.ID, testLease, queue.LaneInteractive)
+	jb, a, ok, err := q.Take(r.ID, testLease, queue.LaneInteractive)
 	if err != nil || !ok || jb.ID != first.ID {
 		t.Fatalf("take: %s ok=%v err=%v", jb.ID, ok, err)
 	}

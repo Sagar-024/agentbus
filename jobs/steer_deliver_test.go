@@ -49,7 +49,7 @@ func TestSteerDeliversToAnAskerOnlyAsATurn(t *testing.T) {
 				var ok bool
 				var err error
 				for range 3 {
-					if jb, at, ok, _, err = q.Take(r.ID, testLease, queue.LaneInteractive); err != nil || !ok || jb.ID == j.ID {
+					if jb, at, ok, err = q.Take(r.ID, testLease, queue.LaneInteractive); err != nil || !ok || jb.ID == j.ID {
 						break
 					}
 				}

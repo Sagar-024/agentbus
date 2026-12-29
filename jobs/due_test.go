@@ -330,7 +330,7 @@ func TestHiddenMessageIsAskedOnlyOnceItShows(t *testing.T) {
 			r := newRunner(t, q)
 			take := func(want string) queue.Attempt {
 				t.Helper()
-				j, a, ok, _, err := q.Take(r.ID, testLease, queue.LaneInteractive)
+				j, a, ok, err := q.Take(r.ID, testLease, queue.LaneInteractive)
 				if err != nil || !ok || j.ID != want {
 					t.Fatalf("take: %s %v %v, want %s", j.ID, ok, err, want)
 				}
@@ -621,7 +621,7 @@ func TestAskOfAMessageIsWhenItWasFirstTaken(t *testing.T) {
 			t.Fatal(err)
 		}
 		at := clock.now()
-		j, a, ok, _, err := e.q.Take(r.ID, testLease, queue.LaneInteractive)
+		j, a, ok, err := e.q.Take(r.ID, testLease, queue.LaneInteractive)
 		if err != nil || !ok || j.ID != want {
 			t.Fatalf("take: %s %v %v, want %s", j.ID, ok, err, want)
 		}

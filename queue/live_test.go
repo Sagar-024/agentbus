@@ -6,12 +6,9 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/staysup/agentbus/applied"
-	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/testwait"
 )
@@ -124,74 +121,44 @@ func TestStoppedCoordinatorsBuilderStillDelivers(t *testing.T) {
 	}
 }
 
-// A job is used when it is taken (live.go): a queued apply a key asked for,
-// that key revoked before a runner takes it, never runs. The take ends it,
-// cancelled with reason revoked, and hands the runner nothing (found in
-// review, 2026-12-12).
-func TestQueuedApplyOfARevokedKeyNeverRuns(t *testing.T) {
+// A queued job a revoked key asked for never runs, in the folders lane too: the
+// take ends it, cancelled with reason revoked.
+func TestQueuedFolderJobOfARevokedKeyNeverRuns(t *testing.T) {
 	q, _ := open(t)
-	now := time.Unix(1_800_000_000, 0)
-	k, err := q.CreateKey(DefaultTeam, "leaked", policy.Spec{}, nil, "h-leaked", now)
+	k, err := q.CreateKey(DefaultTeam, "leaked", policy.Spec{}, nil, "h-leaked", time.Unix(1_800_000_000, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conA})
-	makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA, Isolate: true})
-	a := runJob(t, q, r, Result{Changeset: hexOf('1'), Checkpoint: "cp1"})
-	apply, _, err := q.ApplyAs(DefaultTeam, a.Turn, &By{Kind: "person", KeyID: k.ID, KeyName: k.Name})
+	check, _, err := q.RegisterFolder(DefaultTeam, FolderRequest{Machine: conA, Paths: []string{"/x"}, By: &By{Kind: "person", KeyID: k.ID, KeyName: k.Name}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := q.RevokeKey(DefaultTeam, k.ID); err != nil {
 		t.Fatal(err)
 	}
-	if j, _, ok, _, err := q.Take(r.ID, lease, LaneFolders); err != nil || ok {
+	if j, _, ok, err := q.Take(r.ID, lease, LaneFolders); err != nil || ok {
 		t.Fatalf("a take after the key was revoked: %s %v %v, want nothing", j.ID, ok, err)
 	}
-	if j := get(t, q, apply.ID); j.State != Cancelled || j.Reason != ReasonRevoked {
-		t.Errorf("the apply: %s %q, want cancelled, revoked", j.State, j.Reason)
-	}
-	// It ended with no finish, so control writes its outcome: the outcome
-	// URL its 202 named would otherwise answer 404 for good (found in
-	// review of slice 1, 2026-12-12).
-	if !outcomeDue(t, q, apply.ID) {
-		t.Error("the revoked apply's outcome is not due")
+	if j := get(t, q, check.ID); j.State != Cancelled || j.Reason != ReasonRevoked {
+		t.Errorf("the folder job: %s %q, want cancelled, revoked", j.State, j.Reason)
 	}
 }
 
-// A queued apply, discard, update or close that is stopped before a runner
-// takes it ends with no finish: its outcome is marked due in the same
-// transaction, so control writes it and the outcome URL its 202 named
-// answers. A queued turn has no outcome to write.
-func TestStoppedQueuedWorkspaceJobOutcomeDue(t *testing.T) {
+// A queued removal stopped before a runner takes it ends with no finish: its
+// outcome is marked due in the same transaction, so control writes it. A queued
+// turn has no outcome to write.
+func TestStoppedQueuedRemovalOutcomeDue(t *testing.T) {
 	q, _ := open(t)
-	r := capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conA})
-	makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA, Isolate: true})
-	a := runJob(t, q, r, Result{Changeset: hexOf('1'), Checkpoint: "cp1"})
-	apply, _, err := q.ApplyAs(DefaultTeam, a.Turn, nil)
-	if err != nil {
+	capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conA})
+	rm := barrier(t, q, "ws_1", nil)
+	if _, err := q.Cancel(DefaultTeam, rm.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.Cancel(DefaultTeam, apply.ID); err != nil {
-		t.Fatal(err)
+	if j := get(t, q, rm.ID); j.State != Cancelled || !outcomeDue(t, q, rm.ID) {
+		t.Errorf("the stopped removal: %s, its outcome due %v; want cancelled, due", j.State, outcomeDue(t, q, rm.ID))
 	}
-	if j := get(t, q, apply.ID); j.State != Cancelled {
-		t.Fatalf("the apply: %s, want cancelled", j.State)
-	}
-	if !outcomeDue(t, q, apply.ID) {
-		t.Error("the stopped apply's outcome is not due")
-	}
-	d, _, err := q.Discard(DefaultTeam, ids.WorkspaceID(a.Session), conA, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := q.Cancel(DefaultTeam, d.ID); err != nil {
-		t.Fatal(err)
-	}
-	if !outcomeDue(t, q, d.ID) {
-		t.Error("the stopped discard's outcome is not due")
-	}
-	turn := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA, Isolate: true})
+	turn := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
 	if _, err := q.Cancel(DefaultTeam, turn.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -332,14 +299,6 @@ func TestQueueWritesRefuseRevokedChain(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { q.Close() })
-	appliedByWS := map[ids.WorkspaceID]applied.State{}
-	q.ReadAppliedWith(func(ws ids.WorkspaceID) (applied.State, error) {
-		if st, ok := appliedByWS[ws]; ok {
-			return st, nil
-		}
-		return applied.State{Mark: -1}, nil
-	})
-
 	root, err := q.CreateKey(DefaultTeam, "root", policy.Spec{}, nil, "h-root", now)
 	if err != nil {
 		t.Fatal(err)
@@ -368,34 +327,7 @@ func TestQueueWritesRefuseRevokedChain(t *testing.T) {
 	if _, err := q.SetTurnsAtOnce(DefaultTeam, r.MachineID(), &two); err != nil {
 		t.Fatal(err)
 	}
-	// Finish one isolated turn on wsPreview so PreviewBy reaches q.create.
-	const wsPreview = ids.WorkspaceID("ws_preview00000001")
-	prevTurn, err := oldJob(q,
-		Spec{Session: "s_prev", Workspace: wsPreview, FolderRef: ref, Machine: machine, Harness: "claude", AgentID: "claude", AgentBox: "asker", Prompt: "prev", Isolate: true},
-		Links{KeyID: beside.ID, KeyName: beside.Name})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, prevAt := take(t, q, r)
-	if _, _, err := q.Start(r.ID, prevAt.ID, prevAt.Number, lease); err != nil {
-		t.Fatal(err)
-	}
-	cs := strings.Repeat("a", 64)
-	if _, err := q.End(r.ID, prevAt.ID, prevAt.Number, Finish{
-		Status:    Finished,
-		Session:   "s_prev",
-		Result:    []byte(`{"changeset":"` + cs + `","checkpoint":"cp1"}`),
-		Workspace: &Workspace{Kind: WorkspaceCopy, FolderRef: ref},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	var pf applied.Fold
-	pf.Started(prevTurn.Turn)
-	pf.Changed(prevTurn.Turn, cs, "cp1")
-	appliedByWS[wsPreview] = pf.State()
-
-	// Start an isolated running turn under child so AskUpdate reaches its in-tx
-	// live(tx) check while the turn is running.
+	// Start a running turn under child.
 	turnJob, err := oldJob(q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: ref, Machine: machine, Prompt: "run", Isolate: true}, Links{KeyID: child.ID, KeyName: child.Name})
 	if err != nil {
 		t.Fatal(err)
@@ -426,7 +358,7 @@ func TestQueueWritesRefuseRevokedChain(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Seed ended+cancelled preview, home, and processes jobs BEFORE revoking
+	// Seed ended+cancelled home and processes jobs BEFORE revoking
 	// root so we verify a refused call does not delete eligible old jobs.
 	seedCancelled := func(kind string, makeJob func() (Job, error)) string {
 		t.Helper()
@@ -439,10 +371,6 @@ func TestQueueWritesRefuseRevokedChain(t *testing.T) {
 		}
 		return j.ID
 	}
-	oldPreviewID := seedCancelled(KindPreview, func() (Job, error) {
-		j, _, _, err := q.PreviewBy(DefaultTeam, wsPreview, nil)
-		return j, err
-	})
 	oldHomeID := seedCancelled(KindHome, func() (Job, error) {
 		return q.AskHomeBy(DefaultTeam, machine, nil)
 	})
@@ -508,9 +436,6 @@ func TestQueueWritesRefuseRevokedChain(t *testing.T) {
 	if _, _, err := q.RegisterFolder(DefaultTeam, FolderRequest{Machine: machine, Paths: []string{"/tmp"}, By: revBy}); !errors.Is(err, ErrTreeRevoked) {
 		t.Errorf("RegisterFolder: %v, want ErrTreeRevoked", err)
 	}
-	if _, _, _, err := q.PreviewBy(DefaultTeam, wsPreview, revBy); !errors.Is(err, ErrTreeRevoked) {
-		t.Errorf("PreviewBy: %v, want ErrTreeRevoked", err)
-	}
 	if _, err := q.AskHomeBy(DefaultTeam, machine, revBy); !errors.Is(err, ErrTreeRevoked) {
 		t.Errorf("AskHomeBy: %v, want ErrTreeRevoked", err)
 	}
@@ -524,7 +449,6 @@ func TestQueueWritesRefuseRevokedChain(t *testing.T) {
 		kind string
 		id   string
 	}{
-		{KindPreview, oldPreviewID},
 		{KindHome, oldHomeID},
 		{KindProcesses, oldProcsID},
 	} {
@@ -533,11 +457,8 @@ func TestQueueWritesRefuseRevokedChain(t *testing.T) {
 			t.Errorf("jobs of kind %s after refused create: %+v (err=%v), want intact old job %s", tc.kind, got, err, tc.id)
 		}
 	}
-	// The turn that runs under the revoked key finishes, so its own calls
-	// keep working, but it starts nothing new.
-	if err := q.AskUpdate(DefaultTeam, turnJob.Turn, nil); err != nil {
-		t.Errorf("the running turn's AskUpdate: %v, want taken", err)
-	}
+	// The turn that runs under the revoked key finishes, but it starts nothing
+	// new.
 	if _, _, err := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "ask"},
 		Links{Chain: &Chain{Root: turnJob.Session, Depth: 1, By: turnJob.Turn}}); !errors.Is(err, ErrTreeRevoked) {
 		t.Errorf("the running turn's ask: %v, want refused", err)
@@ -545,11 +466,6 @@ func TestQueueWritesRefuseRevokedChain(t *testing.T) {
 
 	// Live caller (beside) still cleans up the old ended+cancelled jobs and creates new ones.
 	liveBy := &By{Kind: "person", KeyID: beside.ID}
-	if j, _, _, err := q.PreviewBy(DefaultTeam, wsPreview, liveBy); err != nil {
-		t.Errorf("live PreviewBy: %v", err)
-	} else if got, err := q.List(DefaultTeam, Filter{Kind: KindPreview}, 10); err != nil || len(got) != 1 || got[0].ID != j.ID {
-		t.Errorf("preview jobs after live PreviewBy: %+v %v, want only new %s", got, err, j.ID)
-	}
 	if j, err := q.AskHomeBy(DefaultTeam, machine, liveBy); err != nil {
 		t.Errorf("live AskHomeBy: %v", err)
 	} else if got, err := q.List(DefaultTeam, Filter{Kind: KindHome}, 10); err != nil || len(got) != 1 || got[0].ID != j.ID {
@@ -570,14 +486,12 @@ func TestQueueWritesRefuseRevokedChain(t *testing.T) {
 		name, kind string
 		ask        func() (Job, error)
 	}{
-		{"PreviewBy", KindPreview, func() (Job, error) { j, _, _, err := q.PreviewBy(DefaultTeam, wsPreview, byTurn); return j, err }},
 		{"AskHomeBy", KindHome, func() (Job, error) { return q.AskHomeBy(DefaultTeam, machine, byTurn) }},
 		{"AskProcessesBy", KindProcesses, func() (Job, error) { return q.AskProcessesBy(DefaultTeam, machine, turnJob.Turn, byTurn) }},
 		{"RegisterFolder", KindFolder, func() (Job, error) {
 			j, _, err := q.RegisterFolder(DefaultTeam, FolderRequest{Machine: machine, Paths: []string{"/tmp"}, By: byTurn})
 			return j, err
 		}},
-		{"ApplyWorkspace", KindApply, func() (Job, error) { j, _, err := q.ApplyWorkspace(DefaultTeam, wsPreview, "", byTurn); return j, err }},
 	}
 	idsOf := func(kind string) (out []string) {
 		t.Helper()
@@ -590,7 +504,7 @@ func TestQueueWritesRefuseRevokedChain(t *testing.T) {
 		}
 		return out
 	}
-	for _, c := range jobs[:4] { // the apply would keep the next one waiting
+	for _, c := range jobs {
 		j, err := c.ask()
 		if err != nil {
 			t.Fatalf("%s by a turn whose agent's key works: %v", c.name, err)
@@ -657,7 +571,7 @@ func TestAHeldNoteIsHeldToItsKeys(t *testing.T) {
 			if _, err := q.End(r.ID, at.ID, at.Number, firstEnd(a, Finish{Status: Finished})); err != nil {
 				t.Fatal(err)
 			}
-			j, _, ok, _, err := q.Take(r.ID, lease, LaneInteractive)
+			j, _, ok, err := q.Take(r.ID, lease, LaneInteractive)
 			if err != nil || ok {
 				t.Fatalf("a take after the turn ended: %s %v %v, want none", j.ID, ok, err)
 			}

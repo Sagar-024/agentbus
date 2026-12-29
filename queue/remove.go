@@ -293,17 +293,6 @@ func (q *Queue) machineLive(team, machine string) (bool, error) {
 	return live, nil
 }
 
-// copyGone is, in SQL, that the ended job of alias a left its workspace with no
-// copy: a close or put-away that finished and did not keep it, or a removal
-// of the copy that says so (Result.CopyGone), however the rest of it ended.
-// Control's own spec says whether a removal takes the copy, so a runner's
-// answer closes no workspace it was not asked to.
-func copyGone(a string) string {
-	return `(` + a + `.kind IN ('close', 'put_away') AND ` + a + `.state = 'finished' AND COALESCE(json_extract(` + a + `.result, '$.kept'), '') = ''
-		OR ` + a + `.kind = '` + KindRemove + `' AND json_extract(` + a + `.spec, '$.remove.copy') = 1
-			AND json_extract(` + a + `.result, '$.copy_gone') = 1)`
-}
-
 // Why a turn ends that a full disk held while the removal of what it would run
 // in went first (heldForDisk, endClosedTx): it is older than the decision, so
 // it never makes that again.
@@ -316,21 +305,14 @@ const (
 //
 //   - an agent's home: every turn of the agent that has not ended, in any
 //     workspace, unless a full disk holds it. A removed agent gets no new
-//     ones, and a held one ends with the removal (endClosedTx);
-//   - a copy: a turn that makes its own workspace from this copy (Spec.Fork)
-//     and has not made it yet, unless a full disk holds that turn, which the
-//     removal may free.
+//     ones, and a held one ends with the removal (endClosedTx).
 //
 // And a turn waits while its agent's home is being removed: only one that was
 // held can be left then, and it ends with the removal.
 var removeTake = `(j.kind = 'turn' AND NOT EXISTS (SELECT 1 FROM jobs rr WHERE rr.team = j.team AND rr.kind = '` + KindRemove + `' AND rr.state IN ('taken','running')
 		AND json_extract(rr.spec, '$.remove.agent') = json_extract(j.spec, '$.agent_id'))) OR j.kind NOT IN ('turn', '` + KindRemove + `') OR (j.kind = '` + KindRemove + `' AND
 	NOT EXISTS (SELECT 1 FROM jobs ra WHERE ra.team = j.team AND ra.kind = 'turn' AND ra.ended IS NULL
-		AND json_extract(ra.spec, '$.agent_id') = json_extract(j.spec, '$.remove.agent') AND NOT ` + heldForDisk("ra") + `)
-	AND NOT EXISTS (SELECT 1 FROM jobs rf WHERE rf.team = j.team AND rf.kind = 'turn' AND rf.ended IS NULL
-		AND json_extract(j.spec, '$.remove.copy') = 1 AND json_extract(rf.spec, '$.fork.workspace') = ` + jobCopyKey("j") + `
-		AND NOT EXISTS (SELECT 1 FROM copies rc WHERE rc.id = ` + jobCopyKey("rf") + ` AND rc.team = rf.team)
-		AND NOT ` + heldForDisk("rf") + `))`
+		AND json_extract(ra.spec, '$.agent_id') = json_extract(j.spec, '$.remove.agent') AND NOT ` + heldForDisk("ra") + `))`
 
 // endRemovalsTx ends every queued remove job of a machine that was removed: no
 // runner will take it. Its outcome is due, so the record says so.

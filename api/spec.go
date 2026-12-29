@@ -923,7 +923,7 @@ const runnerIntro = "How a runner, the one program of each machine, talks to con
 	"A runner keeps each turn's end in `finishes/` until control has answered it, and its record goes before its finish. " +
 	"Control alone decides when a turn ended, and how: a finish it took, or an attempt its sweep found lost, is recorded once as the job's state and as the record's `turn.ended`. " +
 	"A runner control does not hear for longer than the lease ends its turn `runner_lost`; the runner stops the agent when it next reaches control and sends nothing more for it. " +
-	"Within a copy every attempt waits for every earlier one, except that a turn passes an earlier command (`run_command`); a discard, update or close waits for everything earlier. " +
+	"Within a workspace every attempt waits for every earlier one, except that a turn passes an earlier command (`run_command`); a removal waits for everything earlier. " +
 	"A session whose first turn ends without an accepted finish is ended: a turn already queued behind it ends, and a new one gets 409, `the session is ended; start a new session`.\n\n" +
 	"**Errors.** Errors are JSON, `{\"error\": \"...\"}`, in fixed wording that never quotes the request. 400 a bad body or a protocol of another version; 401 a missing or wrong token; 403 a blob that is not of the runner's own jobs; " +
 	"404 no such attempt for this runner; 409 a stale attempt, a second finish with another result, or an events gap (`next`); 429 too many sign-ins waiting; 503 the service could not answer yet (a finish being ended, settings that cannot be used)."

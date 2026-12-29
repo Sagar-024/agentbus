@@ -38,7 +38,7 @@ func TestTurnGrantModeIsTheJobs(t *testing.T) {
 		}
 	}
 	// A job that is no turn gives no mode, so no grant of it is Direct.
-	if m := queue.TurnMode(queue.KindApply, queue.Spec{Folder: "/x"}); m != "" {
+	if m := queue.TurnMode(queue.KindFolder, queue.Spec{Folder: "/x"}); m != "" {
 		t.Errorf("an apply job's mode %q, want none", m)
 	}
 }

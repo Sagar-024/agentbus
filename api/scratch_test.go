@@ -111,7 +111,7 @@ func TestARowWithNoFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	j, a, ok, _, err := q.Take(r.ID, time.Minute, queue.LaneInteractive)
+	j, a, ok, err := q.Take(r.ID, time.Minute, queue.LaneInteractive)
 	if err != nil || !ok || j.Turn != st.Turn {
 		t.Fatalf("take: %+v %v", j, err)
 	}

@@ -19,7 +19,7 @@ package queue
 // turn not yet ended is a turn job, queued as any message is, and also a
 // note that names that job (addSteer), with who sent it and the message's
 // id. A running turn is given that note only when it runs on the same agent
-// as the message, and no discard, update, close or put-away of the workspace
+// as the message, and no removal in the workspace
 // waits between the two (pendingNotes, givenSQL); the agent then decides what
 // to do with it.
 // One rule makes the message reach an agent once, never twice:
@@ -231,13 +231,12 @@ const sameAgentSQL = `COALESCE(json_extract(nj.spec, '$.agent_id'), '') = ? AND 
 // givenSQL is the whole test a message's job nj passes to be given to a
 // running turn: sameAgentSQL, and no barrier of its workspace's lane before
 // it (barriersBefore). A barrier still queued waits behind the running turn,
-// so a message made after it would pass it as a note: the turn before a
-// discard would act on a message sent after the discard, which then drops
-// that work. Such a message waits for the barrier, as its turn does, and
+// so a message made after it would pass it as a note: the turn before an
+// archive's removal would act on a message sent after it. Such a message waits for the barrier, as its turn does, and
 // runs after it.
 //
 // A note of alias n that the turn already holds a claim on stays its to
-// give, whatever has come due since (a put-away made before the message):
+// give, whatever has come due since (a removal made before the message):
 // the claim was made while no barrier stood before the message, and a call
 // the vendor refused may carry the note again. Refusing the turn its own
 // claim would have its runner drop a note control still counts as claimed.
@@ -575,8 +574,7 @@ var ErrClaimed = errors.New("queue: the message's note is being given to the wor
 // note its turn may be given (pendingNotes), or one it claimed before. A
 // note of AgentBus's own needs no claim. The runner gives only the notes
 // claimed, and drops the rest: their message was cancelled, runs as a turn
-// of its own, waits behind a barrier of its workspace (a put-away that
-// came due ends kept at the next take, and the note is offered again), or
+// of its own, waits behind a barrier of its workspace, or
 // traces back to a revoked key (noteLive). That last one is refused even to
 // the turn that claimed it before the revoke: its claim stays, to be settled
 // at the turn's end as any claim is, but no call carries the note again.

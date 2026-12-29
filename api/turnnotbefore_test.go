@@ -67,7 +67,7 @@ func TestQueuedTurnSaysItsStartTime(t *testing.T) {
 	// not be reached, and answers it and the turn that continues it.
 	failOnVendor := func() (failed, next queue.Job) {
 		t.Helper()
-		j, a, ok, _, err := e.q.Take(r.ID, time.Hour, queue.LaneInteractive)
+		j, a, ok, err := e.q.Take(r.ID, time.Hour, queue.LaneInteractive)
 		if err != nil || !ok {
 			t.Fatalf("take: %v %v", ok, err)
 		}

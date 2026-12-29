@@ -1,6 +1,8 @@
 package queue
 
-import "testing"
+import (
+	"testing"
+)
 
 // Every turn runs in the Copy wall, one whose job says nothing of the box too,
 // but one in the folder as it is that asks for none.
@@ -17,7 +19,7 @@ func TestWallOf(t *testing.T) {
 		{"a copy keeps its box", KindTurn, Spec{Folder: "/x", Isolate: true, AgentBox: "none"}, WallCopy},
 		{"a worktree keeps its box", KindTurn, Spec{RepoRef: "fld_0123456789abcdef", AgentBox: "none"}, WallCopy},
 		{"copy", KindTurn, Spec{Folder: "/x", Isolate: true}, WallCopy},
-		{"not a turn", KindPutAway, Spec{Isolate: true}, ""},
+		{"not a turn", KindRemove, Spec{Isolate: true}, ""},
 	} {
 		if got := WallOf(tc.kind, tc.spec); got != tc.want {
 			t.Errorf("%s: wall %q, want %q", tc.name, got, tc.want)
@@ -40,7 +42,7 @@ func TestStoredSandboxJobIsCopy(t *testing.T) {
 	if got := takes(t, q, old); got != "" {
 		t.Fatalf("a runner that reported no wall took %s", got)
 	}
-	got, _, ok, _, err := q.Take(r.ID, lease, laneOf(false))
+	got, _, ok, err := q.Take(r.ID, lease, laneOf(false))
 	if err != nil || !ok || got.ID != j.ID {
 		t.Fatalf("the runner with the Copy wall took %q %v %v, want %s", got.ID, ok, err, j.ID)
 	}

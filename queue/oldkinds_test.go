@@ -76,3 +76,16 @@ func TestOldKindsEndAtTheStart(t *testing.T) {
 		t.Errorf("the one that ran: %s %s (%v), want it failed, its runner lost", j.State, j.Reason, err)
 	}
 }
+
+// An outcome a release before 0.7.7 left due for a job of a copy is not control's
+// to write any more: it never comes back on a tick.
+func TestAnOldOutcomeDueIsPassedOver(t *testing.T) {
+	q, _ := open(t)
+	if _, err := q.db.Exec(`INSERT INTO jobs(id, team, kind, state, request_hash, spec, links, result, created, updated, ended)
+		VALUES('job_old', ?, 'apply', 'failed', 'h', '{}', '{"applies_turn":"t_1"}', '{"outcome_due":true}', 1, 1, 1)`, DefaultTeam); err != nil {
+		t.Fatal(err)
+	}
+	if due, err := q.OutcomesDue(nil, 10); err != nil || len(due) != 0 {
+		t.Fatalf("due: %+v %v, want none", due, err)
+	}
+}

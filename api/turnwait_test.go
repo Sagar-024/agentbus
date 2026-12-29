@@ -170,7 +170,7 @@ func TestTurnWaitFromSentToItsJobsEnd(t *testing.T) {
 	}
 	got := waitOn(e, token, made.Turn)
 	untilWaiting(t, e, 1)
-	j, at, ok, _, err := e.q.Take(r.ID, time.Hour, queue.LaneInteractive)
+	j, at, ok, err := e.q.Take(r.ID, time.Hour, queue.LaneInteractive)
 	if err != nil || !ok || j.ID != made.ID {
 		t.Fatalf("take: %v %v", ok, err)
 	}
@@ -210,7 +210,7 @@ func TestTurnWaitOnAMessageOfferedAsANote(t *testing.T) {
 	if _, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "", spec, queue.Links{}); err != nil {
 		t.Fatal(err)
 	}
-	_, at, ok, _, err := e.q.Take(r.ID, time.Hour, queue.LaneInteractive)
+	_, at, ok, err := e.q.Take(r.ID, time.Hour, queue.LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}

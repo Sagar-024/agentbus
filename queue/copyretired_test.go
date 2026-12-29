@@ -14,7 +14,7 @@ import (
 func oldCopySession(t *testing.T, q *Queue, r Runner) Job {
 	t.Helper()
 	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA, Isolate: true})
-	runJob(t, q, r, Result{Changeset: hexOf('1'), Checkpoint: "cp1"})
+	runJob(t, q, r, Result{})
 	return first
 }
 

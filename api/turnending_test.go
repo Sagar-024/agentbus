@@ -48,7 +48,7 @@ func TestAMessageSentAsATurnEndsIsTaken(t *testing.T) {
 			if code, raw := post("k-first"); code != http.StatusAccepted {
 				t.Fatalf("the first turn: %d %s", code, raw)
 			}
-			j, a, ok, _, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
+			j, a, ok, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
 			if err != nil || !ok {
 				t.Fatalf("take: %v %v", ok, err)
 			}

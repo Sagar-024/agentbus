@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +19,6 @@ import (
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/folders"
 	"github.com/staysup/agentbus/ids"
-	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/store"
 )
@@ -203,12 +203,12 @@ func TestUpRunsAJobOnItsOwnRunner(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(folder, "made.txt")); err != nil {
 		t.Fatalf("the turn did not run in the folder: %v", err)
 	}
-	if c, err := jobs.Changes(svc.store, j); err != nil || c != nil {
-		t.Fatalf("a direct turn recorded changes %+v %v, result %s", c, err, j.Result)
-	}
 	var kinds []string
 	for _, e := range runEvents(t, svc.store, res.Session) {
 		kinds = append(kinds, e.Kind)
+	}
+	if slices.Contains(kinds, string(event.TurnChanged)) {
+		t.Fatalf("a turn in the folder recorded changes: %v", kinds)
 	}
 	if len(kinds) < 4 || kinds[len(kinds)-1] != "run.ended" {
 		t.Fatalf("record of the job's session: %v", kinds)

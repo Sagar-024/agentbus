@@ -56,7 +56,6 @@ import (
 	"github.com/staysup/agentbus/adapter/gemini"
 	"github.com/staysup/agentbus/adapter/openai"
 	"github.com/staysup/agentbus/api"
-	"github.com/staysup/agentbus/blobs"
 	"github.com/staysup/agentbus/body"
 	"github.com/staysup/agentbus/brand"
 	"github.com/staysup/agentbus/connector"
@@ -637,7 +636,6 @@ type service struct {
 	saved    *agents.Store // the saved agents, with the queue; nil in a runner
 	eng      *engine.Engine
 	store    *store.Store
-	blobs    *blobs.Store // the control plane's blob store (up, server)
 	queue    *queue.Queue
 	remote   *settings.Remote  // a runner's settings: the server's
 	settings settings.Store    // the settings the built-in runner reads
@@ -807,7 +805,6 @@ func start(c config) (*service, error) {
 	// The job queue, in its own file beside the record: the record knows
 	// nothing about jobs. Opened after the store, which refuses a second
 	// service on this folder.
-	var bs *blobs.Store // the control plane's blob store (up, server)
 	var q *queue.Queue
 	var runnerJobs *jobs.Server // nil without a queue
 	closeQ := func() {
@@ -920,15 +917,6 @@ func start(c config) (*service, error) {
 			q.SetRetry(queue.RetryPolicy{First: c.retryFirst, Most: 8 * c.retryFirst, Tries: queue.DefaultRetry.Tries})
 		}
 		clk.step("keys")
-		// Every file of a snapshot or of a turn's changes goes through the
-		// control plane's blob store.
-		if bs, err = blobs.Open(filepath.Join(c.home, "blobs")); err != nil {
-			closeQ()
-			st.Close()
-			return nil, err
-		}
-		bs.Clean(time.Hour)
-		clk.step("blobs")
 		// Runners' model calls get their key here: the secret
 		// model/<name> of control's secret store, which sends each call
 		// with it (credentials.Call). Its record and log are set once the
@@ -982,7 +970,7 @@ func start(c config) (*service, error) {
 		}
 		js, err := jobs.New(jobs.Config{Queue: q, TurnKeys: turnKeys, EnrollToken: enrollToken, Version: build(debug.ReadBuildInfo()).Version,
 			Heartbeat: c.heartbeat, ProbeEvery: c.probeEvery, Agents: saved, Packages: pkgs, Settings: cfgStore,
-			Blobs: bs, Record: st, History: st, Relay: relay, Secrets: secrets})
+			Record: st, History: st, Relay: relay, Secrets: secrets})
 		if err != nil {
 			closeQ()
 			st.Close()
@@ -1426,7 +1414,7 @@ func start(c config) (*service, error) {
 		orChat.SetRewriter(chatReplay)
 	}
 	host, _, _ := net.SplitHostPort(c.listen)
-	s := &service{userHome: c.userHome, hist: hist, replays: []*replay.Replayer{claudeReplay, codexReplay, chatReplay}, addr: addr, shown: net.JoinHostPort(host, port), loopback: loopback, gws: append(gws, relayGws...), api: a, eng: eng, store: st, blobs: bs, jobsSrv: runnerJobs,
+	s := &service{userHome: c.userHome, hist: hist, replays: []*replay.Replayer{claudeReplay, codexReplay, chatReplay}, addr: addr, shown: net.JoinHostPort(host, port), loopback: loopback, gws: append(gws, relayGws...), api: a, eng: eng, store: st, jobsSrv: runnerJobs,
 		queue: q, saved: saved, remote: remote, settings: cfgStore, sdb: sdb, folders: fr, log: svcLog, notes: notes, gate: gate, versions: versions, done: make(chan error, 1),
 		newKey: newKey}
 	sdbHanded = true
@@ -1592,12 +1580,11 @@ func (s *service) sweep(svcLog *logfile.Log, name func(string) string) {
 				} else if n > 0 {
 					svcLog.Printf("record.lost_turns_closed n=%d", n)
 				}
-				// An apply whose runner was lost: its turn.applied, which
-				// no finish wrote.
-				if n, err := jobs.CloseLostApplies(s.queue, s.store); err != nil {
-					svcLog.Printf("record.lost_applies_failed")
+				// A removal that ended with no finish: its files.removed.
+				if n, err := jobs.CloseLostRemovals(s.queue, s.store); err != nil {
+					svcLog.Printf("record.lost_removals_failed")
 				} else if n > 0 {
-					svcLog.Printf("record.lost_applies_closed n=%d", n)
+					svcLog.Printf("record.lost_removals_closed n=%d", n)
 				}
 				// A runner that stopped answering is marked gone in the
 				// queue, and a request to join past its time expired; the

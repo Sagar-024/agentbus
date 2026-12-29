@@ -430,20 +430,7 @@ func capRunes(s string, max int) (string, bool) {
 	return s[:cut], true
 }
 
-// Refusals of an apply. Fixed wording.
-const (
-	applyNotApplicable = "this turn's changes cannot be applied: it did not run in an isolated copy of a folder"
-	applyNotEnded      = "this turn has not ended; apply it once it has"
-	applyNeverStarted  = "this turn ended before it started, so it has no changes to apply"
-	applySessionClosed = "this turn's session was closed, so its copy and checkpoints are gone"
-	applyNoJob         = "no turn of this service has this id"
-	applyBusy          = "an apply of an earlier turn of this session has not ended; ask again once it has"
-	applyUpdateInTurn  = "a turn of this workspace took in your folder while it runs, so nothing can be applied until it ends; then apply the workspace, which carries that turn's changes too"
-	applyOffline       = "the folder's machine is offline, so nothing was written: start agentbus runner there, then ask again"
-	applyTurnNotEnded  = "a turn of this workspace has not ended, so its changes are not ready yet; ask again once it ends (turn.ended)"
-)
-
-// askedBy is who sent request r, as an apply's turn.applied names it: an
+// askedBy is who sent request r, as an event's by names it: an
 // agent (a turn's token, with its session and turn), else the person (the
 // API key). Never the token.
 func askedBy(r *http.Request) *queue.By { return callerOf(r).actor() }

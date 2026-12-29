@@ -50,7 +50,6 @@ func TestOpenAPITurnStateFieldsNameEveryState(t *testing.T) {
 func TestRecordSaysSubmitted(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
-	e.q.ReadAppliedWith(e.store.Applied) // as the server wires it
 	ref, machine := e.folderRef(t, t.TempDir())
 	e.signIn(t, &queue.Capabilities{Wall: &queue.WallReport{Engine: "srt", Levels: []string{queue.WallCopy}, InPlace: true}, Machine: machine})
 	sess := e.makeSession(t, e.makeWorkspace(t, ref, machine, false))

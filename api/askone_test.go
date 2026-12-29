@@ -65,7 +65,7 @@ func asTurnOn(t *testing.T, e *env, g run.Grant, agent, runner string) run.Grant
 func takenBy(t *testing.T, e *env, runner, turn string) {
 	t.Helper()
 	for {
-		got, _, ok, _, err := e.q.Take(runner, time.Minute, queue.LaneInteractive)
+		got, _, ok, err := e.q.Take(runner, time.Minute, queue.LaneInteractive)
 		if err != nil || !ok {
 			t.Fatalf("take: %v %v, before turn %s was taken", ok, err, turn)
 		}

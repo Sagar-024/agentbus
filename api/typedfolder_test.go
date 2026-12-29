@@ -86,7 +86,7 @@ func TestRegisterFolderAnswersAtOnce(t *testing.T) {
 	// The machine's runner takes it, with the path, and registers it.
 	end := func(result string) {
 		t.Helper()
-		j, a, ok, _, err := e.q.Take(e.reporter, time.Minute, queue.LaneFolders)
+		j, a, ok, err := e.q.Take(e.reporter, time.Minute, queue.LaneFolders)
 		if err != nil || !ok || j.Kind != queue.KindFolder {
 			t.Fatalf("take: %+v %v %v", j, ok, err)
 		}

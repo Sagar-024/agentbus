@@ -14,7 +14,7 @@ import (
 // command a turn handed over (KindExec), names no session to its token, so
 // attemptJob gives it no grant.
 func TestOnlyATurnsTokenHoldsAGrant(t *testing.T) {
-	for _, kind := range []string{queue.KindExec, queue.KindApply, queue.KindUpdate, queue.KindFolder} {
+	for _, kind := range []string{queue.KindExec, queue.KindFolder, queue.KindRemove} {
 		if s := assignedSession(queue.Job{Kind: kind, Session: "s1", Turn: "c_1"}); s != "" {
 			t.Errorf("a %s job's token is of session %q, want none", kind, s)
 		}
@@ -53,7 +53,7 @@ func TestTurnTokenCarriesTheAgent(t *testing.T) {
 		if _, _, err := q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", AgentID: c.agent, AgentBox: "none", Folder: "/x", Prompt: "hi"}, queue.Links{}); err != nil {
 			t.Fatal(err)
 		}
-		_, a, ok, _, err := q.Take(rn.ID, 30*time.Second, queue.LaneInteractive)
+		_, a, ok, err := q.Take(rn.ID, 30*time.Second, queue.LaneInteractive)
 		if err != nil || !ok {
 			t.Fatalf("%s: take: %v %v", c.name, ok, err)
 		}

@@ -137,7 +137,7 @@ func TestAWaitingTurnNamesOnlyAFixedMachine(t *testing.T) {
 	first := ask(queue.Spec{Session: "s_free", Workspace: "s_free", Scratch: "s_free"})
 	want("a job any machine may take", first, "")
 
-	j, a, ok, _, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
+	j, a, ok, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
 	if err != nil || !ok || j.ID != first.ID {
 		t.Fatalf("take: %+v %v", j, err)
 	}

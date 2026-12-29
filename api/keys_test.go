@@ -1727,7 +1727,7 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gotMsg, atMsg, ok, _, err := e.q.Take(onlineRunner.ID, time.Minute, queue.LaneInteractive)
+	gotMsg, atMsg, ok, err := e.q.Take(onlineRunner.ID, time.Minute, queue.LaneInteractive)
 	if err != nil || !ok || gotMsg.ID != msgFirst.ID {
 		t.Fatalf("take for sMsg: got=%s want=%s ok=%v err=%v", gotMsg.ID, msgFirst.ID, ok, err)
 	}
@@ -1977,7 +1977,7 @@ func TestGETWorkRoutesRefuseRevokedKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, at, ok, _, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
+	_, at, ok, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take turn: ok=%v err=%v", ok, err)
 	}
@@ -2000,7 +2000,7 @@ func TestGETWorkRoutesRefuseRevokedKey(t *testing.T) {
 			var got queue.Job
 			var at queue.Attempt
 			testwait.Until(t, "folder job "+string(kind)+" queued", func() bool {
-				j, a, ok, _, err := e.q.Take(r.ID, time.Minute, queue.LaneFolders)
+				j, a, ok, err := e.q.Take(r.ID, time.Minute, queue.LaneFolders)
 				if err != nil || !ok {
 					return false
 				}

@@ -251,7 +251,7 @@ func TestRunnerProtocolDescribedApart(t *testing.T) {
 		}
 	}
 	for _, tg := range doc.Tags {
-		if tg.Name == "Runners" || tg.Name == "Attempts" || tg.Name == "Blobs" {
+		if tg.Name == "Runners" || tg.Name == "Attempts" {
 			t.Errorf("the client API has the tag %s", tg.Name)
 		}
 	}
@@ -283,9 +283,10 @@ func TestRunnerProtocolDescribedApart(t *testing.T) {
 	// request on Ctrl-C, so the record says so: runner.declined).
 	// 26 with GET and POST attempts/{id}/calls/{call} in protocol 20 (a runner
 	// makes its turn's call of a server on its own machine). 25 without
-	// attempts/{id}/decision (0.7.4): no call waits for a person.
-	if n != 25 {
-		t.Errorf("the runner protocol has %d operations, want 25", n)
+	// attempts/{id}/decision (0.7.4): no call waits for a person. 19 without the
+	// five blob routes and runner/removed (0.7.7): Copy is retired.
+	if n != 19 {
+		t.Errorf("the runner protocol has %d operations, want 19", n)
 	}
 	e := newEnv(t)
 	for p, want := range map[string]string{

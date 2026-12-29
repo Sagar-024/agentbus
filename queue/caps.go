@@ -218,15 +218,15 @@ const harnessTake = `(j.session IS NOT NULL AND EXISTS (SELECT 1 FROM copies s W
 // folder. One exception keeps a session made before 0.5 going: a next job of
 // a session whose copy another machine holds (its first turn was built there
 // from a snapshot) stays with that machine (copyHeldBy). Folder jobs never take it:
-// an apply is always the folder's own machine's.
+// one is always the folder's own machine's.
 var machineTake = `COALESCE(json_extract(j.spec, '$.machine'), '') = ''
 	OR json_extract(j.spec, '$.machine') = json_extract(r.caps, '$.machine')
 	OR (j.kind NOT IN ` + folderKinds + ` AND EXISTS (SELECT 1 FROM copies s WHERE s.id = COALESCE(NULLIF(json_extract(j.spec, '$.workspace'), ''), j.session) AND s.team = j.team AND ` + copyHeldBy("s", "r") + `))`
 
 // folderKinds are the jobs a runner does to its machine's folders, not in a
 // session's copy: they take a runner's folder places (Take), not its turn
-// places, so an apply never waits behind running turns.
-const folderKinds = `('apply','preview','folder','home','processes')`
+// places, so a folder check never waits behind running turns.
+const folderKinds = `('folder','home','processes')`
 
 // FolderCapacity is how many folder jobs (folderKinds) a runner of this
 // build runs at once, besides its turns, and reports as its
@@ -368,7 +368,7 @@ type RunnerFolder struct {
 // MachineSeen says whether a runner on the machine of this id (one that
 // reports it as its machine) asked for work within RunnerFresh. A
 // connected one asks about once a second, so one not seen that long is
-// gone: its folders' applies and checks wait for nothing.
+// gone: its folders' checks wait for nothing.
 func (q *Queue) MachineSeen(team, machine string) (bool, error) {
 	var n int
 	err := q.db.QueryRow(`SELECT COUNT(*) FROM runners WHERE team = ? AND seen >= ? AND removed IS NULL
@@ -653,7 +653,7 @@ const maxEndSQL = `SELECT COALESCE(MAX(end_seq), 0) FROM jobs WHERE end_seq IS N
 //
 // A job's end number counts up across the queue, one per job that ends, in
 // the transaction that sets its ended, whatever path ends it: the finisher,
-// a lost lease, a stop, a put-away, a removal. It is the one order of ends:
+// a lost lease, a stop, a removal. It is the one order of ends:
 // the turn of a session that ended last is its job with the highest end
 // number (watchon.go, lastRead). The record's event order is not that order
 // (the runner pushes a started turn's end late, control writes a

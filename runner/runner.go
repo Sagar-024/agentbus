@@ -9,8 +9,6 @@ package runner
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1959,15 +1957,6 @@ wait:
 		f.Status, f.Reason = queue.Failed, queue.ReasonAgent
 	}
 	at.finish(ctx, f)
-}
-
-// finishMargin is room in a finish body for what is set after the changes
-// are sized: the session, its workspace and the last event sequence.
-const finishMargin = 16 << 10
-
-func sha256Hex(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
 }
 
 func mustJSON(v any) json.RawMessage {

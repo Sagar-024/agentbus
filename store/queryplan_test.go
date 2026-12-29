@@ -75,13 +75,6 @@ func TestHotReadsUseTheirIndexes(t *testing.T) {
 		{"RunPage of one", runPageSQL(true), []any{9, "a"}, []string{"SEARCH s USING INDEX events_automation_run (<expr>=? AND seq<?)", "SEARCH e USING INDEX events_id (session=? AND turn=? AND <expr>=?)"}, ""},
 		{"RunTitles", runTitlesSQL, []any{`["ar_x"]`}, []string{"SEARCH s USING INDEX events_id (session=? AND turn=? AND <expr>=?)", "SEARCH a USING INDEX events_id (session=? AND turn=? AND <expr>=?)"}, ""},
 		{"EventsByID", eventsByIDsSQL(2), []any{"x", "y"}, []string{"INDEX events_id (session=? AND turn=? AND <expr>=?)"}, ""},
-		{"WorkspaceOutcome", workspaceOutcomeSQL, []any{"ws", "x"}, []string{"INDEX events_workspace"}, ""},
-		{"copyEnds", copyEndsSQL, []any{"s"},
-			[]string{"INDEX events_session_kind (session=? AND kind=?)", "INDEX events_workspace (<expr>=? AND kind=? AND rowid>?)"}, ""},
-		{"Continuation's told", lastToldSQL, []any{"s"},
-			[]string{"INDEX events_session_kind (session=? AND kind=?)", "INDEX events_turn_kind (session=? AND turn=? AND kind=?)"}, ""},
-		{"lastAction", lastActionSQL, []any{"ws"}, []string{"INDEX events_workspace"}, ""},
-		{"Applied", appliedSQL, []any{"ws"}, []string{"INDEX events_turn_workspace", "INDEX events_turn_kind", "INDEX events_workspace", "INDEX events_session_kind"}, ""},
 		// The page of a session's turns: its calls by events_turn_kind, its
 		// number by events_turn_started, each covering, not row by row.
 		{"Turns", turnsSQL(session), []any{9, 9, 9, 9, "s", 101, 9},

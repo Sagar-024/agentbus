@@ -502,19 +502,6 @@ func TestOnsFrom075ReadAndFire(t *testing.T) {
 	}
 }
 
-// Control's check of the ons over the record passes a timer by.
-func TestRecordOnsPassTimersBy(t *testing.T) {
-	x := newTimerRig(t)
-	x.timer("1h")
-	read := func(kind string, _ int64, _ int) ([]RecordEvent, error) {
-		t.Errorf("the record was read for %q", kind)
-		return nil, nil
-	}
-	if _, err := x.q.FireRecordOns(DefaultTeam, read, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // A one-time timer starts its turn once at its time, then ends as fired and
 // leaves the live list.
 func TestOneTimeTimerFiresOnceAndEnds(t *testing.T) {

@@ -8,25 +8,7 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/event"
-	"github.com/staysup/agentbus/ids"
 )
-
-// WorkspaceUsedAfter says whether the record holds a use of workspace ws after
-// seq: a turn started in it, or an apply, discard, update, close or preview of
-// it. A put-away reads it (queue/putaway.go) to do nothing when the workspace
-// changed since the event that queued it. Its own workspace.kept is not a use,
-// so one put-away that kept the copy never holds up a later one.
-func (s *Store) WorkspaceUsedAfter(ws ids.WorkspaceID, after int64) (bool, error) {
-	var used bool
-	err := s.r.QueryRow(`SELECT EXISTS (SELECT 1 FROM events e WHERE e.seq > ?2 AND (
-			(e.kind = 'turn.started' AND COALESCE(NULLIF(json_extract(e.data, '$.workspace'), ''), e.session) = ?1)
-			OR (e.kind IN ('workspace.applied', 'workspace.discarded', 'workspace.updated', 'workspace.closed', 'changes.previewed')
-				AND json_extract(e.data, '$.workspace') = ?1)))`, string(ws), after).Scan(&used)
-	if err != nil {
-		return false, fmt.Errorf("store: read workspace use: %w", err)
-	}
-	return used, nil
-}
 
 // KindEvent is one event of a kind, as an on over the record reads it: its id,
 // seq, time, and the workspace, turn and session it names.

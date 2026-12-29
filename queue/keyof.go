@@ -77,7 +77,7 @@ func keyOf(db rowReader, team string, l Links) (id, name string, err error) {
 // continued. A turn an on delivers carries the key of the on's maker, never
 // that of the turn it watched: a narrow key's on over a wide key's session
 // runs with the narrow key's authority and budget (DESIGN_policy.md,
-// section 5). An apply's asker is no parent: an apply is no turn.
+// section 5).
 func keyParents(l Links) []string {
 	up := []string{l.MadeBy}
 	if l.Chain != nil {

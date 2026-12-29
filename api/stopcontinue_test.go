@@ -26,7 +26,7 @@ func TestStopOfAFailedTurnStopsItsContinue(t *testing.T) {
 	if _, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Prompt: "x"}, queue.Links{}); err != nil {
 		t.Fatal(err)
 	}
-	j, a, ok, _, err := e.q.Take(r.ID, time.Hour, queue.LaneInteractive)
+	j, a, ok, err := e.q.Take(r.ID, time.Hour, queue.LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}
@@ -83,7 +83,7 @@ func TestStopBetweenTheAgentsExitAndTheJobsEnd(t *testing.T) {
 			if _, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Prompt: "x"}, queue.Links{}); err != nil {
 				t.Fatal(err)
 			}
-			j, a, ok, _, err := e.q.Take(r.ID, time.Hour, queue.LaneInteractive)
+			j, a, ok, err := e.q.Take(r.ID, time.Hour, queue.LaneInteractive)
 			if err != nil || !ok {
 				t.Fatalf("take: %v %v", ok, err)
 			}

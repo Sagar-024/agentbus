@@ -65,7 +65,7 @@ func TestCreateOpeningTurnWritesOnlyWhenMade(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
-	j, a, ok, _, err := q.Take(r.ID, lease, LaneInteractive)
+	j, a, ok, err := q.Take(r.ID, lease, LaneInteractive)
 	if err != nil || !ok || j.ID != first.ID {
 		t.Fatalf("take: %v %v", ok, err)
 	}

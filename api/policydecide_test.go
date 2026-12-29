@@ -513,7 +513,7 @@ func TestARunningTurnKeepsItsLines(t *testing.T) {
 // pinTurn takes and starts turn's job on r, as a runner does.
 func pinTurn(t *testing.T, e *env, r queue.Runner, turn string) {
 	t.Helper()
-	j, a, ok, _, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
+	j, a, ok, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
 	if err != nil || !ok || j.Turn != turn {
 		t.Fatalf("take: %v %v, job of %s, want %s", ok, err, j.Turn, turn)
 	}

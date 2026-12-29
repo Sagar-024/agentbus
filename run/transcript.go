@@ -47,16 +47,13 @@ const (
 	transcriptRanHead = "[AgentBus: this conversation's earlier turns follow as text, oldest first: " +
 		"each message the person sent and the final reply the agent gave, and each command line that ran in the folder, " +
 		"with its exit code and output. Tool calls are left out. " + filesHere + "]\n\n"
-	// Where each head says the earlier turns' files are. That is not so for a
-	// turn whose copy was removed or reset since (headNow).
+	// Where each head says the earlier turns' files are.
 	filesHereSwitched = "Any files those agents changed are in your current folder."
 	filesHereLost     = "Any files changed in those turns are in your current folder."
 	filesHere         = "Any files changed are in your current folder."
-	// lostUnfinished is of the turns' files too: where the newest turn's are
-	// gone, it is lostUnfinishedGone.
-	lostUnfinished     = "The newest of these turns may not have finished and may have changed files in part: check the folder before going on."
-	lostUnfinishedGone = "The newest of the earlier turns may not have finished."
-	transcriptFoot     = "[AgentBus: end of the earlier turns. The person's new message to you follows.]\n\n"
+	// lostUnfinished is of the turns' files too.
+	lostUnfinished = "The newest of these turns may not have finished and may have changed files in part: check the folder before going on."
+	transcriptFoot = "[AgentBus: end of the earlier turns. The person's new message to you follows.]\n\n"
 	// transcriptNoneFit stands for the earlier turns when none fits beside
 	// the prompt, under a head that says the history is lost.
 	transcriptNoneFit = "[No earlier turn fits beside the new message, so none is shown.]\n\n"

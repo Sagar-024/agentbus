@@ -107,7 +107,7 @@ func TestMachineActionAuthorityIsTheFolderRoutes(t *testing.T) {
 	// caller asked for (the owner's, and three callers', for each kind).
 	taken := 0
 	for {
-		j, a, ok, _, err := e.q.Take(e.reporter, time.Minute, queue.LaneFolders)
+		j, a, ok, err := e.q.Take(e.reporter, time.Minute, queue.LaneFolders)
 		if err != nil {
 			t.Fatal(err)
 		}

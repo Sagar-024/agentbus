@@ -60,7 +60,7 @@ func newJobsEnvAt(t *testing.T, now func() time.Time) *env {
 	srv.Config.Handler = a
 	srv.Start()
 	t.Cleanup(func() { srv.Close(); q.Close(); st.Close() })
-	return &env{srv: srv, api: a, store: st, port: port, q: q, fr: fr}
+	return &env{srv: srv, api: a, store: st, port: port, q: q, fr: fr, jobsDB: filepath.Join(dir, "jobs.db")}
 }
 
 // The runner protocol is on the one address, under /api/v0/runner/. It takes
@@ -262,7 +262,7 @@ func TestRemovedRunnerRefusesNextTurnAndReview(t *testing.T) {
 		FolderRef: "fld_0123456789abcdef", Machine: machine}, queue.Links{}); err != nil {
 		t.Fatal(err)
 	}
-	j, a, ok, _, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
+	j, a, ok, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}

@@ -214,7 +214,7 @@ func runningTurn(t *testing.T, q *Queue, r Runner, key Key) Job {
 // startNext takes the runner's next job and starts it.
 func startNext(t *testing.T, q *Queue, r Runner) {
 	t.Helper()
-	_, a, ok, _, err := q.Take(r.ID, lease, LaneInteractive)
+	_, a, ok, err := q.Take(r.ID, lease, LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}
@@ -332,7 +332,7 @@ func TestARevokeBeforeTheStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, a, ok, _, err := q.Take(r.ID, lease, LaneInteractive)
+	_, a, ok, err := q.Take(r.ID, lease, LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}

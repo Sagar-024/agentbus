@@ -201,14 +201,13 @@ func TestDeliver(t *testing.T) {
 	if !isDelegated(t, q, child) || isDelegated(t, q, *d) {
 		t.Fatalf("child delegated %v, delivery into the person's session delegated %v", isDelegated(t, q, child), isDelegated(t, q, *d))
 	}
-	for _, want := range []string{"[AgentBus notice: result, from agent claude]\n\nAgent: claude", "Folder: /w/1", "Changed files: 2",
-		"- a.go (modified)", "- b.go (added)", "the whole answer", "Session: " + child.Session} {
+	for _, want := range []string{"[AgentBus notice: result, from agent claude]\n\nAgent: claude", "Folder: /w/1", "the whole answer", "Session: " + child.Session} {
 		if !strings.Contains(d.Spec.Prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, d.Spec.Prompt)
 		}
 	}
 	// It waits for the parent's turn, then runs.
-	if _, _, ok, _, err := q.Take(r.ID, lease, LaneInteractive); err != nil || ok {
+	if _, _, ok, err := q.Take(r.ID, lease, LaneInteractive); err != nil || ok {
 		t.Fatalf("took the delivery while the parent runs: %v %v", ok, err)
 	}
 	if _, err := q.End(r.ID, pa.ID, pa.Number, Finish{Status: Finished, Session: parent.Session,
@@ -229,7 +228,7 @@ func TestDeliver(t *testing.T) {
 // start says why. (B15: no review verdict in the prompt — a review is a turn.)
 func TestResultPrompt(t *testing.T) {
 	p := ResultPrompt(Job{ID: "job_1", Kind: KindTurn, State: Finished, Spec: Spec{AgentID: "codex", Model: "m-1"},
-		Result: json.RawMessage(`{"session":"rs"}`)}, nil, "", 0, func(id string) string { return map[string]string{"codex": "Codex"}[id] })
+		Result: json.RawMessage(`{"session":"rs"}`)}, "", 0, func(id string) string { return map[string]string{"codex": "Codex"}[id] })
 	for _, want := range []string{"[AgentBus notice: result, from agent Codex]\n\nAgent: Codex (id codex, model m-1)", "Session: rs"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("result prompt lacks %q:\n%s", want, p)
@@ -237,10 +236,10 @@ func TestResultPrompt(t *testing.T) {
 	}
 	// The reply is read from the record and passed in; a reply past the cap is cut.
 	long := strings.Repeat("x", MaxResultReply+100)
-	if p := ResultPrompt(Job{Kind: KindTurn, State: Finished, Result: json.RawMessage(`{"session":"s"}`)}, nil, long, 0, nil); strings.Contains(p, long) || !strings.Contains(p, "cut here") {
+	if p := ResultPrompt(Job{Kind: KindTurn, State: Finished, Result: json.RawMessage(`{"session":"s"}`)}, long, 0, nil); strings.Contains(p, long) || !strings.Contains(p, "cut here") {
 		t.Error("a long reply was not cut")
 	}
-	p = ResultPrompt(Job{Kind: KindTurn, State: Failed, Reason: ReasonSetup, Result: json.RawMessage(`{"refused":"no such agent"}`)}, nil, "", 0, nil)
+	p = ResultPrompt(Job{Kind: KindTurn, State: Failed, Reason: ReasonSetup, Result: json.RawMessage(`{"refused":"no such agent"}`)}, "", 0, nil)
 	if !strings.Contains(p, "failed (setup)") || !strings.Contains(p, "Error: no such agent") {
 		t.Errorf("refused prompt:\n%s", p)
 	}
@@ -358,7 +357,7 @@ func TestAskedRetryAcrossTurns(t *testing.T) {
 // byte, so its turn can start.
 func TestResultPromptBounded(t *testing.T) {
 	p := ResultPrompt(Job{Kind: KindTurn, State: Finished,
-		Result: json.RawMessage(`{"error":"` + strings.Repeat("e", 100000) + `"}`)}, nil, strings.Repeat("y\x00", 50000), 0, nil)
+		Result: json.RawMessage(`{"error":"` + strings.Repeat("e", 100000) + `"}`)}, strings.Repeat("y\x00", 50000), 0, nil)
 	if len(p) > MaxResultPrompt+100 || strings.IndexByte(p, 0) >= 0 {
 		t.Fatalf("prompt of %d bytes, NUL %v", len(p), strings.IndexByte(p, 0) >= 0)
 	}

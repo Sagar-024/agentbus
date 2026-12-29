@@ -132,7 +132,7 @@ func (l *lifeRig) turn(r queue.Runner, ws ids.WorkspaceID, session string, more 
 // take is r's next job, started; its kind is "" when there is none.
 func (l *lifeRig) take(r queue.Runner) (queue.Job, queue.Attempt) {
 	l.t.Helper()
-	j, a, ok, _, err := l.q.Take(r.ID, time.Minute, queue.LaneInteractive)
+	j, a, ok, err := l.q.Take(r.ID, time.Minute, queue.LaneInteractive)
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -376,7 +376,7 @@ func TestAgentRemovalTakesItsCache(t *testing.T) {
 	if _, err := l.q.SetTurnsAtOnce(queue.DefaultTeam, command.MachineID(), &places); err != nil {
 		t.Fatal(err)
 	}
-	if j, at, _, _, err = l.q.Take(command.ID, time.Minute, queue.LaneDelegated); err != nil || j.ID != made.ID {
+	if j, at, _, err = l.q.Take(command.ID, time.Minute, queue.LaneDelegated); err != nil || j.ID != made.ID {
 		t.Fatalf("took %q (%v), want the command", j.ID, err)
 	}
 	if _, _, err := l.q.Start(command.ID, at.ID, at.Number, time.Minute); err != nil {
@@ -534,7 +534,7 @@ func TestRemovalOnARemovedMachine(t *testing.T) {
 	if _, err := l.q.Sweep(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := CloseLostApplies(l.q, l.st); err != nil {
+	if _, err := CloseLostRemovals(l.q, l.st); err != nil {
 		t.Fatal(err)
 	}
 	l.archive(s2, true)
@@ -623,7 +623,7 @@ func TestArchiveWhileTheFolderIsChecked(t *testing.T) {
 
 // An archive leaves the copy a session of an older release worked in: its removal
 // asks for no copy, on that session's machine, and the workspace is not closed in
-// the record, even when a runner says that a copy went. So it is with one an older
+// the record. So it is with one an older
 // control had queued, which names the copy: files.removed says that it stays.
 func TestArchiveLeavesTheCopy(t *testing.T) {
 	l := newLifeRig(t)
@@ -637,7 +637,7 @@ func TestArchiveLeavesTheCopy(t *testing.T) {
 	if d := j.Spec.Remove; d == nil || d.Session != s || d.Copy || d.Shared || string(d.Workspace) != ws {
 		t.Fatalf("the archive removes %+v, want the session's home only", d)
 	}
-	l.end(r, j, a, queue.Result{CopyGone: true, Removed: &queue.RemovedFiles{Home: true}})
+	l.end(r, j, a, queue.Result{Removed: &queue.RemovedFiles{Home: true}})
 	if e := l.events(event.FilesRemoved); len(e) != 1 || !e[0].Removed.Home || e[0].Removed.Copy {
 		t.Errorf("files.removed: %+v, want the home's", e)
 	}

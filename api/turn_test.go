@@ -296,9 +296,6 @@ func TestSessionWhoseOnlyTurnIsAShellLineTakesTheNext(t *testing.T) {
 func TestAheadCountsAFinishingJob(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
-	// A close reads the workspace's applied state from the record, the same
-	// wiring the server gives the queue.
-	e.q.ReadAppliedWith(e.store.Applied)
 	ref, machine := e.folderRef(t, t.TempDir())
 	r := e.signIn(t, &queue.Capabilities{Wall: &queue.WallReport{Engine: "srt", Levels: []string{queue.WallCopy}, InPlace: true}, Machine: machine})
 	ws := e.makeWorkspace(t, ref, machine, false)
@@ -309,7 +306,7 @@ func TestAheadCountsAFinishingJob(t *testing.T) {
 	if resp.StatusCode != http.StatusAccepted || json.Unmarshal([]byte(raw), &first) != nil || first.Turn == "" {
 		t.Fatalf("first turn: %d %s", resp.StatusCode, raw)
 	}
-	j, a, ok, _, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
+	j, a, ok, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
 	if err != nil || !ok || j.Turn != first.Turn {
 		t.Fatalf("take: ok=%v turn=%s err=%v", ok, j.Turn, err)
 	}

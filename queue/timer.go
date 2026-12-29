@@ -46,8 +46,8 @@ import (
 const OnTimer = "timer"
 
 // Listed says an on of event is one GET /api/v0/ons lists and a caller may
-// remove: one that delivers a result, or a timer. The rest are control's own
-// over the record (recordon.go).
+// remove: one that delivers a result, or a timer. The rest are the put-aways of
+// before 0.7.7, which nothing fires.
 func Listed(event string) bool { return Delivers(event) || event == OnTimer }
 
 // Timer is what a timer's row keeps beside the on's: its schedule, who asks and

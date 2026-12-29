@@ -8,44 +8,6 @@ import (
 	"testing"
 )
 
-// Every Get reads its workspace's head (workspaceOf): each of its four
-// parts searches jobs_workspace, never every job's JSON (2026-11-28: 4 ms a
-// read at 1,000 jobs, and 870 reads at a start, 2.8 s of it).
-func TestWorkspaceHeadUsesItsIndex(t *testing.T) {
-	headUsesItsIndex(t, workspaceHeadSQL)
-}
-
-// So does every apply's look at the merges not recorded (mergeWaits).
-func TestMergeUnrecordedUsesItsIndex(t *testing.T) {
-	headUsesItsIndex(t, mergeUnrecordedSQL)
-}
-
-func headUsesItsIndex(t *testing.T, query string) {
-	t.Helper()
-	q, _ := open(t)
-	rows, err := q.db.Query("EXPLAIN QUERY PLAN "+query, DefaultTeam, "ws", DefaultTeam, "ws", DefaultTeam, "ws", DefaultTeam, "ws")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var plan []string
-	for rows.Next() {
-		var id, parent, unused int
-		var detail string
-		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
-			t.Fatal(err)
-		}
-		plan = append(plan, detail)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	all := strings.Join(plan, " | ")
-	if n := strings.Count(all, "USING INDEX jobs_workspace (team=? AND <expr>=? AND kind=?)"); n != 4 || len(scansOf(all, query, "jobs")) > 0 {
-		t.Errorf("%d of the four parts search jobs_workspace:\n%s", n, all)
-	}
-}
-
 // The triggers that give each end its number read the highest one given, at
 // every end. The read searches its partial index from the top, never every
 // job (CodeRabbit on 0.6.14 part B: with no IS NOT NULL term SQLite could not

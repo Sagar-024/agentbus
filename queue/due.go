@@ -30,8 +30,8 @@ package queue
 // the record can never hold is set aside: its mark is made negative, so it is
 // due no more (isDue) and its row still says which it was.
 //
-// An on over the record (recordon.go) is control's own and GET /api/v0/ons
-// does not list it, so it marks nothing.
+// A put-away on a release before 0.7.7 made for itself is one GET /api/v0/ons
+// does not list, so it marks nothing.
 //
 // The machines' facts are marked the same way (gone.go): a machine asked to
 // join (runner.asked) and that request ended (join.ended: runner.enrolled

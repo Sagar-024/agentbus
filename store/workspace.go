@@ -13,16 +13,10 @@ import (
 
 // Workspace is a workspace as its events describe it. A workspace is where
 // turns run: it owns the folder, the machine, the mode (a copy behind a
-// wall, or the person's real folder), its checkpoints, Apply and Discard. One
-// workspace backs the sessions that run in it: the person's and any it asks,
+// wall, or the person's real folder). One workspace backs the sessions that run in it: the person's and any it asks,
 // which share its one copy.
 //
-// The core facts (folder, folder_ref, machine, sandbox, created) come from the
-// single workspace.created. The apply and discard history comes from the
-// workspace's workspace.applied and workspace.discarded, and, for a workspace
-// migrated from a pre-workspace session, its old turn.applied events (read the
-// same way, since a migrated workspace's id is its session's id). head_turn is
-// the workspace's latest turn that recorded a changeset.
+// All of it comes from the single workspace.created.
 type Workspace struct {
 	ID        string `json:"workspace"`
 	Folder    string `json:"folder,omitempty" doc:"The person's folder the workspace runs in, for a workspace made before 0.6.11. Absent since: control keeps no path, and GET /api/v0/folders names the folder of folder_ref and machine."`
@@ -45,25 +39,8 @@ type Workspace struct {
 	// of its checkpoints (workspace.created's made_from). Nil for one made from
 	// its folders.
 	// Asked: AgentBus made it for an asked session (event.Event.Asked).
-	Asked bool                 `json:"asked,omitempty" doc:"True for a workspace AgentBus made for an asked agent whose mode was narrower than its asker's workspace (ask_agent). Its copy is put away when a turn of it ends with nothing left to apply. Absent otherwise."`
+	Asked bool                 `json:"asked,omitempty" doc:"True for a workspace AgentBus made for an asked agent whose mode was narrower than its asker's workspace (ask_agent). Absent otherwise."`
 	From  *event.WorkspaceFrom `json:"from,omitempty" doc:"For a workspace made from another workspace's copy: that workspace and the checkpoint its copy starts from. Its changes are kept in the record and never applied to the folders. Absent for a workspace made from its folders."`
-	// HeadTurn is the workspace's latest turn that recorded a changeset
-	// (turn.changed), the turn an apply would go up to. Empty when no turn of
-	// the workspace has ended with a changeset.
-	HeadTurn string `json:"head_turn,omitempty" doc:"The workspace's latest turn that recorded a changeset; an apply goes up to it. Absent when none has."`
-	// AppliedTurn is the turn the workspace's latest successful apply went up
-	// to (workspace.applied, or a pre-workspace turn.applied with result
-	// applied). Empty when nothing was applied.
-	AppliedTurn string `json:"applied_turn,omitempty" doc:"The turn the workspace's latest successful apply went up to. Absent when nothing was applied."`
-	// DiscardedAt is set when the workspace's latest apply-or-discard action
-	// was a discard, so its unapplied changes were dropped and no apply has run
-	// since. Nil otherwise.
-	DiscardedAt *time.Time `json:"discarded_at,omitempty" doc:"When the workspace's latest action was a discard. Absent when its latest action was an apply, or it has neither."`
-	Closed      *time.Time `json:"closed,omitempty" doc:"When the copy was removed, by Close or by AgentBus putting it away once its work was settled and quiet. Absent once a later turn starts and rebuilds it."`
-	// LastAction is the newest outcome of an apply, discard, update or close
-	// of the workspace, as the record holds it. The routes answer before the
-	// work runs and name the outcome's id; this is where a caller reads it.
-	LastAction *event.Event `json:"last_action,omitempty" doc:"The newest outcome of an apply, discard, update or close of the workspace, as the record holds it: workspace.applied (applied, refused with the files and why, or failed), workspace.discarded, workspace.updated (updated, merged or conflict, with the files), workspace.closed, or workspace.failed (the action did nothing, and why). Absent when the workspace has had none."`
 }
 
 // WorkspaceFolder is one folder of a workspace.
@@ -142,82 +119,11 @@ func (s *Store) Workspace(id ids.WorkspaceID) (w Workspace, found bool, err erro
 	w.Asked = asked != 0
 	w.Mode = modeOf(w.Sandbox)
 	w.Created = time.Unix(0, created).UTC()
-	if err := s.workspaceState(&w); err != nil {
-		return w, false, err
-	}
 	return w, true, nil
 }
 
-// workspaceState fills HeadTurn, AppliedTurn and DiscardedAt from the
-// workspace's applied state (Applied), the one fold the queue reads too.
-func (s *Store) workspaceState(w *Workspace) error {
-	a, err := s.Applied(ids.WorkspaceID(w.ID))
-	if err != nil {
-		return err
-	}
-	w.HeadTurn, w.AppliedTurn, w.DiscardedAt = a.Head(), a.AppliedTurn, a.DiscardedAt
-	w.Closed = a.ClosedAt
-	last, found, err := s.lastAction(w.ID)
-	if err != nil {
-		return err
-	}
-	if found {
-		w.LastAction = &last
-	}
-	return nil
-}
-
-// An outcome of a workspace's action, by its id, and its latest: each one
-// read of events_workspace.
-const (
-	workspaceOutcomeSQL = `SELECT data FROM events WHERE kind IN ('workspace.applied', 'workspace.discarded',
-		'workspace.updated', 'workspace.closed', 'workspace.failed')
-		AND json_extract(data, '$.workspace') = ? AND json_extract(data, '$.id') = ? ORDER BY seq LIMIT 1`
-	lastActionSQL = `SELECT data FROM events WHERE kind IN ('workspace.applied', 'workspace.discarded',
-		'workspace.updated', 'workspace.closed', 'workspace.failed')
-		AND json_extract(data, '$.workspace') = ? ORDER BY seq DESC LIMIT 1`
-)
-
-// WorkspaceOutcome reads the outcome of one apply, discard, update or close
-// of the workspace by its event id, the id the route's 202 named. found is
-// false while the action has not run (or the id names none of ws's outcomes).
-// last_action holds only the newest, so a caller whose action was followed by
-// another reads its own here.
-func (s *Store) WorkspaceOutcome(ws, id string) (e event.Event, found bool, err error) {
-	var data string
-	err = s.r.QueryRow(workspaceOutcomeSQL, ws, id).Scan(&data)
-	if errors.Is(err, sql.ErrNoRows) {
-		return e, false, nil
-	}
-	if err != nil {
-		return e, false, fmt.Errorf("store: read outcome: %w", err)
-	}
-	if err := json.Unmarshal([]byte(data), &e); err != nil {
-		return e, false, fmt.Errorf("store: read outcome: %w", err)
-	}
-	return e, true, nil
-}
-
-// lastAction reads the workspace's newest outcome of an apply, discard, update
-// or close (LastAction). A pre-workspace turn.applied is not one: it names a
-// session, and its workspace's routes never queued it.
-func (s *Store) lastAction(ws string) (e event.Event, found bool, err error) {
-	var data string
-	err = s.r.QueryRow(lastActionSQL, ws).Scan(&data)
-	if errors.Is(err, sql.ErrNoRows) {
-		return e, false, nil
-	}
-	if err != nil {
-		return e, false, fmt.Errorf("store: read last action: %w", err)
-	}
-	if err := json.Unmarshal([]byte(data), &e); err != nil {
-		return e, false, fmt.Errorf("store: read last action: %w", err)
-	}
-	return e, true, nil
-}
-
 // Workspaces lists every workspace, newest first. Low volume: one read per
-// workspace for its apply/discard state.
+// workspace.
 func (s *Store) Workspaces() ([]Workspace, error) {
 	rows, err := s.r.Query(`SELECT json_extract(data, '$.workspace') FROM events
 		WHERE kind = ? ORDER BY seq DESC`, string(event.WorkspaceCreated))

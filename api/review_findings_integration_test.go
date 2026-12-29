@@ -11,7 +11,6 @@ package api
 //   R1 a failed start on a loaded copy must not remove it: TestFailedAskedTurnKeepsTheAskersCopy
 //   R2 an ask is one turn, no continuation: TestAskTokenCannotContinueTheAskedSession
 //   R3 an asked turn diffs from the workspace's latest checkpoint, not base: TestAskedTurnDiffsFromTheWorkspaceHead
-//   R4 a workspace's head_turn is populated: TestWorkspaceHeadTurnResolvesByWorkspace
 //   R5 changes before the first turn read the workspace's sandbox: TestChangesBeforeFirstTurnReadSandbox
 //   R6 an asked session names its asker before its turn starts: TestAskedSessionShowsOriginBeforeTurn
 

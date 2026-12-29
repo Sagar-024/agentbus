@@ -22,7 +22,7 @@ func TestReportCannotClaimAnotherMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
-	runJob(t, q, owner, Result{Changeset: hexOf('1'), Checkpoint: "cp1"})
+	runJob(t, q, owner, Result{})
 	other := capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conB})
 	unnamed := capsRunner(t, q, nil, nil)
 	for _, r := range []Runner{other, unnamed} {
@@ -59,7 +59,7 @@ func TestRetiredSignInBeatsNothing(t *testing.T) {
 	q, _ := open(t)
 	old := capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conA})
 	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
-	runJob(t, q, old, Result{Changeset: hexOf('1'), Checkpoint: "cp1"})
+	runJob(t, q, old, Result{})
 	again := approvedSignIn(t, q, &Capabilities{Wall: testWall(), Machine: conA})
 	if _, err := q.RunnerBeat(old.ID, Beat{Generation: 5, Report: &Capabilities{Wall: testWall(), Machine: conA}, Probed: true}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("the retired sign-in's beat: %v, want ErrNotFound", err)
@@ -80,7 +80,7 @@ func TestAttemptsMoveWithTheMachine(t *testing.T) {
 	q, _ := open(t)
 	old := capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conA})
 	makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
-	j, a, ok, _, err := q.Take(old.ID, lease, LaneInteractive)
+	j, a, ok, err := q.Take(old.ID, lease, LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}
@@ -146,7 +146,7 @@ func TestEnrollDoesNotTakeALiveMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
-	runJob(t, q, owner, Result{Changeset: hexOf('1'), Checkpoint: "cp1"})
+	runJob(t, q, owner, Result{})
 	if _, err := q.RegisterRunner(DefaultTeam, "b", nil, HashToken(NewID("tok_")), &Capabilities{Wall: testWall(), Machine: conA}); !errors.Is(err, ErrMachineHeld) {
 		t.Fatalf("an enroll naming a live machine: %v, want ErrMachineHeld", err)
 	}
@@ -188,7 +188,7 @@ func TestV070SignInKeptServesItsSessions(t *testing.T) {
 	q, _ := open(t)
 	old := capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conA})
 	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
-	runJob(t, q, old, Result{Changeset: hexOf('1'), Checkpoint: "cp1"})
+	runJob(t, q, old, Result{})
 	asV070Row(t, q, old.ID)
 	if _, err := q.RunnerBeat(old.ID, Beat{Generation: 1, Report: &Capabilities{Wall: testWall(), Machine: conA}, Probed: true}); err != nil {
 		t.Fatalf("the kept sign-in's first report: %v", err)
@@ -213,7 +213,7 @@ func TestSignInCountsCopiesHeldElsewhere(t *testing.T) {
 			q, clk := open(t)
 			old := capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conA})
 			makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
-			runJob(t, q, old, Result{Changeset: hexOf('1'), Checkpoint: "cp1"})
+			runJob(t, q, old, Result{})
 			if c.name == "v070" {
 				asV070Row(t, q, old.ID)
 			} else if _, err := q.db.Exec(`UPDATE runners SET caps = json_remove(caps, '$.machine') WHERE id = ?`, old.ID); err != nil {
@@ -248,7 +248,7 @@ func TestSignInDoesNotCountACopyAnotherMachineServes(t *testing.T) {
 	q, _ := open(t)
 	b := capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conB})
 	makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conB})
-	j := runJob(t, q, b, Result{Changeset: hexOf('1'), Checkpoint: "cp1"})
+	j := runJob(t, q, b, Result{})
 	if _, err := q.db.Exec(`UPDATE jobs SET spec = json_set(spec, '$.machine', ?) WHERE id = ?`, conA, j.ID); err != nil {
 		t.Fatal(err)
 	}

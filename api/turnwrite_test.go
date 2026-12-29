@@ -48,7 +48,7 @@ func TestTurnRouteDoesNotWaitForAWrite(t *testing.T) {
 	if resp, raw := do(t, e.req(t, "POST", "/api/v0/turns", strings.NewReader(first))); resp.StatusCode != http.StatusAccepted {
 		t.Fatalf("first turn: %d %s", resp.StatusCode, raw)
 	}
-	_, att, ok, _, err := e.q.Take(rn.ID, time.Minute, queue.LaneInteractive)
+	_, att, ok, err := e.q.Take(rn.ID, time.Minute, queue.LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}

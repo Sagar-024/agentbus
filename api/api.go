@@ -33,7 +33,6 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/agents"
-	"github.com/staysup/agentbus/blobs"
 	"github.com/staysup/agentbus/clock"
 	"github.com/staysup/agentbus/credentials"
 	"github.com/staysup/agentbus/event"
@@ -129,7 +128,7 @@ type Config struct {
 	// Nil: it lists none.
 	Models *ModelSources
 
-	// Settings keep home_files, the history budget and the put-away minutes.
+	// Settings keep home_files and the history budget.
 	// Nil: the defaults, and GET /api/v0/settings answers 404.
 	Settings settings.Store
 
@@ -339,9 +338,9 @@ func Reserved(r *http.Request) bool {
 // MaxBody bounds an API request's body.
 const MaxBody = 64 << 10
 
-// BlobTimeout bounds how long one blob's upload may take: a blob is a whole
-// file of a snapshot or of a turn's changes.
-const BlobTimeout = 30 * time.Minute
+// IntegrationTimeout bounds how long the body of a call an integration's HTTP
+// edge passes on may take to arrive.
+const IntegrationTimeout = 30 * time.Minute
 
 // bodyLimit is MaxBody, except for a turn, which carries a prompt, a
 // program's own event and the runner protocol.
@@ -353,12 +352,6 @@ func bodyLimit(r *http.Request) int64 {
 		return MaxRunBody
 	case p == "/api/v0/events":
 		return MaxEventBody
-	case r.Method == http.MethodPut && strings.HasPrefix(p, jobs.BlobPath):
-		// A blob is a whole file, streamed to disk (package jobs).
-		return blobs.MaxBlob
-	case p == jobs.PackPath:
-		// Many small blobs, streamed to disk (package jobs).
-		return blobs.MaxPackBody
 	case isIntegrationGit(p):
 		// git's own body, streamed to the integration's service and never
 		// held (integration.Edge.Git): the service bounds it.
@@ -434,8 +427,8 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, bodyLimit(r))
 	if r.ContentLength != 0 {
 		wait := a.cfg.BodyTimeout
-		if (r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, jobs.BlobPath)) || r.URL.Path == jobs.PackPath || isIntegrationHTTP(r.URL.Path) {
-			wait = BlobTimeout
+		if isIntegrationHTTP(r.URL.Path) {
+			wait = IntegrationTimeout
 		}
 		setReadDeadline(w, wait)
 	}

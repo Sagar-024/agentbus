@@ -53,7 +53,7 @@ func TestNoReplyNamesARunnersSignInID(t *testing.T) {
 		FolderRef: "fld_0123456789abcdef", Machine: machine}, queue.Links{}); err != nil {
 		t.Fatal(err)
 	}
-	j, a, ok, _, err := e.q.Take(run.Runner.ID, time.Minute, queue.LaneInteractive)
+	j, a, ok, err := e.q.Take(run.Runner.ID, time.Minute, queue.LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}
@@ -180,7 +180,7 @@ func TestMachineSignedInAgainKeepsItsRow(t *testing.T) {
 		FolderRef: "fld_00000000000000dd", Machine: machine}, queue.Links{}); err != nil {
 		t.Fatal(err)
 	}
-	j, a, ok, _, err := e.q.Take(firstID, time.Minute, queue.LaneInteractive)
+	j, a, ok, err := e.q.Take(firstID, time.Minute, queue.LaneInteractive)
 	if err != nil || !ok {
 		t.Fatalf("take: %v %v", ok, err)
 	}
@@ -212,7 +212,7 @@ func TestMachineSignedInAgainKeepsItsRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _, ok, _, err := e.q.Take(secondID, time.Minute, queue.LaneInteractive)
+	got, _, ok, err := e.q.Take(secondID, time.Minute, queue.LaneInteractive)
 	if err != nil || !ok || got.ID != next.ID {
 		t.Fatalf("the new sign-in takes the session's next turn: %v %v", ok, err)
 	}

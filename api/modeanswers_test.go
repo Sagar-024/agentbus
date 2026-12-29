@@ -178,18 +178,15 @@ func (e *env) workspaceOf(t *testing.T, s string) string {
 	return string(ws)
 }
 
-// Control's own ons, over the record, are no caller's to remove.
+// An on a release before 0.7.7 made for itself is no caller's to remove.
 func TestControlsOwnOnStays(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
-	on, err := e.q.RegisterRecordOn(queue.DefaultTeam, "workspace.applied", queue.Action{Queue: queue.KindPutAway}, "builtin/x", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if code, raw := with(t, e, token, "DELETE", "/api/v0/ons/"+on.ID, ""); code != http.StatusNotFound {
+	on := oldPutAwayOn(t, e.jobsDB)
+	if code, raw := with(t, e, token, "DELETE", "/api/v0/ons/"+on, ""); code != http.StatusNotFound {
 		t.Errorf("remove it: %d %s, want 404", code, raw)
 	}
-	if ons, err := e.q.ListOns(queue.DefaultTeam); err != nil || !slices.ContainsFunc(ons, func(o queue.On) bool { return o.ID == on.ID }) {
+	if ons, err := e.q.ListOns(queue.DefaultTeam); err != nil || !slices.ContainsFunc(ons, func(o queue.On) bool { return o.ID == on }) {
 		t.Errorf("it is gone (%v): %+v", err, ons)
 	}
 }

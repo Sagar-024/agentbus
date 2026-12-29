@@ -34,7 +34,7 @@ func TestEndedTurnWithoutRunEndedTakesNextTurn(t *testing.T) {
 				FolderRef: ref, Machine: machine}, queue.Links{}); err != nil {
 				t.Fatal(err)
 			}
-			j, a, ok, _, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
+			j, a, ok, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
 			if err != nil || !ok {
 				t.Fatalf("take: %v %v", ok, err)
 			}
@@ -106,7 +106,7 @@ func checkFailedTurn(t *testing.T, reason, why string, result queue.Result) {
 	if resp.StatusCode != http.StatusAccepted || json.Unmarshal([]byte(raw), &first) != nil || first.Turn == "" {
 		t.Fatalf("POST /api/v0/turns: %d %s", resp.StatusCode, raw)
 	}
-	j, a, ok, _, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
+	j, a, ok, err := e.q.Take(r.ID, time.Minute, queue.LaneInteractive)
 	if err != nil || !ok || j.Turn != first.Turn {
 		t.Fatalf("take: ok=%v turn=%s err=%v", ok, j.Turn, err)
 	}

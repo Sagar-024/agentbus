@@ -150,7 +150,7 @@ func TestAWaitingTurnIsHeldToItsKeysAtTheTake(t *testing.T) {
 			if err := c.end(q, first, maker, own); err != nil {
 				t.Fatal(err)
 			}
-			got, _, ok, _, err := q.Take(r.ID, lease, LaneInteractive)
+			got, _, ok, err := q.Take(r.ID, lease, LaneInteractive)
 			if err != nil || ok {
 				t.Fatalf("took %s %v (%v), want none", got.ID, ok, err)
 			}
