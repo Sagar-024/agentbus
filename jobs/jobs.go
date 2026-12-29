@@ -276,14 +276,17 @@ const (
 // srt's guard of git's names from the scratch (run.Request.BoxedScratch). One
 // of 23 would run that command with no box, and a turn with no box in a scratch
 // named as a folder, which control cannot tell from any folder (runner's
-// inScratch), so control takes no runner before 24 (MinProtocol). No release
-// spoke 23.
-const ProtocolVersion = 24
+// inScratch), so control took no runner before 24. 25: a runner makes no new copy
+// of a person's folder (Copy is retired, runner's isolate). One of 24 still makes
+// one, such as for the turn after a close, which control hands over as any turn of
+// a workspace, so control takes no runner before 25 (MinProtocol). No release
+// spoke 23 or 24.
+const ProtocolVersion = 25
 
 // MinProtocol is the oldest runner protocol control gives work. An older runner is
 // refused at its take and its sign-in, and its row says to update AgentBus there
 // (refuseProtocol). What it took before control was updated it may still end.
-const MinProtocol = 24
+const MinProtocol = 25
 
 // speaks says control takes a runner of protocol p.
 func speaks(p int) bool { return p >= MinProtocol && p <= ProtocolVersion }
