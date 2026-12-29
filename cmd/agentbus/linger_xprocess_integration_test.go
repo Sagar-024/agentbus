@@ -30,8 +30,10 @@ func TestXProcLingeringTurnEndsAfterItsResult(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "holder.pid")
 	x := &xproc{t: t, bin: agentbusBinary(t), serverHome: t.TempDir()}
 	loginFake(t)
-	addr := x.spawn(t, "server", []string{"server", "-listen", "127.0.0.1:0", "-replay=false"},
-		append(ownEnv(t).Environ(), usedHome(t, x.serverHome)), reListening)
+	// Its own control, which the test may stop and start (whileStopped).
+	ctlEnv := append(ownEnv(t).Environ(), usedHome(t, x.serverHome))
+	addr, ctl, ctlDone := x.spawnProc(t, "server", []string{"server", "-listen", "127.0.0.1:0", "-replay=false"}, ctlEnv, reListening)
+	x.control = &xControl{env: ctlEnv, cmd: ctl, done: ctlDone, more: []string{"-replay=false"}}
 	x.base, x.tok = "http://"+addr, readToken(t, x.serverHome)
 	// The runner's grace, read by the runner (the agent gets no AGENTBUS_
 	// variable), and the agent's linger.

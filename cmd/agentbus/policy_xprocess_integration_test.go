@@ -170,7 +170,7 @@ func TestXProcPolicyGivesTheWallAndTheGrant(t *testing.T) {
 	steps := map[string]any{}
 	for _, m := range []string{"direct", "copy"} {
 		steps[m] = []map[string]any{
-			{"post": `/api/v0/agents {"name":"made by ` + m + `","harness":"claude","access":"subscription","mode":"copy"}`, "out": out(m + ".agent")},
+			{"post": `/api/v0/agents {"name":"made by ` + m + `","harness":"claude","access":"subscription","mode":"direct"}`, "out": out(m + ".agent")},
 			{"post": `/api/v0/keys {"name":"made by ` + m + `"}`, "out": out(m + ".key")},
 		}
 	}
@@ -273,13 +273,13 @@ func TestXProcRevokedKeysTurnsFinish(t *testing.T) {
 		"root": []map[string]any{
 			{"post": `/api/v0/keys {"name":"below"}`, "out": out("below")},
 			{"wait": gate},
-			{"post": `/api/v0/agents {"name":"made late","harness":"claude","access":"subscription","mode":"copy"}`, "out": out("own")},
+			{"post": `/api/v0/agents {"name":"made late","harness":"claude","access":"subscription","mode":"direct"}`, "out": out("own")},
 			{"post": "/api/v0/mcp " + string(ask), "out": out("ask")},
 		},
 		"waits for root": []map[string]any{{"post": `/api/v0/keys {"name":"ran"}`, "out": out("ran")}},
 		"by below": []map[string]any{
 			{"wait": gate2},
-			{"post": `/api/v0/agents {"name":"too late","harness":"claude","access":"subscription","mode":"copy"}`, "out": out("late")},
+			{"post": `/api/v0/agents {"name":"too late","harness":"claude","access":"subscription","mode":"direct"}`, "out": out("late")},
 		},
 		"waits for below": []map[string]any{{"post": `/api/v0/keys {"name":"never too"}`, "out": out("never2")}},
 	}

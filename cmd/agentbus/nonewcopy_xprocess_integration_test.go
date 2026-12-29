@@ -36,6 +36,7 @@ type leftByEarlier struct {
 
 type leftCopy struct {
 	ref, machine, folder, runnerRoot string
+	asked                            bool   // made for an asked agent (ask_agent)
 	ws                               string // filled in: the workspace's id
 }
 
@@ -59,7 +60,7 @@ func (x *xproc) leaveAsEarlier(left *leftByEarlier) {
 			c := &left.copies[i]
 			c.ws = queue.NewID("ws_")
 			if _, _, err := st.Append(event.Event{ID: "wc_" + c.ws, Kind: event.WorkspaceCreated, Time: time.Now().UTC(),
-				Workspace: c.ws, FolderRef: c.ref, Machine: c.machine, Sandbox: &yes, Mode: store.ModeCopy}); err != nil {
+				Workspace: c.ws, FolderRef: c.ref, Machine: c.machine, Sandbox: &yes, Mode: store.ModeCopy, Asked: c.asked}); err != nil {
 				t.Fatal(err)
 			}
 			copytest.MadeWith(t, copytest.Copy(), copytestRequest(c))
@@ -311,6 +312,22 @@ func (x *xproc) saveCopyAgent(body map[string]any) string {
 	return string(ag.ID)
 }
 
+// askedCopyOf is copyWorkspaceOf for an asked copy: one made for an asked
+// agent, which is put away when a turn of it ends with nothing to apply.
+func (x *xproc) askedCopyOf(ref, machine string) string {
+	t := x.t
+	t.Helper()
+	code, raw := x.postWorkspace(map[string]any{"folder_ref": ref, "machine": machine, "mode": "direct"})
+	var ws struct{ Workspace string }
+	if code/100 != 2 || json.Unmarshal(raw, &ws) != nil || ws.Workspace == "" {
+		t.Fatalf("askedCopyOf: the folder's workspace: %d %s", code, raw)
+	}
+	root, folder := x.folderOn(machine, ref)
+	left := &leftByEarlier{copies: []leftCopy{{ref: ref, machine: machine, folder: folder, runnerRoot: root, asked: true}}}
+	x.leaveAsEarlier(left)
+	return left.copies[0].ws
+}
+
 // copyWorkspaceOf is a copy workspace of the folder ref on machine that
 // exists already (existingCopy), for a test that made one with POST
 // /api/v0/workspaces before Copy was retired.
@@ -369,7 +386,7 @@ func leftCopiesBefore(t *testing.T, home, runnerRoot, folder string, n int) []st
 		c := leftCopy{ref: ref, machine: fr.Machine(), folder: folder, runnerRoot: root, ws: queue.NewID("ws_")}
 		yes := true
 		if _, _, err := st.Append(event.Event{ID: "wc_" + c.ws, Kind: event.WorkspaceCreated, Time: time.Now().UTC(),
-			Workspace: c.ws, FolderRef: c.ref, Machine: c.machine, Sandbox: &yes, Mode: store.ModeCopy}); err != nil {
+			Workspace: c.ws, FolderRef: c.ref, Machine: c.machine, Sandbox: &yes, Mode: store.ModeCopy, Asked: c.asked}); err != nil {
 			t.Fatal(err)
 		}
 		copytest.MadeWith(t, copytest.Copy(), copytestRequest(&c))

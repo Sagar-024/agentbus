@@ -137,6 +137,7 @@ func (x *xproc) startSweepRunner(t *testing.T, home, folder string) *sweepRunner
 // as a proxy in front of it.
 func (x *xproc) startSweepRunnerVia(t *testing.T, server, home, folder string) *sweepRunner {
 	t.Helper()
+	x.copyRoots = append(x.copyRoots, home)
 	env := append(ownEnv(t).Environ(), runnerFolderEnv(home),
 		"PATH="+fakeAgentDir(t)+string(os.PathListSeparator)+ownEnv(t).Getenv("PATH"),
 		"ABTEST_FAKE_AGENT=1", "ANTHROPIC_BASE_URL=", "OPENAI_BASE_URL=", "CODEX_HOME="+t.TempDir())
@@ -207,8 +208,10 @@ func TestXProcProcessSweep(t *testing.T) {
 	pids := t.TempDir()
 	x := &xproc{t: t, bin: agentbusBinary(t), serverHome: t.TempDir()}
 	loginFake(t)
-	addr := x.spawn(t, "server", []string{"server", "-listen", "127.0.0.1:0", "-replay=false"},
-		append(ownEnv(t).Environ(), usedHome(t, x.serverHome)), reListening)
+	// Its own control, which the test may stop and start (whileStopped).
+	ctlEnv := append(ownEnv(t).Environ(), usedHome(t, x.serverHome))
+	addr, ctl, ctlDone := x.spawnProc(t, "server", []string{"server", "-listen", "127.0.0.1:0", "-replay=false"}, ctlEnv, reListening)
+	x.control = &xControl{env: ctlEnv, cmd: ctl, done: ctlDone, more: []string{"-replay=false"}}
 	x.base, x.tok = "http://"+addr, readToken(t, x.serverHome)
 	x.setAgentEnv("ABTEST_FAKE_DETACH="+pids,
 		`ABTEST_FAKE_STDOUT={"type":"result","session_id":"sweep","result":"done"}`)
@@ -222,14 +225,16 @@ func TestXProcProcessSweep(t *testing.T) {
 	// one turn there to its end. It answers the workspace and the turn.
 	workspace := func(sandbox bool) (ws, turn string) {
 		t.Helper()
-		code, raw := x.post("/api/v0/workspaces", map[string]any{"machine": f.Machine, "folder_ref": f.Ref, "mode": modeWord(sandbox)})
 		var w struct {
 			Workspace string `json:"workspace"`
 		}
-		if code != 201 || json.Unmarshal(raw, &w) != nil {
+		if sandbox {
+			// A copy left by a release before 0.7.7: Copy is retired.
+			w.Workspace = x.copyWorkspaceOf(f.Ref, f.Machine)
+		} else if code, raw := x.post("/api/v0/workspaces", map[string]any{"machine": f.Machine, "folder_ref": f.Ref, "mode": modeWord(sandbox)}); code != 201 || json.Unmarshal(raw, &w) != nil {
 			t.Fatalf("workspace: %d %s", code, raw)
 		}
-		code, raw = x.post("/api/v0/sessions", map[string]any{"workspace": w.Workspace})
+		code, raw := x.post("/api/v0/sessions", map[string]any{"workspace": w.Workspace})
 		var s struct {
 			Session string `json:"session"`
 		}

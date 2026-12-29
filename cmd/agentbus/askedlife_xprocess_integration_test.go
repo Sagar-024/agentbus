@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/event"
+	"github.com/staysup/agentbus/queue"
 )
 
 // askedEnv starts control and a runner of folder, saves a direct lead and a
@@ -195,24 +196,80 @@ func (x *xproc) keptOrClosed(ws string) bool {
 	return false
 }
 
-// 0.6.15: a direct lead's ask of a copy worker opens in a copy workspace of
-// the same folder, made for it and marked asked (by a step: askedEnv). Its
-// turn ends with nothing to apply, so its copy is put away at once; a later
-// turn in the same session makes a fresh copy and still runs.
-func TestXProcAskedWorkspaceWithNoChangesIsPutAway(t *testing.T) {
+// 0.6.15: a direct lead's ask of a copy worker opened in a copy workspace of
+// the same folder, made for it and marked asked. Copy is retired (0.7.7): the
+// step's ask of a worker saved in Copy mode from the lead's folder is refused
+// before anything is made, with the words that say the two ways on, and no
+// workspace is made for it.
+func TestXProcAskOfACopyWorkerOnAFolderIsRefused(t *testing.T) {
 	t.Parallel()
 	folder := t.TempDir()
-	x, lead, worker, out := askedEnv(t, folder, "do the work")
+	x, lead, _, _ := askedEnv(t, folder, "do the work")
 	fs := x.folders()
 	code, st := x.startTurnX(map[string]any{"agent": lead, "folder_ref": fs[0].Ref, "machine": fs[0].Machine, "prompt": "ask someone", "isolate": false})
 	if code/100 != 2 {
 		t.Fatalf("the lead's turn: %d %+v", code, st)
 	}
-	turn, session, ws := stepAskedWork(t, x, out)
-	if w := x.askedWS(ws); w.Mode != "copy" || !w.Asked || w.From != nil {
+	x.waitTurnEnd(st.Turn, "completed")
+	var r xRun
+	waitFor(t, "the step's run to end", func() bool {
+		for _, e := range x.onControl(event.AutomationRunStarted) {
+			if e.Automation.Name == "ask_one" {
+				r = x.automationRun(e.Automation.Run)
+				return r.State != "" && r.State != "running" && r.State != "queued"
+			}
+		}
+		return false
+	})
+	want := queue.CopyAgentRetired(`"Worker"`)
+	if r.State != "failed" || len(r.Steps) != 1 || r.Steps[0].Turn != "" || !strings.Contains(r.Steps[0].Error+r.Error, want) {
+		t.Fatalf("the run: %+v, want failed with %q and no turn", r, want)
+	}
+	code, raw := x.get("/api/v0/workspaces")
+	if code != 200 || strings.Contains(string(raw), `"mode":"copy"`) {
+		t.Fatalf("the workspaces: %d %s, want no copy", code, raw)
+	}
+	if ents, _ := os.ReadDir(folder); len(ents) != 0 {
+		t.Fatalf("the folder holds %d entries, want none", len(ents))
+	}
+}
+
+// askedCopyEnv is control and a runner of its own on folder, with a worker
+// saved in Copy mode, and a session in an asked copy of folder that a
+// release before 0.7.7 left for it. more is set in the agent's environment.
+func askedCopyEnv(t *testing.T, folder string, more ...string) (x *xproc, worker, session, ws string) {
+	t.Helper()
+	x = startServer(t, "claude")
+	worker = x.saveCopyAgent(map[string]any{"name": "Worker", "harness": "claude", "access": "subscription", "mode": "copy"})
+	x.setAgentEnv(more...)
+	x.setAgentEnv(`ABTEST_FAKE_STDOUT={"type":"result","subtype":"success","result":"done","session_id":"asked-life"}`)
+	x.addRunner("far", folder)
+	waitWallReport(t, x, "far")
+	fs := x.folders()
+	ws = x.askedCopyOf(fs[0].Ref, fs[0].Machine)
+	if w := x.askedWS(ws); w.Mode != "copy" || !w.Asked {
 		t.Fatalf("the asked workspace: %+v, want an asked copy of the folder", w)
 	}
-	x.waitTurnEnd(turn, "completed")
+	code, raw := x.post("/api/v0/sessions", map[string]any{"workspace": ws})
+	var sc struct{ Session string }
+	if code != 201 || json.Unmarshal(raw, &sc) != nil {
+		t.Fatalf("a session in the asked copy: %d %s", code, raw)
+	}
+	return x, worker, sc.Session, ws
+}
+
+// An asked copy, left by a release before 0.7.7, whose turn ends with nothing
+// to apply is put away at once. A later turn in the same session makes no
+// fresh copy (Copy is retired): it ends failed with the words.
+func TestXProcAskedWorkspaceWithNoChangesIsPutAway(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	x, worker, session, ws := askedCopyEnv(t, folder)
+	code, st := x.startTurnX(map[string]any{"session": session, "agent": worker, "prompt": "do the work"})
+	if code/100 != 2 {
+		t.Fatalf("the asked turn: %d %+v", code, st)
+	}
+	x.waitTurnEnd(st.Turn, "completed")
 	if x.keptOrClosed(ws) {
 		t.Fatal("an asked workspace with nothing to apply was kept")
 	}
@@ -229,7 +286,10 @@ func TestXProcAskedWorkspaceWithNoChangesIsPutAway(t *testing.T) {
 	if code/100 != 2 {
 		t.Fatalf("a later turn in the asked session: %d %+v", code, again)
 	}
-	x.waitTurnEnd(again.Turn, "completed")
+	x.waitTurnEnd(again.Turn, "failed")
+	if _, why := x.turnOf(again.Turn); !strings.Contains(why, queue.CopyRetired) {
+		t.Fatalf("the later turn: %q, want %q", why, queue.CopyRetired)
+	}
 }
 
 // An asked turn that changes files keeps its copy until they are applied or
@@ -238,14 +298,12 @@ func TestXProcAskedWorkspaceWithNoChangesIsPutAway(t *testing.T) {
 func TestXProcAskedWorkspaceWithChangesStays(t *testing.T) {
 	t.Parallel()
 	folder := t.TempDir()
-	x, lead, _, out := askedEnv(t, folder, "do the work",
-		"ABTEST_FAKE_WRITE=made.txt=worker", "ABTEST_FAKE_WRITE_PROMPT=do the work")
-	fs := x.folders()
-	if code, st := x.startTurnX(map[string]any{"agent": lead, "folder_ref": fs[0].Ref, "machine": fs[0].Machine, "prompt": "ask someone", "isolate": false}); code/100 != 2 {
-		t.Fatalf("the lead's turn: %d %+v", code, st)
+	x, worker, session, ws := askedCopyEnv(t, folder, "ABTEST_FAKE_WRITE=made.txt=worker", "ABTEST_FAKE_WRITE_PROMPT=do the work")
+	code, st := x.startTurnX(map[string]any{"session": session, "agent": worker, "prompt": "do the work"})
+	if code/100 != 2 {
+		t.Fatalf("the asked turn: %d %+v", code, st)
 	}
-	turn, _, ws := stepAskedWork(t, x, out)
-	x.waitTurnEnd(turn, "completed")
+	x.waitTurnEnd(st.Turn, "completed")
 	if !x.keptOrClosed(ws) {
 		t.Fatal("an asked workspace with unapplied changes was put away")
 	}
@@ -265,19 +323,16 @@ func TestXProcStoppedAskIsPutAway(t *testing.T) {
 	t.Parallel()
 	folder := t.TempDir()
 	ran := filepath.Join(t.TempDir(), "ran")
-	x, lead, _, out := askedEnv(t, folder, "do the work",
+	x, worker, session, ws := askedCopyEnv(t, folder,
 		"ABTEST_FAKE_WAIT="+filepath.Join(t.TempDir(), "never"), "ABTEST_FAKE_WAIT_PROMPT=do the work",
 		"ABTEST_FAKE_FILES="+ran, "ABTEST_FAKE_FILES_PROMPT=do the work")
-	fs := x.folders()
-	if code, st := x.startTurnX(map[string]any{"agent": lead, "folder_ref": fs[0].Ref, "machine": fs[0].Machine, "prompt": "ask someone", "isolate": false}); code/100 != 2 {
-		t.Fatalf("the lead's turn: %d %+v", code, st)
+	code, st := x.startTurnX(map[string]any{"session": session, "agent": worker, "prompt": "do the work"})
+	if code/100 != 2 {
+		t.Fatalf("the asked turn: %d %+v", code, st)
 	}
-	turn, _, ws := stepAskedWork(t, x, out)
-	// The asked turn's agent runs, so its copy was made: a turn reads working
-	// from control's start, before its copy is made, and one stopped then has
-	// no copy to put away (it ends kept, saying so). Waiting for working
-	// alone hung 1 run in 13 here before turn.ended named the job's
-	// workspace (12-16), and failed every run after it under load.
+	turn := st.Turn
+	// The asked turn's agent runs, so its copy is mounted: one stopped before
+	// that has no copy to put away (it ends kept, saying so).
 	waitFor(t, "the asked turn's agent to run in its copy", func() bool { _, err := os.Stat(ran); return err == nil })
 	if code, raw := x.post("/api/v0/turns/"+turn+"/stop", map[string]any{}); code/100 != 2 {
 		t.Fatalf("stop: %d %s", code, raw)

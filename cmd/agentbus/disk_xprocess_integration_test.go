@@ -12,6 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/staysup/agentbus/folders"
+	"github.com/staysup/agentbus/queue"
 )
 
 // The runner manages its own disk (0.7.1 item 14, slice 1), with control
@@ -93,7 +96,20 @@ func (d *diskRunner) copyTurn(t *testing.T, folder, prompt string) (session, ws 
 // copyTurnOf is copyTurn with agent's turn.
 func (d *diskRunner) copyTurnOf(t *testing.T, agent, folder, prompt string) (session, ws string) {
 	t.Helper()
-	code, st := d.x.startTurnX(map[string]any{"folder": folder, "agent": agent, "prompt": prompt, "mode": "copy"})
+	// A copy left by a release before 0.7.7: Copy is retired.
+	var machine string
+	for _, f := range d.x.folders() {
+		if f.Ref == folders.Ref(folder) {
+			machine = f.Machine
+		}
+	}
+	ws = d.x.copyWorkspaceOf(folders.Ref(folder), machine)
+	code, raw := d.x.post("/api/v0/sessions", map[string]any{"workspace": ws})
+	var sc struct{ Session string }
+	if code != 201 || json.Unmarshal(raw, &sc) != nil {
+		t.Fatalf("a session in the copy: %d %s", code, raw)
+	}
+	code, st := d.x.startTurnX(map[string]any{"session": sc.Session, "agent": agent, "prompt": prompt})
 	if code/100 != 2 {
 		t.Fatalf("the turn: %d %+v", code, st)
 	}
@@ -396,22 +412,22 @@ func TestXProcDiskHomeStaysAfterItsWorkspaceCloses(t *testing.T) {
 			t.Fatalf("a session's home after its workspace closed: %v, want it kept", err)
 		}
 	}
-	// The agy session's next turn opens its workspace again, in the same
-	// home: the file each turn leaves there is made again.
-	left := filepath.Join(agyHome, "left-by-a-turn")
-	if err := os.Remove(left); err != nil {
-		t.Fatal(err)
-	}
+	// The agy session's next turn would need a new copy, and Copy is
+	// retired (0.7.7): it ends failed with the words, and its home and
+	// conversation stay as they were.
 	code, raw := d.x.post("/api/v0/turns", map[string]any{"session": agySession, "agent": agy, "prompt": "again"})
 	var st turnStart
 	if code/100 != 2 || json.Unmarshal(raw, &st) != nil || st.Turn == "" {
 		t.Fatalf("the agy session's next turn: %d %s", code, raw)
 	}
-	d.x.waitTurnEnd(st.Turn, "completed")
+	d.x.waitTurnEnd(st.Turn, "failed")
+	if _, why := d.x.turnOf(st.Turn); !strings.Contains(why, queue.CopyRetired) {
+		t.Errorf("the agy session's next turn: %q, want %q", why, queue.CopyRetired)
+	}
 	if b, err := os.ReadFile(conv); err != nil || string(b) != `{"turns":1}` {
 		t.Errorf("agy's conversation after its next turn: %q %v, want it as it was", b, err)
 	}
-	if _, err := os.Stat(left); err != nil {
-		t.Errorf("the next turn did not run in the session's home: %v", err)
+	if _, err := os.Stat(filepath.Join(agyHome, "left-by-a-turn")); err != nil {
+		t.Errorf("the agy session's home after the refused turn: %v, want it kept", err)
 	}
 }

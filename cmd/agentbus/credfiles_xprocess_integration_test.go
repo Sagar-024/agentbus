@@ -71,9 +71,11 @@ func TestXProcNoCredentialWhereAnotherWallReads(t *testing.T) {
 	}
 	start := func(mode, agent string) turnStart {
 		t.Helper()
-		code, wb := x.post("/api/v0/workspaces", map[string]any{"folder_ref": folders.Ref(folder), "machine": machine, "mode": mode})
 		var ws struct{ Workspace string }
-		if code != 201 || json.Unmarshal(wb, &ws) != nil {
+		if mode == "copy" {
+			// A copy left by a release before 0.7.7: Copy is retired.
+			ws.Workspace = x.copyWorkspaceOf(folders.Ref(folder), machine)
+		} else if code, wb := x.post("/api/v0/workspaces", map[string]any{"folder_ref": folders.Ref(folder), "machine": machine, "mode": mode}); code != 201 || json.Unmarshal(wb, &ws) != nil {
 			t.Fatalf("a %s workspace: %d %s", mode, code, wb)
 		}
 		code, sb := x.post("/api/v0/sessions", map[string]any{"workspace": ws.Workspace})
