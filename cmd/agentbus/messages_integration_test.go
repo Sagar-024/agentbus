@@ -311,9 +311,9 @@ func TestRunStoresResumeIDAndNothingElseFromStdout(t *testing.T) {
 	svc := runService(t, home, nil, 0)
 	tok := readToken(t, home)
 	for _, tc := range []struct{ agent, stdout, want string }{
-		// A noise line first, and a line of another type with its own
-		// session_id after the result.
-		{"claude", "warming up\n" + claudeResultA + `{"type":"assistant","session_id":"not-the-result"}` + "\n", idA},
+		// These turns run in the box, where claude saves no session (#877): its
+		// id names nothing, so none is stored.
+		{"claude", "warming up\n" + claudeResultA + `{"type":"assistant","session_id":"not-the-result"}` + "\n", ""},
 		{"codex", codexEventsA, codexIDA},
 		{"claude", "no json here\n", ""},
 		// The result's id must be shaped like an id.
@@ -353,13 +353,13 @@ func TestRunWithSessionRunsNextTurnInSameSession(t *testing.T) {
 		// server is on and subagents are allowed, and each harness's own
 		// sandbox is off inside AgentBus's wall.
 		{"claude", claudeResultA, idA, nil, "haiku",
-			"--settings SETTINGS -p --output-format json --permission-mode bypassPermissions --no-session-persistence --append-system-prompt HINT --resume ID --allowedTools EDIT,Bash,mcp__agentbus --mcp-config MCP --no-chrome --disallowedTools PROTECT,Task,Agent,Workflow,ListAgents,SendMessage,Monitor,TaskOutput,TaskStop --model haiku -- --next"},
+			"--settings SETTINGS -p --output-format json --permission-mode bypassPermissions --no-session-persistence --append-system-prompt HINT --allowedTools EDIT,Bash,mcp__agentbus --mcp-config MCP --no-chrome --disallowedTools PROTECT,Task,Agent,Workflow,ListAgents,SendMessage,Monitor,TaskOutput,TaskStop --model haiku -- TEXT--next"},
 		// Read-only turns retired (B12): read_only is accepted and ignored, so
 		// true gets the same normal args as the default.
 		{"claude", claudeResultA, idA, true, "haiku",
-			"--settings SETTINGS -p --output-format json --permission-mode bypassPermissions --no-session-persistence --append-system-prompt HINT --resume ID --allowedTools EDIT,Bash,mcp__agentbus --mcp-config MCP --no-chrome --disallowedTools PROTECT,Task,Agent,Workflow,ListAgents,SendMessage,Monitor,TaskOutput,TaskStop --model haiku -- --next"},
+			"--settings SETTINGS -p --output-format json --permission-mode bypassPermissions --no-session-persistence --append-system-prompt HINT --allowedTools EDIT,Bash,mcp__agentbus --mcp-config MCP --no-chrome --disallowedTools PROTECT,Task,Agent,Workflow,ListAgents,SendMessage,Monitor,TaskOutput,TaskStop --model haiku -- TEXT--next"},
 		{"claude", claudeResultA, idA, false, "",
-			"--settings SETTINGS -p --output-format json --permission-mode bypassPermissions --no-session-persistence --append-system-prompt HINT --resume ID --allowedTools EDIT,Bash,mcp__agentbus --mcp-config MCP --no-chrome --disallowedTools PROTECT,Task,Agent,Workflow,ListAgents,SendMessage,Monitor,TaskOutput,TaskStop -- --next"},
+			"--settings SETTINGS -p --output-format json --permission-mode bypassPermissions --no-session-persistence --append-system-prompt HINT --allowedTools EDIT,Bash,mcp__agentbus --mcp-config MCP --no-chrome --disallowedTools PROTECT,Task,Agent,Workflow,ListAgents,SendMessage,Monitor,TaskOutput,TaskStop -- TEXT--next"},
 		{"codex", codexEventsA, codexIDA, nil, "",
 			codexOwnArgs + ` exec --skip-git-repo-check --sandbox danger-full-access -c developer_instructions=HINT -c mcp_servers.agentbus.url=TOOLS -c mcp_servers.agentbus.bearer_token_env_var="AGENTBUS_TOKEN" -c mcp_servers.agentbus.enabled=true --disable apps --disable plugins -c agents.enabled=false --disable multi_agent --disable multi_agent_v2 resume --json -- ID --next`},
 		{"codex", codexEventsA, codexIDA, true, "",
@@ -412,12 +412,26 @@ func TestRunWithSessionRunsNextTurnInSameSession(t *testing.T) {
 			t.Fatal(err)
 		}
 		closed := waitClosedN(t, svc, id, 2)
-		if c := closed[1]; c.ExitCode == nil || *c.ExitCode != 4 || c.ResumeID != idB || c.Hold == "" || c.Hold == closed[0].Hold {
-			t.Fatalf("%s: second run.ended %+v, want exit 4, resume_id %s, a new hold", name, c, idB)
+		// Claude saves no session in the box, so it leaves no id (#877).
+		wantID := idB
+		if tc.agent == "claude" {
+			wantID = ""
+		}
+		if c := closed[1]; c.ExitCode == nil || *c.ExitCode != 4 || c.ResumeID != wantID || c.Hold == "" || c.Hold == closed[0].Hold {
+			t.Fatalf("%s: second run.ended %+v, want exit 4, resume_id %q, a new hold", name, c, wantID)
 		}
 		r := readReport(t, report)
 		want := strings.ReplaceAll(strings.ReplaceAll(tc.want, "BASE", base), "ID", tc.firstID)
-		if got := argsOf(t, r.Args, id); got != want {
+		got := argsOf(t, r.Args, id)
+		if tc.agent == "claude" {
+			// The earlier turn, as text above the new message.
+			from, to := strings.Index(got, "[AgentBus: this conversation's earlier turns"), strings.LastIndex(got, "--next")
+			if from < 0 || to < from || !strings.Contains(got[from:to], "the person to claude ---\none\n") {
+				t.Fatalf("%s: args %q do not carry the earlier turn as text", name, got)
+			}
+			got = got[:from] + "TEXT" + got[to:]
+		}
+		if got != want {
 			t.Errorf("%s: args %q\nwant %q", name, got, want)
 		}
 		if tc.agent == "claude" {

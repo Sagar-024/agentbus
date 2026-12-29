@@ -129,7 +129,8 @@ func (claude) Info() Info {
 			{Default: "/private/tmp", Paths: []string{"cc-socks-*"},
 				Why: "Claude Code's socket folder in the shared /tmp, refused on purpose. It works without it."},
 		},
-		ToolServer: true,
+		ToolServer:      true,
+		NoSessionInWall: true,
 		// With the tool server, Claude Code's own agents are hidden, so
 		// AgentBus agents are the only agents the turn sees (his call,
 		// 2026-11-10). Claude Code 2.1.321 (2026-11-11, read from the tool
@@ -389,9 +390,9 @@ func (claude) Args(t Turn) []string {
 	// mkdir .../projects/..."). The conversation then grows until the model
 	// refuses it (#877). Measured on 2.1.358, 2026-12-29, with writes to that
 	// folder refused: 3 of 3 summaries dropped without the flag, 3 of 3 taken
-	// with it. A session begun outside the wall still opens with --resume
-	// beside it. In an agent's own home, where the folder could be written, it
-	// saves none either: AgentBus's sessions go on by own replay.
+	// with it. In an agent's own home, where the folder could be written, it
+	// saves none either, so no turn in the wall records a resume id
+	// (Info.NoSessionInWall).
 	if t.InWall {
 		a = append(a, "--no-session-persistence")
 	}

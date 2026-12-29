@@ -176,6 +176,10 @@ type Info struct {
 	// config folder, or HOME at the home for a harness with no ConfigEnv
 	// (HomeSwitch).
 	HomeLogin *HomeLogin
+	// NoSessionInWall says a turn in a wall saves no session of the harness's
+	// own: its Args tell it so. Its run then records no resume id, and the next
+	// turn gets the earlier turns as text where own replay does not carry them.
+	NoSessionInWall bool
 	// ToolServer says the harness takes the tool server for one run
 	// (Turn.Tools), its key read from ToolsKeyEnv as every agent's CLI reads
 	// it. False: its turns cannot reach AgentBus, since an agent reaches it

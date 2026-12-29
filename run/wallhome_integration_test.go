@@ -246,15 +246,18 @@ func TestAgyResumesOnlyFromTheHomeItRanIn(t *testing.T) {
 // home in, and no agent starts (no wall is built, so no command runs). Once
 // the home is signed in the conversation goes on: codex's, which ran in a
 // folder of the turn's own and left no resume, from the earlier turns as
-// text; claude's, which ran in the agent's home, by the vendor's own resume
-// there. So does codex's from a run in the home.
+// text, and codex's from a run in the home by the vendor's own resume there.
+// Claude's gets the text too, though a release before 0.7.7 saved a session in
+// the home: a boxed Claude turn saves none (#877), so a resume would leave no id
+// with this turn in it.
 func TestSessionOfAnAgentHomeGoesOnOnceSignedIn(t *testing.T) {
 	const agent = ids.AgentID("a_0123456789abcdef")
 	for i, c := range []struct {
 		name, harness string
 		ranInHome     ids.AgentID
 		resume        string
-	}{{"codex, on a borrowed login", "codex", "", ""}, {"codex, in the home", "codex", agent, "thread-1"}, {"claude, in the home", "claude", agent, "0b5b9a7e-1111-4222-8333-444455556666"}} {
+		asText        bool
+	}{{"codex, on a borrowed login", "codex", "", "", true}, {"codex, in the home", "codex", agent, "thread-1", false}, {"claude, in the home", "claude", agent, "0b5b9a7e-1111-4222-8333-444455556666", true}} {
 		t.Run(c.name, func(t *testing.T) {
 			var got Wall
 			e, _, _ := wallHomeEngine(t, &got, nil)
@@ -291,10 +294,10 @@ func TestSessionOfAnAgentHomeGoesOnOnceSignedIn(t *testing.T) {
 				t.Fatalf("signed in: %v", err)
 			}
 			<-turn.Done()
-			if c.resume != "" && !slices.Contains(lastArgv, c.resume) {
-				t.Errorf("signed in: %q does not resume %s", lastArgv, c.resume)
+			if c.resume != "" && slices.Contains(lastArgv, c.resume) == c.asText {
+				t.Errorf("signed in: %q, resume %s, want it as text %v", lastArgv, c.resume, c.asText)
 			}
-			if b, err := os.ReadFile(stdin); c.resume == "" && !strings.Contains(string(b), "the first ask") {
+			if b, err := os.ReadFile(stdin); c.asText && !strings.Contains(string(b), "the first ask") {
 				t.Errorf("signed in: the prompt %q (%v) does not carry the earlier turn", b, err)
 			}
 		})

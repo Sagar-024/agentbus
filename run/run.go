@@ -911,8 +911,11 @@ func (e *Engine) next(req Request) (*Turn, error) {
 	nowSessionHome := (req.Copy || req.Boxed) && wallHome(agent) && !req.AgentHome
 	// A turn whose harness keeps its session state in the turn's own temp
 	// folder (stateGoes) always gets the earlier turns as text: the state is
-	// a new one each turn.
-	if continuity == ByResume && c.ResumeID != "" && req.Boxed && !req.Copy && sessionState(agent) {
+	// a new one each turn. So does one that saves no session in a wall: a
+	// resume would leave no id with this turn in it, and a later turn outside
+	// the wall would go on from the old one without it (#877).
+	if continuity == ByResume && c.ResumeID != "" &&
+		(req.Boxed && !req.Copy && sessionState(agent) || (req.Boxed || req.Copy) && savesNoneInWall(agent)) {
 		if continuity, context, err = e.asText(session, len(req.Prompt), ranHead(), lost, newCopy); err != nil {
 			return fail(readFailed(err))
 		}
@@ -1154,6 +1157,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 	started := false
 	// stateGoes: the harness's session state goes with the turn's temp folder.
 	stateGoes := t.walled && !t.copy && sessionState(t.harness)
+	savesNone := t.walled && savesNoneInWall(t.harness)
 	defer func() {
 		if !started {
 			e.replaced.clear(t.session, t.id)
@@ -2011,7 +2015,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 			e.recordRefused(t, walled.Dir, ended, expected)
 		}
 		if _, _, err := e.cfg.Store.Append(event.Event{ID: newEventID(), Kind: event.RunEnded,
-			Time: ended.UTC(), Session: t.session, Turn: t.id, Hold: holdID, ExitCode: &code, ResumeID: resumeOf(ids.ID(), stateGoes),
+			Time: ended.UTC(), Session: t.session, Turn: t.id, Hold: holdID, ExitCode: &code, ResumeID: resumeOf(ids.ID(), stateGoes || savesNone),
 			Unsettled: unsettled, Stopped: stopped, Lingered: lingered && !stopped, ErrorTail: tail, State: state, Error: why, ErrorOf: whose,
 			Output: output, OutputBytes: outputBytes, Resources: ResourcesOf(cmd.ProcessState)}); err != nil {
 			// The session reads open until the next start.
@@ -2233,6 +2237,13 @@ func wallHome(name string) bool {
 func sessionState(name string) bool {
 	h, ok := harness.Get(name)
 	return ok && len(harness.SessionStateEnv(h.Info(), "state")) > 0
+}
+
+// savesNoneInWall says the harness named saves no session of its own in a wall
+// (harness.Info.NoSessionInWall).
+func savesNoneInWall(name string) bool {
+	h, ok := harness.Get(name)
+	return ok && h.Info().NoSessionInWall
 }
 
 // loginMissing is why a turn on its tool's own login, with HOME at home,
@@ -2752,10 +2763,10 @@ func resumeElsewhere(clean, personal, nowOwn, lastOwn bool) bool {
 }
 
 // resumeOf is the resume id a run.ended records: id, but none for a turn
-// whose harness kept its session state in the turn's own temp folder
-// (stateGoes), whose resume went with the folder.
-func resumeOf(id string, stateGoes bool) string {
-	if stateGoes {
+// that left nothing to resume: its harness kept its session state in the
+// turn's own temp folder (stateGoes), or saved no session (savesNoneInWall).
+func resumeOf(id string, nothingLeft bool) string {
+	if nothingLeft {
 		return ""
 	}
 	return id

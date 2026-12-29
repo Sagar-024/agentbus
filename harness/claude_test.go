@@ -258,3 +258,20 @@ func TestClaudeWireOwnLoginClearsKeys(t *testing.T) {
 		t.Error("env sets CLAUDE_CODE_OAUTH_TOKEN, the tool's own login")
 	}
 }
+
+// The session id claude's result line names, and only one shaped like an id. A
+// turn outside the box records it (run's resumeOf).
+func TestClaudeResumeID(t *testing.T) {
+	h, _ := Get("claude")
+	const id = "0b5b9a7e-1111-4222-8333-444455556666"
+	for _, tc := range []struct{ line, want string }{
+		{`{"type":"result","session_id":"` + id + `"}`, id},
+		{`{"type":"assistant","session_id":"not-the-result"}`, "keep"},
+		{`{"type":"result","session_id":"--dangerously-skip-permissions"}`, "keep"},
+		{"no json here", "keep"},
+	} {
+		if got := h.ResumeID([]byte(tc.line), "keep"); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.line, got, tc.want)
+		}
+	}
+}

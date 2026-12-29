@@ -1984,7 +1984,7 @@ env "xcrun_db=<data>/caches/key_1/xcrun_db"
 cwd <folder>
 turn.started agent="claude" continuity="" replay_from="" model="" context=""
 context.added instructions=597 mcp_instructions=101
-run.ended resume_id="sid-0"
+run.ended resume_id=""
 === codex copy
 --- turn t_1 harness="codex" access="" model=""
 arg "-c"
@@ -2159,7 +2159,7 @@ env "xcrun_db=<data>/caches/key_1/xcrun_db"
 cwd <folder>
 turn.started agent="claude" continuity="" replay_from="" model="" context=""
 context.added instructions=573 mcp_instructions=101
-run.ended resume_id="sid-0"
+run.ended resume_id=""
 === codex in the box, folder holds the data folder
 --- turn t_1 harness="codex" access="" model=""
 refused 400 codex cannot run here: the folder holds AgentBus's own data folder, and codex cannot keep those files unedited inside AgentBus's wall; work in another folder, or use claude, opencode or agy
