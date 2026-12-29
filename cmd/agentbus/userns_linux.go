@@ -241,11 +241,7 @@ func usernsInside(root string, logf func(string, ...any)) (int, bool) {
 	if root == "" {
 		return refuse("the runner's folder could not be found")
 	}
-	workdir := copiesIn(workOf(root))
-	if err := os.MkdirAll(workdir, 0o700); err != nil {
-		return refuse("the workdir could not be made")
-	}
-	if why := isolation.OverlayWhy(workdir); why != "" {
+	if why := overlayIn(workOf(root)); why != "" {
 		return refuse("in the namespace, " + why)
 	}
 	fmt.Fprintln(report, "ok")
@@ -258,6 +254,21 @@ func usernsInside(root string, logf func(string, ...any)) (int, bool) {
 	logf("running in its own user and mount namespace as uid %d, so a session's copy is an overlay mount; "+
 		"your own tools reach a copy at /proc/%d/root/<its path>", os.Getuid(), os.Getpid())
 	return 0, false
+}
+
+// overlayIn is why an overlay cannot be mounted on the disk of the runner's work
+// folder, or "". It asks in a folder of its own there, which goes again: the
+// probe writes, and nothing is written where a release before 0.7.7 left copies.
+func overlayIn(work string) string {
+	if err := os.MkdirAll(work, 0o700); err != nil {
+		return "the workdir could not be made"
+	}
+	dir, err := os.MkdirTemp(work, ".probe-")
+	if err != nil {
+		return "the workdir cannot be written"
+	}
+	defer os.RemoveAll(dir)
+	return isolation.OverlayWhy(dir)
 }
 
 // clearAmbient clears the ambient capabilities on every thread, then reads

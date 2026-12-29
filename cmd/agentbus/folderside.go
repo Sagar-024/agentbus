@@ -41,20 +41,28 @@ const cacheDir = "blob-cache"
 // its Remote once the runner has its token.
 func folderSide(home, copies string, fr *folders.Registry, store *blobs.Store) *connector.Connector {
 	c := &connector.Connector{Folders: fr, Store: store, State: filepath.Join(home, "connector"), Link: isolation.Clone}
-	// A folder inside a session's overlay copy on this machine (a session
-	// started in another's copy) is mounted again before it is read or
-	// written: after a restart the copy's mount is gone.
+	// A folder inside an old copy is no folder of the person's: nothing reads or
+	// writes it, and its overlay is not mounted again for it.
 	c.Prepare = func(path string) error {
-		// The folder as the disk finds it, a link into a copy followed.
-		s, err := isolation.LoadFolder(copies, path)
-		switch {
-		case err == nil:
-			return isolation.Remount(s)
-		case errors.Is(err, isolation.ErrNoSpace), errors.Is(err, isolation.ErrOutside):
-			return nil // not in a copy
-		default:
-			return err // a copy not cleaned of an old .git, or unread: nothing is written there
+		if insideCopy(copies, path) {
+			return errInCopy
 		}
+		return nil
 	}
 	return c
+}
+
+var errInCopy = errors.New("the folder is inside a copy")
+
+// insideCopy says path, as the disk finds it (links followed), is copies or below
+// it.
+func insideCopy(copies, path string) bool {
+	real := func(p string) string {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return r
+		}
+		return filepath.Clean(p)
+	}
+	rel, err := filepath.Rel(real(copies), real(path))
+	return copies != "" && err == nil && filepath.IsLocal(rel)
 }
