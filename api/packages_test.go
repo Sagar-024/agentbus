@@ -231,7 +231,10 @@ func TestAgentFromPackage(t *testing.T) {
 		{"with without from", `{"name":"A","harness":"claude","access":"subscription","mode":"direct","with":{"harness":"claude"}}`, "with: is read only with from"},
 		{"name taken", `{"from":{"package":"test_lead"},"with":{"harness":"claude"}}`, "an agent named"},
 		{"from with a version", `{"from":{"package":"test_lead","version":3},"with":{"harness":"claude"}}`, badNewAgent},
-		{"no mode anywhere", `{"from":{"package":"test_plain"},"mode":""}`, agents.BadMode},
+		{"mode sent empty, none in the package", `{"from":{"package":"test_plain"},"mode":""}`, agents.BadMode},
+		// A package that names no mode is never made direct, nor copy, without
+		// a word: the refusal names the package and the way on.
+		{"no mode anywhere", `{"from":{"package":"test_plain"}}`, agents.PackageNoMode("test_plain")},
 	} {
 		code, raw := post(c.body)
 		if code != http.StatusBadRequest || !strings.Contains(raw, c.want) {

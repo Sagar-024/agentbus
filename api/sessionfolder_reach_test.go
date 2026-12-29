@@ -194,7 +194,7 @@ func TestSessionFromFolderConcurrentKey(t *testing.T) {
 	}
 }
 
-// A command has no mode, and the default mode's workspace was a copy: Copy is
+// A command has no mode, and on a folder it ran in a new copy: Copy is
 // retired, so a session of commands on a folder is refused, nothing is made,
 // and it is not made direct for it.
 func TestSessionFromFolderOfACommandIsRefused(t *testing.T) {
@@ -203,8 +203,8 @@ func TestSessionFromFolderOfACommandIsRefused(t *testing.T) {
 	ref, machine := e.folderRef(t, t.TempDir())
 	sessions, workspaces := countKindAPI(t, e, event.SessionCreated), countKindAPI(t, e, event.WorkspaceCreated)
 	code, _, raw := folderSession(t, e, fmt.Sprintf(`{"agent":"shell","folder_ref":%q,"machine":%q}`, ref, machine))
-	if code != http.StatusGone || !strings.Contains(raw, queue.CopyRetired) {
-		t.Fatalf("%d %s, want 410 with queue.CopyRetired", code, raw)
+	if code != http.StatusGone || !strings.Contains(raw, quoted(queue.CommandNoMode)) {
+		t.Fatalf("%d %s, want 410 with queue.CommandNoMode", code, raw)
 	}
 	if s, w := countKindAPI(t, e, event.SessionCreated), countKindAPI(t, e, event.WorkspaceCreated); s != sessions || w != workspaces {
 		t.Fatalf("a refusal recorded %d sessions and %d workspaces", s-sessions, w-workspaces)

@@ -198,7 +198,11 @@ func (a *API) createSaved(w http.ResponseWriter, r *http.Request) {
 	// input (with.<name>), or the package's own spec.
 	check := fields
 	if fields.Mode == "" {
-		writeError(w, http.StatusBadRequest, agents.BadMode)
+		why := agents.BadMode
+		if sent["mode"] == nil {
+			why = agents.PackageNoMode(p.Package)
+		}
+		writeError(w, http.StatusBadRequest, why)
 		return
 	}
 	if field, why := agents.CheckField(&check); why != "" {

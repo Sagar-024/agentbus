@@ -158,5 +158,5 @@ func entries(t *testing.T, dir string) []string {
 // one before Copy was retired (copytest), under the workspace id ws.
 func existingCopy(t *testing.T, workdir, ws, folder string) *isolation.Space {
 	t.Helper()
-	return copytest.Made(t, workdir, ws, folder)
+	return copytest.Made(t, workdir, workspace.KeyOf(ws, ""), folder)
 }

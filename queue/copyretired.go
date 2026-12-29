@@ -26,3 +26,12 @@ func CopyAgentRetired(agent string) string {
 const CopyWorkspaceRetired = "Copy is retired, so no workspace of mode copy is made any more, and none was made. " +
 	"Your folder is unchanged. Send mode direct to work in the folder itself, " +
 	"or start a session with no folder: it works in a scratch of its own."
+
+// CommandNoMode is why a command (shell), which has no mode, is refused on a
+// folder: it ran in a new copy there, and Copy is retired. Nothing was made.
+// The way that works runs it in the folder itself, as the person asks; it is
+// never put there without their asking.
+const CommandNoMode = "A command has no mode, and on a folder it ran in a new copy, which Copy, now retired, no longer makes: " +
+	"nothing was made and nothing ran. Your folder is unchanged. " +
+	"To run it in the folder itself, make a workspace of mode direct on that folder (POST /api/v0/workspaces with mode direct) " +
+	"and run the command in a session there. Or send no folder: it runs in a scratch of its own."

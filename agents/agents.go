@@ -115,10 +115,6 @@ type Fields struct {
 	Home string  `json:"home,omitempty" doc:"person or agent: whose setup the agent's harness reads. person, the default, is the person's own config folder (rules, MCP servers, plugins, skills). agent is a config folder of the agent's own on each machine that runs it, empty at first and kept across its sessions, which holds the tool's own login for that agent: GET /api/v0/runners lists each home's sign-in line under logins: run it on that machine to sign the home in with the vendor's own command, and the tool renews it there. On access subscription a turn runs on that login or ends failed, naming the machine and the line; it never runs on the person's login. Its first turn on a machine makes the home, and so ends that way. Set on a create only: an update that sends another value than the agent's is refused with 400, and absent keeps it."`
 }
 
-// DefaultMode is the mode of a new room for a command, which has none. A new
-// agent never takes it: Create needs a mode.
-const DefaultMode = settings.ModeCopy
-
 // BadMode is why a mode is refused: absent on a create, or a word that names
 // no mode. The cockpit matches this text, so keep it fixed.
 const BadMode = "mode must be direct or copy"
@@ -128,6 +124,15 @@ const BadMode = "mode must be direct or copy"
 // before keeps it, and an edit that leaves its mode alone is saved.
 const CopyRetired = "Copy is retired, so no agent is made or changed to mode copy, and nothing was saved. " +
 	"Send mode direct, for an agent that works in the folder itself; an agent asked with no folder works in a scratch of its own whatever its mode."
+
+// PackageNoMode is why an agent made from package names no mode: neither
+// the package nor the body gave one. It starts with BadMode, which the
+// cockpit matches. A package's agent is never given a mode without a word:
+// direct edits the person's folder at once, and Copy is retired.
+func PackageNoMode(pkg string) string {
+	return BadMode + ": package " + pkg + " names no mode, and none was sent, so nothing was saved. " +
+		"Send mode direct with it, for an agent that works in the folder itself (Copy is retired)."
+}
 
 // BadBox is why a box is refused: a word that names none.
 const BadBox = "box must be none or asker, or left out for the box"

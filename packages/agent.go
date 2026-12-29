@@ -12,6 +12,7 @@ import (
 	"github.com/staysup/agentbus/agents"
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/harness"
+	"github.com/staysup/agentbus/settings"
 )
 
 // agentFields are what an agent package's spec may set. key_env is left to
@@ -122,7 +123,10 @@ func sample(p Package, bound map[string]string) agents.Fields {
 	}
 	fill("name", "Example")
 	fill("description", "Example.")
-	fill("mode", agents.DefaultMode)
+	// Direct, a mode a create saves: a package's mode input with no default
+	// is filled by the caller, or the create is refused with the words
+	// (agents.PackageNoMode).
+	fill("mode", settings.ModeDirect)
 	fill("model", "example-model")
 	// A harness that offers the access, and an access the harness offers.
 	// None offers a literal access that names no access: the first harness

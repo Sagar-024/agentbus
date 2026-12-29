@@ -1410,12 +1410,13 @@ type sessionPlace struct {
 // more room than its mode, an asker's copy that exists too. From a folder: a
 // direct agent gets the folder itself (folderDirectWorkspace).
 //
-// Copy is retired (0.7.7): an agent saved in Copy mode, or a command, which
-// has no mode, that would need a new copy (from a folder, or from an asker
-// whose folders are as they are) is refused with 410, and nothing is made
-// (copyAgentRefused). It is never switched to direct for it. An agent whose
-// mode AgentBus does not know is refused with 409 before anything is made.
-// false once it has answered why not.
+// Copy is retired (0.7.7): an agent saved in Copy mode that would need a new
+// copy (from a folder, or from an asker whose folders are as they are), and a
+// command, which has no mode, from a folder, are refused with 410, and
+// nothing is made (copyAgentRefused). Neither is switched to direct for it. A
+// command from an asker opens in the asker's workspace, as before. An agent
+// whose mode AgentBus does not know is refused with 409 before anything is
+// made. false once it has answered why not.
 func (a *API) agentWorkspace(w http.ResponseWriter, c *caller, ag agents.Agent, p sessionPlace, id string) (string, bool) {
 	mode := ag.Mode
 	if ws := p.asker; ws != nil {
@@ -1431,13 +1432,10 @@ func (a *API) agentWorkspace(w http.ResponseWriter, c *caller, ag agents.Agent, 
 		a.copyAgentRefused(w, ag)
 		return "", false
 	}
-	if mode == "" {
-		mode = agents.DefaultMode
-	}
 	switch mode {
 	case settings.ModeDirect:
 		return a.folderDirectWorkspace(w, c, p)
-	case settings.ModeCopy:
+	case settings.ModeCopy, "":
 		a.copyAgentRefused(w, ag)
 		return "", false
 	}
@@ -1445,23 +1443,20 @@ func (a *API) agentWorkspace(w http.ResponseWriter, c *caller, ag agents.Agent, 
 	return "", false
 }
 
-// copyAgentRefused refuses a new session of ag on a folder when ag is saved
-// in Copy mode, or is a command (no mode: a copy was its default), and says
-// so with how to go on (queue.CopyAgentRetired). Copy is retired, and ag is
-// not switched to direct for it: a direct agent edits the person's folder at
-// once, and nobody chose that. true once it has answered.
+// copyAgentRefused refuses a new session of ag on a folder of its own when
+// ag is saved in Copy mode (queue.CopyAgentRetired), or is a command, which
+// has no mode and ran in a new copy there (queue.CommandNoMode), and says
+// how to go on. Copy is retired, and neither is put in the folder as it is
+// for it: that edits the person's folder at once, and nobody chose that.
+// true once it has answered.
 func (a *API) copyAgentRefused(w http.ResponseWriter, ag agents.Agent) bool {
-	mode := ag.Mode
-	if mode == "" {
-		mode = agents.DefaultMode
-	}
-	if mode != settings.ModeCopy {
-		return false
-	}
-	if ag.Mode == "" {
-		writeError(w, http.StatusGone, queue.CopyRetired)
-	} else {
+	switch ag.Mode {
+	case "":
+		writeError(w, http.StatusGone, queue.CommandNoMode)
+	case settings.ModeCopy:
 		writeError(w, http.StatusGone, queue.CopyAgentRetired(strconv.Quote(ag.Name)))
+	default:
+		return false
 	}
 	return true
 }

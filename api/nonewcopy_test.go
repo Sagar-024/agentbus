@@ -147,3 +147,42 @@ func TestAStepOfACopyAgentMakesNoCopy(t *testing.T) {
 		}
 	})
 }
+
+// A command (shell) has no mode. On a folder it ran in a new copy, its
+// default before Copy was retired (0.7.7). Each way a command reaches a
+// folder from a request (a turn, a session, a workspace named for it) is now
+// refused before anything is made, with words that say the way that works: a
+// workspace of mode direct on that folder, and the command in a session
+// there, which runs it in the folder as it is.
+func TestACommandOnAFolderSaysTheWayThatWorks(t *testing.T) {
+	t.Parallel()
+	x := newTimerEnv(t)
+	ref, m := x.folderRef(t, namedDir(t, "held"))
+	workspaces := func() int { return countKindAPI(t, x.env, event.WorkspaceCreated) }
+	post := func(path, body string) (int, string) {
+		resp, raw := do(t, x.req(t, "POST", path, strings.NewReader(body)))
+		return resp.StatusCode, raw
+	}
+	for _, c := range []struct{ name, path, body string }{
+		{"a turn", "/api/v0/turns", fmt.Sprintf(`{"agent":"shell","folder_ref":%q,"on":%q,"prompt":"ls","idempotency_key":"k-t"}`, ref, m)},
+		{"a session", "/api/v0/sessions", fmt.Sprintf(`{"agent":"shell","folder_ref":%q,"machine":%q,"idempotency_key":"k-s"}`, ref, m)},
+		{"a workspace named for it", "/api/v0/workspaces", fmt.Sprintf(`{"agent":"shell","folder_ref":%q,"machine":%q}`, ref, m)},
+	} {
+		before := workspaces()
+		if code, raw := post(c.path, c.body); code != http.StatusGone || !strings.Contains(raw, quoted(queue.CommandNoMode)) {
+			t.Errorf("%s: %d %s, want 410 with queue.CommandNoMode", c.name, code, raw)
+		}
+		if workspaces() != before {
+			t.Errorf("%s: the refusal made a workspace", c.name)
+		}
+	}
+	// The way the words say: a direct workspace, a session in it, the command.
+	s := x.makeSession(t, x.makeWorkspace(t, ref, m, false))
+	code, st, raw := postTurnBody(t, x.env, fmt.Sprintf(`{"session":%q,"agent":"shell","prompt":"ls"}`, s))
+	if code != http.StatusAccepted {
+		t.Fatalf("the command in a direct session: %d %s", code, raw)
+	}
+	if j := turnJob(t, x.env, st.Turn); j.Spec.Isolate {
+		t.Fatalf("its job: %+v, want the folder as it is", j.Spec)
+	}
+}

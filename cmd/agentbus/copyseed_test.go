@@ -13,6 +13,7 @@ import (
 	"github.com/staysup/agentbus/isolation/copytest"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/store"
+	"github.com/staysup/agentbus/workspace"
 )
 
 // copySession is a session in a copy workspace of folder that exists already:
@@ -43,7 +44,7 @@ func copySession(t *testing.T, svc *service, tok, folder string, wsBody map[stri
 	if !ok {
 		dir = copiesOf(t, svc)
 	}
-	copytest.Made(t, dir.(string), ws, folder)
+	copytest.Made(t, dir.(string), workspace.KeyOf(ws, ""), folder)
 	return openSessionIn(t, svc, tok, ws), ws
 }
 

@@ -21,6 +21,7 @@ import (
 	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/store"
+	"github.com/staysup/agentbus/workspace"
 )
 
 // callAPI sends a JSON body (or none) with the token and decodes a 2xx reply.
@@ -284,7 +285,7 @@ func TestServerAndRunner(t *testing.T) {
 	// the runner, so what the turn changes is recorded.
 	// A copy left by a release before 0.7.7, on the runner (Copy is retired).
 	copied := copyWorkspaceOf(t, server, ref, connector)
-	copytest.Made(t, copiesIn(workOf(runnerHome)), copied, folder)
+	copytest.Made(t, copiesIn(workOf(runnerHome)), workspace.KeyOf(copied, ""), folder)
 	sess := openSessionIn(t, server, tok, copied)
 	code, queued := startTurn(t, server, tok, map[string]any{"session": sess, "agent": "claude",
 		"prompt": "hello", "model": "haiku"})

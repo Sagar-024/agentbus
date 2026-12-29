@@ -17,12 +17,14 @@ import (
 )
 
 // Made is a copy of folder made as a runner made it before Copy was retired
-// (isolation.Pick), in workdir under the workspace id ws. The runner's next
-// turn of ws loads it, and mounts it again where it is an overlay. The test
-// closes it, or stops its runner, so the temp folder can go.
-func Made(t testing.TB, workdir, ws, folder string) *isolation.Space {
+// (isolation.Pick), in workdir under key, the copy key of its workspace
+// (workspace.KeyOf, which the test builds: a copy key is built in few
+// places). The runner's next turn of that workspace loads it, and mounts it
+// again where it is an overlay. The test closes it, or stops its runner, so
+// the temp folder can go.
+func Made(t testing.TB, workdir string, key workspace.CopyKey, folder string) *isolation.Space {
 	t.Helper()
-	return MadeWith(t, isolation.Pick(), isolation.Request{Workdir: workdir, Folder: folder, Key: workspace.KeyOf(ws, "")})
+	return MadeWith(t, isolation.Pick(), isolation.Request{Workdir: workdir, Folder: folder, Key: key})
 }
 
 // MadeWith is Made by the backend b with the request as given: several

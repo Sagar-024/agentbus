@@ -254,7 +254,7 @@ func TestTurnShellByFolder(t *testing.T) {
 	e.folderRef(t, namedDir(t, "solo"))
 	before := leftNow(t, e)
 	code, _, raw := postTurnBody(t, e, `{"agent":"shell","folder":"solo","prompt":"echo hi"}`)
-	if code != http.StatusGone || !strings.Contains(raw, queue.CopyRetired) {
+	if code != http.StatusGone || !strings.Contains(raw, quoted(queue.CommandNoMode)) {
 		t.Fatalf("a shell line by folder: %d %s, want 410", code, raw)
 	}
 	if now := leftNow(t, e); now != before {
