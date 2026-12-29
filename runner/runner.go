@@ -1676,11 +1676,13 @@ func (r *Runner) work(ctx context.Context, job queue.Job, a queue.Attempt) {
 	}
 	r.useFolders(job)
 	switch {
-	case job.Kind == queue.KindApply || job.Kind == queue.KindPreview || job.Kind == queue.KindFolder:
+	case job.Kind == queue.KindFolder:
 		at.finish(ctx, r.folderWork(ctx, at))
 		return
-	case job.Kind == queue.KindDiscard || job.Kind == queue.KindClose || job.Kind == queue.KindPutAway || job.Kind == queue.KindUpdate:
-		// Each would change a copy, or remove it: AgentBus touches none.
+	case job.Kind == queue.KindApply || job.Kind == queue.KindPreview || job.Kind == queue.KindDiscard || job.Kind == queue.KindClose || job.Kind == queue.KindPutAway || job.Kind == queue.KindUpdate:
+		// Each would change a copy, or remove it, or write its changes in the
+		// person's folder. Control ends one itself (queue.CopyJobRetired); one it
+		// hands out ends here.
 		at.finish(ctx, queue.Finish{Status: queue.Failed, Reason: queue.ReasonSetup,
 			Result: mustJSON(queue.Result{Refused: copyUntouched, Status: http.StatusGone})})
 		return

@@ -2,8 +2,8 @@
   apply or discard what your copies hold.** Do it on the version you run now:
   let the turns that work in a copy end, then apply or discard each copy's work.
   After the upgrade AgentBus cannot. A turn or a command sent to a session that
-  worked in a copy is refused, and one that still waited in the queue ends
-  failed. Nothing runs, and your folder is unchanged. Start a new session.
+  worked in a copy is refused. What still waited in the queue, an apply too,
+  ends failed. Nothing runs, and your folder is unchanged. Start a new session.
 - **AgentBus touches no copy any more.** The copies made before stay whole on
   their machine's disk, in `~/.local/share/agentbus-runner/work/copies` (or
   `work/copies` in your `AGENTBUS_RUNNER_HOME`). AgentBus does not show them or

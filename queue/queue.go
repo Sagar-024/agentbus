@@ -3242,7 +3242,11 @@ func (q *Queue) RenewLeases(lease time.Duration) (int, error) {
 			return fmt.Errorf("queue: write attempt: %w", err)
 		}
 		_, err = sweepTx(tx, now, q.FolderLimit())
-		return err
+		if err != nil {
+			return err
+		}
+		// After the sweep: a job taken and never started is queued again.
+		return endOldKindsTx(tx, now)
 	})
 	if err == nil {
 		q.wake()
