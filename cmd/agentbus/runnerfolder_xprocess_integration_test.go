@@ -326,7 +326,8 @@ type probeLine struct {
 }
 
 // probeTurnOf runs one turn of agent in mode in a new session of folder and
-// answers what its probe found, read from the turn's changes on control.
+// answers what its probe found: from the folder itself for a direct turn, which
+// lists no changes, and from the turn's changes on control for a turn in a copy.
 func probeTurnOf(t *testing.T, x *xproc, folder, mode, agent string) []probeLine {
 	t.Helper()
 	var ref, machine string
@@ -338,11 +339,24 @@ func probeTurnOf(t *testing.T, x *xproc, folder, mode, agent string) []probeLine
 		ref, machine = fs[0].Ref, fs[0].Machine
 		return true
 	})
+	inFolder := filepath.Join(folder, "probe.txt")
+	if mode == "direct" { // an earlier turn's
+		if err := os.Remove(inFolder); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
 	code, st := x.startTurnX(map[string]any{"folder_ref": ref, "machine": machine, "agent": agent, "prompt": "probe", "mode": mode})
 	if code/100 != 2 {
 		t.Fatalf("the %s turn: %d %+v", mode, code, st)
 	}
 	x.waitTurnEnd(st.Turn, "completed")
+	if mode == "direct" {
+		b, err := os.ReadFile(inFolder)
+		if err != nil {
+			t.Fatalf("the direct turn wrote no probe.txt: %v", err)
+		}
+		return probeLines(t, string(b))
+	}
 	code, raw := x.get("/api/v0/turns/" + st.Turn + "/changes")
 	var ch struct {
 		Changes []struct {
@@ -357,18 +371,24 @@ func probeTurnOf(t *testing.T, x *xproc, folder, mode, agent string) []probeLine
 		if c.Path != "probe.txt" || c.Content == nil {
 			continue
 		}
-		var out []probeLine
-		for _, l := range strings.Split(strings.TrimSpace(*c.Content), "\n") {
-			f := strings.Fields(l)
-			if len(f) != 4 {
-				t.Fatalf("probe line %q", l)
-			}
-			out = append(out, probeLine{kind: f[0], path: f[1], read: f[2] == "read=ok", write: f[3] == "write=ok"})
-		}
-		return out
+		return probeLines(t, *c.Content)
 	}
 	t.Fatalf("the %s turn wrote no probe.txt: %s", mode, raw)
 	return nil
+}
+
+// probeLines reads a probe.txt.
+func probeLines(t *testing.T, s string) []probeLine {
+	t.Helper()
+	var out []probeLine
+	for _, l := range strings.Split(strings.TrimSpace(s), "\n") {
+		f := strings.Fields(l)
+		if len(f) != 4 {
+			t.Fatalf("probe line %q", l)
+		}
+		out = append(out, probeLine{kind: f[0], path: f[1], read: f[2] == "read=ok", write: f[3] == "write=ok"})
+	}
+	return out
 }
 
 // filesNamed lists each file named name under roots as the host sees them,
