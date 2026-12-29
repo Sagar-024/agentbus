@@ -311,7 +311,9 @@ From before [0.6.11](https://github.com/StaysUp/agentbus/releases/tag/v0.6.11): 
   AgentBus yet.
 - **A long Claude turn on Claude's own login, in the box, can stop with "OAuth access token
   has expired".** Claude may not be able to save a renewed sign-in from inside the wall. Run
-  `claude auth login` in your own terminal, then ask again.
+  `claude auth login` in your own terminal, then ask again. On a Mac, a boxed agent with a Claude
+  sign-in of its own needs this too when that sign-in expires, after about 8 hours: run the line the
+  failed turn shows. This stays so until 0.7.8.
 - **After an upgrade, new turns wait for the running ones.** The runner on the old build finishes
   the turns it is running, takes no new ones, then hands over to the new build. Upgrade when no
   long turn is running.
