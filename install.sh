@@ -28,9 +28,8 @@
 # To take it away: sudo apparmor_parser -R /etc/apparmor.d/agentbus && sudo rm /etc/apparmor.d/agentbus
 #
 # AgentBus brings its own tools: the wall around a turn's processes (srt and
-# the Node.js it runs on, and on Linux bwrap, socat and ripgrep) and the git
-# its copies keep their checkpoints with. They come in the release tarball,
-# pinned, and go beside the binary as
+# the Node.js it runs on, and on Linux bwrap, socat and ripgrep). They come in
+# the release tarball, pinned, and go beside the binary as
 # <install dir>/../libexec/agentbus-tools/<bundle>, where agentbus looks for
 # them. Nothing needs to be installed on the machine. A release without them
 # (an older AGENTBUS_VERSION) needs bwrap, socat and ripgrep on Linux: as root

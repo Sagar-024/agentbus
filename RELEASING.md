@@ -172,8 +172,7 @@ goreleaser has deprecated `brews` (formulas) for `homebrew_casks`. We keep `brew
 
 A cask does not fit yet. Homebrew marks a cask's download as quarantined, and macOS then refuses
 to run a binary that is not signed with a Developer ID and notarized. Today the `agentbus` binary
-is unsigned, and the bundled `git` is only ad-hoc signed (`codesign -dv` says `Signature=adhoc`).
-Node.js is already signed by its publisher. goreleaser's docs offer a post-install hook that
+is unsigned. The bundled Node.js is already signed by its publisher. goreleaser's docs offer a post-install hook that
 removes the quarantine mark instead; that skips Apple's check for everyone who installs, and
 Apple may stop it working, so we do not use it.
 
@@ -190,8 +189,5 @@ What a signed cask needs:
 5. **Code work, ours:**
    - A `notarize.macos` block in `.goreleaser.yaml`, enabled when `MACOS_SIGN_P12` is set. It
      signs and notarizes the darwin `agentbus` binaries, and runs on the Linux runner.
-   - The bundle's `git` signed too. goreleaser signs only what it builds, so `tools/pack-tools.sh`
-     needs a signing step for the darwin bundles. Signing changes the file, so `wall/tools.lock`
-     must hold the signed bundle's sum, and the bundle number goes up.
    - Then swap `brews` for `homebrew_casks` (same tap, `directory: Casks`, and `conflicts` with
      the old formula), and add a note that moves formula users over.

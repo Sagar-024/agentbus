@@ -128,22 +128,6 @@ bundle, in the tool's own folder.
   (MIT), and `node-forge` 1.4.4 (BSD 3-Clause or GPL 2.0; used under BSD 3-Clause). Each one's
   LICENSE ships in its package folder.
 
-### git 2.56.1
-
-- What: the git that a copy's private repo and its checkpoints run (`isolation/`), so a runner
-  needs no git of its own for them. The close of a git worktree an older version made, and the git
-  an agent runs, use your git. Never put on PATH.
-- Where: `git/libexec/git-core/git` and `git/COPYING`. The program is taken unchanged from GitHub
-  Desktop's builds of git, `dugite-native-v2.56.1-238326e-<macOS|ubuntu>-<arch>.tar.gz` from the
-  dugite-native release v2.56.1, by the sha256 published beside each (listed in
-  `wall/tools.lock`). `COPYING` is git's, at the tag v2.56.1.
-- Source: https://github.com/git/git (tag v2.56.1); the builds: https://github.com/desktop/dugite-native
-- License: GPL 2.0 only. A separate program that AgentBus runs; nothing of it is linked into
-  AgentBus.
-- Corresponding source: each release publishes `git-2.56.1.tar.xz` (kernel.org's, unchanged) and
-  `dugite-native-v2.56.1-build-scripts.tar.gz` (the scripts that build the program; its git is
-  upstream's v2.56.1 commit, with no patch). See "Source of the GPL and LGPL tools" below.
-
 ### ripgrep 16.0.0 (Linux)
 
 - What: srt reads a copy's files with it on Linux, to find what it must deny inside the copy.
@@ -178,17 +162,16 @@ bundle, in the tool's own folder.
 
 ### Source of the GPL and LGPL tools
 
-git (GPL 2.0), socat (GPL 2.0) and bubblewrap (LGPL 2.0 or later) are in the bundles as programs.
+socat (GPL 2.0) and bubblewrap (LGPL 2.0 or later) are in the Linux bundles as programs.
 For each release, the corresponding source is published as assets of that GitHub release, beside
 the archives, and covered by its `checksums.txt`:
 
 | Tool | Version | Licence | Asset |
 |---|---|---|---|
-| git | 2.56.1 | GPL 2.0 | `git-2.56.1.tar.xz`, and the build scripts `dugite-native-v2.56.1-build-scripts.tar.gz` |
 | socat | 1.8.1.3 | GPL 2.0 | `socat-1.8.1.3.tar.gz` |
 | bubblewrap | 0.11.0 | LGPL 2.0 or later | `bubblewrap-0.11.0.tar.xz` |
 
-None of the three carries a change of ours. The scripts that build the bundles are also an asset,
+Neither carries a change of ours. The scripts that build the bundles are also an asset,
 `agentbus_<version>_tools-build.tar.gz`: `tools/pack-tools.sh`, `tools/linux-tools.sh` (the
 compile of socat and bubblewrap in the pinned Alpine image), `wall/tools.lock` and
 `wall/licenses/`. Every source file is pinned by its sha256 in `wall/tools.lock`, and
@@ -210,7 +193,7 @@ formula that names the upstream tarball and its sha256.
 
 To update a tool, change its pin (`packaging/srt/package.json` and `npm install
 --package-lock-only` there, with `wall.Version`; or the Node.js version and its `source` lines in
-`wall/tools.lock`; or the version and `source` lines of git, ripgrep, bubblewrap or socat there),
+`wall/tools.lock`; or the version and `source` lines of ripgrep, bubblewrap or socat there),
 raise `bundle` in the lock, run `tools/pack-tools.sh -print` and put its four lines in the lock,
 update this entry, and run a live probe. A Linux bundle is built with docker. `TestWallPinAgrees` and package wall's
 start check that the srt versions agree.
