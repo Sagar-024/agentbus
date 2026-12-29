@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -334,18 +333,5 @@ func TestOneCallAskNeedsWhatTheTwoNeed(t *testing.T) {
 				t.Errorf("an ask that names a folder: %d %s, want %d", code, raw, c.folder)
 			}
 		})
-	}
-}
-
-// A request that sends no report is named as 0.7.5 named it, so a retry sent
-// after an upgrade finds its turn.
-func TestTurnFingerprintWithNoReportIsTheOldOne(t *testing.T) {
-	t.Parallel()
-	b := TurnRequest{Agent: "a", Prompt: "p", TimeoutMinutes: 3}
-	q := strconv.Quote
-	old := requestHash("turn request", "session="+q(""), "agent="+q("a"), "prompt="+q("p"), "model="+q(""), "timeout_minutes=3",
-		"folder="+q(""), "folder_ref="+q(""), "on="+q(""))
-	if turnFingerprint(b) != old {
-		t.Error("a request with no report is named another way than 0.7.5 named it")
 	}
 }

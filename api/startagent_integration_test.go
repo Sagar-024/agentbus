@@ -114,40 +114,13 @@ func TestStartAgentOfACopyAgentMakesNothing(t *testing.T) {
 	tok := tokenOf(t, dir, "root")
 	before := workspacesMade(t, e)
 	_, _, _, failed := startAgent(t, e, tok, 1, map[string]any{"agent": string(worker.ID), "prompt": "quick"})
-	if want := queue.CopyAgentRetired(`"Worker"`); !strings.Contains(failed, "410") || !strings.Contains(failed, quoted(want)) {
+	if want := queue.CopyAgentRetired("Worker"); !strings.Contains(failed, "410") || !strings.Contains(failed, quoted(want)) {
 		t.Fatalf("start_agent of a Copy agent: %q, want 410 with %q", failed, want)
 	}
 	if after := workspacesMade(t, e); after != before {
 		t.Fatalf("a refused start_agent made %d workspaces", after-before)
 	}
 	release(dir, "root")
-}
-
-// A mode wider than the agent's own is refused, and nothing is made: no
-// workspace, no session, no turn.
-func TestStartAgentRefusesAModeWiderThanTheAgents(t *testing.T) {
-	t.Parallel()
-	e, dir, lead, worker := askModeEnv(t)
-	root := e.firstTurn(t, gitRepo(t), string(lead.ID), "root")
-	tok := tokenOf(t, dir, "root")
-	before := workspacesMade(t, e)
-
-	_, _, _, failed := startAgent(t, e, tok, 1, map[string]any{"agent": string(worker.ID), "prompt": "quick", "mode": "direct"})
-	if !strings.Contains(failed, "403") && !strings.Contains(failed, "409") {
-		t.Fatalf("a mode wider than the agent's: %q, want it refused", failed)
-	}
-	if after := workspacesMade(t, e); after != before {
-		t.Fatalf("a refused start_agent made %d workspaces", after-before)
-	}
-	list, err := e.store.Turns(store.TurnQuery{Limit: 100})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tn := range list.Turns {
-		if tn.Session != root.Session {
-			t.Fatalf("a refused start_agent left turn %s in session %s", tn.ID, tn.Session)
-		}
-	}
 }
 
 // A key that a folder check holds, made by a folder.check machine action, made no

@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/queue"
 )
 
@@ -42,10 +41,8 @@ func TestWorkspaceRetryIsAnsweredByItsKey(t *testing.T) {
 		t.Fatalf("the key retried naming another agent: %d %s, want 409", code, raw)
 	}
 
-	// A typed folder, one or two, whose check is still running: the agent's
-	// mode changes, and the retry gets the same check. Copy is retired, so a
-	// direct agent starts the check, and the retry comes once it is one saved
-	// in Copy mode (as a release before 0.7.7 saved it).
+	// A typed folder whose check is still running: the agent reads otherwise by
+	// then (one saved in Copy mode), and the retry gets the same check.
 	for _, c := range []struct{ name, folders string }{
 		{"one", `"folder":"~/one"`},
 	} {
@@ -56,17 +53,17 @@ func TestWorkspaceRetryIsAnsweredByItsKey(t *testing.T) {
 		if code != http.StatusAccepted || json.Unmarshal([]byte(raw), &first) != nil || first.ID == "" {
 			t.Fatalf("%s typed: %d %s, want the check", c.name, code, raw)
 		}
-		e.copyAgent(t, worker.ID, policy.CopyLines())
+		e.copyAgent(t, worker.ID)
 		code, raw = post(body)
 		if code != http.StatusAccepted || json.Unmarshal([]byte(raw), &again) != nil || again.ID != first.ID || again.State != ActionQueued {
 			t.Fatalf("%s typed, retried after the agent became copy: %d %s, want check %s", c.name, code, raw, first.ID)
 		}
 	}
-	// A new key for the agent saved in Copy mode is refused, of one folder or
-	// two (which only a copy held), and makes no check.
-	for key, folders := range map[string]string{"k-typed-three": `"folder":"~/three"`, "k-typed-two": `"folders":[{"folder":"~/two-a"},{"folder":"~/two-b"}]`} {
+	// A new key for the agent saved in Copy mode is refused, whatever mode the
+	// body sends, and makes no check.
+	for key, folders := range map[string]string{"k-typed-three": `"folder":"~/three"`, "k-typed-two": `"folder":"~/two","mode":"direct"`} {
 		code, raw = post(fmt.Sprintf(`{%s,"agent":%q,"idempotency_key":%q}`, folders, worker.ID, key))
-		if code != http.StatusGone || !strings.Contains(raw, quoted(queue.CopyAgentRetired(`"Worker"`))) {
+		if code != http.StatusGone || !strings.Contains(raw, quoted(queue.CopyAgentRetired("Worker"))) {
 			t.Fatalf("%s for a Copy agent: %d %s, want 410", key, code, raw)
 		}
 		if _, err := e.q.ByKey(queue.DefaultTeam, queue.FolderKeyPrefix+key); !errors.Is(err, queue.ErrNotFound) {
@@ -77,12 +74,4 @@ func TestWorkspaceRetryIsAnsweredByItsKey(t *testing.T) {
 		t.Fatalf("the check of k-typed-one is not under its key: %v", err)
 	}
 
-	// An agent's mode is named by mode alone: from is refused, whose fork
-	// keeps its source's mode.
-	for _, extra := range []string{`"from":{}`} {
-		code, raw = post(fmt.Sprintf(`{"agent":%q,%s}`, worker.ID, extra))
-		if code != http.StatusBadRequest || !strings.Contains(raw, agentWithFrom) {
-			t.Fatalf("agent with %s: %d %s, want 400", extra, code, raw)
-		}
-	}
 }

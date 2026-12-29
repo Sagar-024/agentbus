@@ -13,8 +13,8 @@ import (
 )
 
 // POST /api/v0/workspaces with from made a workspace from another's copy.
-// Copy is retired (0.7.7): it makes none, whatever else the body says, and
-// records nothing. One made before reads back with from, and its changes are
+// The field is gone: it makes none, whatever else the body says, and records
+// nothing. One made before reads back with from, and its changes are
 // never applied: apply, update and the preview refuse it.
 func TestCreateWorkspaceFrom(t *testing.T) {
 	t.Parallel()
@@ -33,8 +33,8 @@ func TestCreateWorkspaceFrom(t *testing.T) {
 		`{"from":{"workspace":"` + src + `","checkpoint":"base"},"mode":"direct"}`,
 		`{"from":{"workspace":"ws_dead0000dead0000","checkpoint":"base"}}`,
 	} {
-		if code, raw := post(body); code != http.StatusGone || !strings.Contains(raw, queue.CopyWorkspaceRetired) {
-			t.Errorf("%s: %d %s, want 410", body, code, raw)
+		if code, raw := post(body); code != http.StatusBadRequest || !strings.Contains(raw, badWorkspace) {
+			t.Errorf("%s: %d %s, want 400", body, code, raw)
 		}
 	}
 	if after, _ := e.store.Workspaces(); len(after) != len(before) {

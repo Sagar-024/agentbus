@@ -379,8 +379,8 @@ func (q *Queue) deliver(team, toSession string, maker Maker, d delivery, to func
 	// The reply runs in the receiving session's workspace, held to its
 	// agent's mode as every turn is (ModeRefusal): one that would get more
 	// room is not delivered, and says why.
-	if why := ModeRefusal(KindTurn, spec); why != "" {
-		return "", why, nil
+	if no := ModeRefusal(KindTurn, spec); no != nil {
+		return "", no.Why, nil
 	}
 	// Its maker is the on's, whose key must be live (live.go).
 	links := Links{ResultOf: &d.of, MadeBy: maker.Ref(), From: maker.from.and(Cause{Ons: []string{d.on}})}
@@ -508,8 +508,8 @@ func ResultKey(on, id, session string) string { return "result/" + on + "/" + id
 // request tree only. A retry with the same key from a later turn of the same
 // tree then gets the job the key first made; one from another tree gets
 // ErrKeyConflict. The API key a person's turn was asked with is who asked, so
-// it is left out as well: a retry sent with another of the person's API keys,
-// or of a turn made before 0.6.15 named them, gets that job too.
+// it is left out as well: a retry sent with another of the person's API keys gets
+// that job too.
 func hashLinks(l Links) Links {
 	l.ApplyBy, l.MadeBy = nil, ""              // who asked, not what
 	l.KeyID, l.KeyName, l.SignIn = "", "", ""  // which of the person's API keys asked: who, not what

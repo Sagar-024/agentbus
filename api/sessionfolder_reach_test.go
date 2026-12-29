@@ -58,7 +58,7 @@ func TestSessionFromFolderHeldToTurnReach(t *testing.T) {
 	gone := func(tok, body string) {
 		t.Helper()
 		sessions, workspaces := countKindAPI(t, e, event.SessionCreated), countKindAPI(t, e, event.WorkspaceCreated)
-		if code, _, raw := post(tok, body); code != http.StatusGone || !strings.Contains(raw, quoted(queue.CopyAgentRetired(`"Copier"`))) {
+		if code, _, raw := post(tok, body); code != http.StatusGone || !strings.Contains(raw, quoted(queue.CopyAgentRetired("Copier"))) {
 			t.Fatalf("%s %s: %d %s, want 410", tok, body, code, raw)
 		}
 		if s, w := countKindAPI(t, e, event.SessionCreated), countKindAPI(t, e, event.WorkspaceCreated); s != sessions || w != workspaces {
@@ -76,7 +76,7 @@ func TestSessionFromFolderHeldToTurnReach(t *testing.T) {
 	// Not the direct workspace held already has.
 	refused("tok_copy", fmt.Sprintf(`{"agent":%q,"folder_ref":%q}`, direct.ID, held), turnWorkspaceRefused)
 	// Nor a new direct workspace of a folder with none.
-	refused("tok_copy", fmt.Sprintf(`{"agent":%q,"folder_ref":%q,"machine":%q}`, direct.ID, other, machine), agentDirectRefused)
+	refused("tok_copy", fmt.Sprintf(`{"agent":%q,"folder_ref":%q,"machine":%q}`, direct.ID, other, machine), agentNoWorkspace)
 	// A direct turn holds the person's grant, on every machine (his call,
 	// 2026-12-10).
 	if code, sc, raw := post("tok_direct", fmt.Sprintf(`{"agent":%q,"folder_ref":%q,"machine":"con_ffffffffffffffff"}`, direct.ID, other)); code != http.StatusCreated {

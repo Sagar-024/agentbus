@@ -243,10 +243,8 @@ func TestTurnFolderNameHeldToTurnReach(t *testing.T) {
 	}
 }
 
-// A shell line by folder opened a session in a new copy of the folder, its
-// default mode's. Copy is retired (0.7.7): it is refused with
-// queue.CopyRetired, nothing is queued, and it is not run in the folder itself
-// in its place.
+// A shell line by folder is refused with queue.CommandNoMode, nothing is queued,
+// and it is not run in the folder itself.
 func TestTurnShellByFolder(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)

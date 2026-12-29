@@ -29,7 +29,7 @@ func (r *Runner) execWork(ctx context.Context, at *attempt) (f queue.Finish, ok 
 	if sp.Command == "" {
 		return refuse("the command is empty")
 	}
-	if res := r.refuseCopy(at.job); res != nil {
+	if res := refuseCopy(at.job); res != nil {
 		return queue.Finish{Status: queue.Failed, Reason: queue.ReasonSetup, Result: mustJSON(res)}, true
 	}
 	w := at.job.Workspace

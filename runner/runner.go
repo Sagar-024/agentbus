@@ -18,7 +18,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -2044,7 +2043,7 @@ func (r *Runner) request(ctx context.Context, at *attempt) run.Request {
 // one that gets here was queued by an older control. It answers why the job
 // cannot run, or nil.
 func (r *Runner) prepare(at *attempt) *queue.Result {
-	if res := r.refuseCopy(at.job); res != nil {
+	if res := refuseCopy(at.job); res != nil {
 		return res
 	}
 	sp := at.job.Spec
@@ -2091,7 +2090,7 @@ func (r *Runner) prepare(at *attempt) *queue.Result {
 		if sp.Workspace != "" && !r.controlServesHistory() {
 			if w, ok, err := r.cfg.Store.Workspace(sp.Workspace); err == nil && ok {
 				if w.Sandbox {
-					return &queue.Result{Refused: queue.CopySessionRetired(sp.Session, ""), Status: http.StatusGone}
+					return &queue.Result{Refused: queue.CopySessionRetired, Status: http.StatusGone}
 				}
 				at.folder = w.Folder
 			}
@@ -2111,23 +2110,11 @@ func (r *Runner) prepare(at *attempt) *queue.Result {
 }
 
 // refuseCopy refuses a turn or a command of a copy (queue.WorksInCopy), or nil.
-// It says where the copy was left only when control's row says it was, and it is
-// there.
-func (r *Runner) refuseCopy(job queue.Job) *queue.Result {
+func refuseCopy(job queue.Job) *queue.Result {
 	if !queue.WorksInCopy(job.Spec, job.Workspace) {
 		return nil
 	}
-	session := ids.SessionID(job.Session)
-	if session == "" {
-		session = job.Spec.Session
-	}
-	machine := ""
-	if w := job.Workspace; w != nil && queue.CopyLeft(w) && w.Space != "" && r.cfg.Workdir != "" {
-		if _, err := os.Lstat(filepath.Join(r.cfg.Workdir, filepath.Base(w.Space))); err == nil {
-			machine = r.name
-		}
-	}
-	return &queue.Result{Refused: queue.CopySessionRetired(session, machine), Status: http.StatusGone}
+	return &queue.Result{Refused: queue.CopySessionRetired, Status: http.StatusGone}
 }
 
 // worktreeRetired: a first job asked for a worktree of a repo at a commit, a

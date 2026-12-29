@@ -1887,9 +1887,9 @@ func sessionAgentOf(st *store.Store, saved *agents.Store) queue.AgentOf {
 		// refusal comes before the binding, as on POST /api/v0/turns. A bound
 		// session's agent is held to it where its turn is made.
 		where := asking
-		where.AgentID, where.AgentMode = ag.ID, ag.Mode
-		if why := queue.ModeRefusal(queue.KindTurn, where); !found && why != "" {
-			return queue.Spec{}, why, nil
+		where.AgentID, where.AgentName, where.AgentMode = ag.ID, ag.Name, ag.Mode
+		if no := queue.ModeRefusal(queue.KindTurn, where); !found && no != nil {
+			return queue.Spec{}, no.Why, nil
 		}
 		// Nor does a turn below a copy run with no box in scratch, as when it is
 		// asked for (api, mayAskUnboxed): the agent may have changed since.

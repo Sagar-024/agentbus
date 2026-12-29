@@ -41,12 +41,12 @@ func TestDeliveredResultRunsOnTheSessionsAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chief, saved = agentstest.SavedCopy(t, q, saved, chief.ID, policy.CopyLines()) // saved in Copy mode before 0.7.7
+	chief, saved = agentstest.SavedCopy(t, q, saved, chief.ID) // saved in Copy mode before 0.7.7
 	gone, err := saved.Create(agents.Fields{Mode: settings.ModeDirect, Name: "Gone", Harness: "codex", Access: agents.Subscription})
 	if err != nil {
 		t.Fatal(err)
 	}
-	gone, saved = agentstest.SavedCopy(t, q, saved, gone.ID, policy.CopyLines()) // saved in Copy mode before 0.7.7
+	gone, saved = agentstest.SavedCopy(t, q, saved, gone.ID) // saved in Copy mode before 0.7.7
 	now := time.Now()
 	if _, err := st.SetSessionAgent("s_chief", chief.ID, chief.Harness, now); err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestDeliveredResultBindsAnUnboundSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	asker, saved = agentstest.SavedCopy(t, q, saved, asker.ID, policy.CopyLines()) // saved in Copy mode before 0.7.7
+	asker, saved = agentstest.SavedCopy(t, q, saved, asker.ID) // saved in Copy mode before 0.7.7
 	s := &service{store: st, saved: saved}
 	sp, why, err := s.deliveredAgent("s_new", queue.Spec{Harness: "claude", AgentID: asker.ID, Folder: "/x", Isolate: true})
 	if err != nil || why != "" || sp.AgentID != asker.ID {
@@ -142,7 +142,7 @@ func TestDeliveredResultRefusedByModeLeavesTheSessionFree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker, saved = agentstest.SavedCopy(t, q, saved, worker.ID, policy.CopyLines()) // saved in Copy mode before 0.7.7
+	worker, saved = agentstest.SavedCopy(t, q, saved, worker.ID) // saved in Copy mode before 0.7.7
 	s := &service{store: st, saved: saved}
 	_, why, err := s.deliveredAgent("s_direct", queue.Spec{Harness: "claude", AgentID: worker.ID, Folder: "/x"})
 	if err != nil || why == "" {
@@ -181,7 +181,7 @@ func TestNoUnboxedResultInScratchBelowACopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	boxed, saved = agentstest.SavedCopy(t, q, saved, boxed.ID, policy.CopyLines()) // saved in Copy mode before 0.7.7
+	boxed, saved = agentstest.SavedCopy(t, q, saved, boxed.ID) // saved in Copy mode before 0.7.7
 	yes := true
 	for _, e := range []event.Event{
 		{ID: "wc", Kind: event.WorkspaceCreated, Workspace: "ws_copy", Sandbox: &yes},

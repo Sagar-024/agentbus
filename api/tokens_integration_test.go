@@ -291,7 +291,7 @@ func TestTurnToken(t *testing.T) {
 		// another (0.6.6: it was silently its own before, which would have run a
 		// builder in the wrong place).
 		{"GET", "/api/v0/workspaces", "", 200},
-		{"POST", "/api/v0/workspaces", `{"folder":"/tmp"}`, 410}, // Copy is retired: no copy for anyone
+		{"POST", "/api/v0/workspaces", `{"folder":"/tmp"}`, 400},
 		{"POST", "/api/v0/workspaces", `{"folder":"/tmp","mode":"direct"}`, 403},
 		{"POST", "/api/v0/sessions", `{"workspace":"ws_0123456789abcdef"}`, 403},
 		{"POST", "/api/v0/sessions", `{}`, 201},

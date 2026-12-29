@@ -17,7 +17,6 @@ import (
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/isolation"
 	"github.com/staysup/agentbus/isolation/copytest"
-	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/store"
 	"github.com/staysup/agentbus/workspace"
@@ -94,7 +93,7 @@ func (x *xproc) leaveAsEarlier(left *leftByEarlier) {
 			t.Fatal(err)
 		}
 		for _, id := range left.copyAgents {
-			_, saved = agentstest.SavedCopy(t, q, saved, id, policy.CopyLines())
+			_, saved = agentstest.SavedCopy(t, q, saved, id)
 		}
 	})
 }
@@ -137,11 +136,11 @@ func TestXProcNoNewCopyAnExistingOneTakesNoTurns(t *testing.T) {
 		return len(l.Workspaces)
 	}
 	before := workspaces()
-	if code, raw := x.post("/api/v0/workspaces", map[string]any{"folder_ref": f.Ref, "machine": f.Machine}); code != http.StatusGone || !strings.Contains(string(raw), queue.CopyWorkspaceRetired) {
-		t.Fatalf("a copy workspace: %d %s, want 410", code, raw)
+	if code, raw := x.post("/api/v0/workspaces", map[string]any{"folder_ref": f.Ref, "machine": f.Machine, "mode": "copy"}); code != http.StatusBadRequest {
+		t.Fatalf("a copy workspace: %d %s, want 400", code, raw)
 	}
 	code, raw = x.post("/api/v0/turns", map[string]any{"agent": string(copier.ID), "folder_ref": f.Ref, "on": f.Machine, "prompt": "write", "idempotency_key": "k-copier"})
-	if code != http.StatusGone || !strings.Contains(string(raw), "is saved in Copy mode, and Copy is retired") {
+	if code != http.StatusGone || !strings.Contains(string(raw), "was saved in Copy mode, and Copy is retired") {
 		t.Fatalf("the Copy agent on the folder: %d %s, want 410", code, raw)
 	}
 	if n := workspaces(); n != before {

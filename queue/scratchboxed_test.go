@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -224,8 +225,8 @@ func TestTheMarkIsNoPartOfTheAsk(t *testing.T) {
 	sp := Spec{Harness: "claude", Session: ids.SessionID("s1"), Prompt: "p"}
 	marked := sp
 	marked.ScratchOwn, marked.ScratchBoxed = true, true
-	a, _ := sp.asked().hashBytes()
-	b, _ := marked.asked().hashBytes()
+	a, _ := json.Marshal(sp.asked())
+	b, _ := json.Marshal(marked.asked())
 	if string(a) != string(b) {
 		t.Errorf("the ask's hash changes with the mark:\n%s\n%s", a, b)
 	}

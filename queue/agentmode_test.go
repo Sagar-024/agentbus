@@ -3,7 +3,6 @@ package queue
 import (
 	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/staysup/agentbus/ids"
@@ -27,21 +26,23 @@ func TestModeRefusalHoldsATurnToItsAgent(t *testing.T) {
 	for _, agent := range []string{"", ModeDirect, ModeCopy, "sandbox"} {
 		for ws, spec := range where {
 			spec.AgentMode = agent
-			why := ModeRefusal(KindTurn, spec)
-			if ok := allowed[[2]string{agent, ws}]; ok != (why == "") {
-				t.Errorf("agent %q in a %s workspace: refused %q, want allowed %v", agent, ws, why, ok)
+			no := ModeRefusal(KindTurn, spec)
+			if ok := allowed[[2]string{agent, ws}]; ok != (no == nil) {
+				t.Errorf("agent %q in a %s workspace: refused %+v, want allowed %v", agent, ws, no, ok)
 			}
 		}
 	}
-	// The refusal names the mode the agent has now, never the stored word.
-	if why := ModeRefusal(KindTurn, Spec{Folder: "/x", AgentMode: "sandbox"}); !strings.Contains(why, "has mode copy") || strings.Contains(why, "sandbox") {
-		t.Errorf("an agent stored as sandbox is refused with %q", why)
+	// The refusal of a Copy agent, by its name when that is known, is for good.
+	for name, want := range map[string]string{"Writer": "Writer", "": "a_1"} {
+		if no := ModeRefusal(KindTurn, Spec{Folder: "/x", AgentID: "a_1", AgentName: name, AgentMode: ModeCopy}); no == nil || !no.Gone || no.Why != CopyAgentRetired(want) {
+			t.Errorf("a Copy agent named %q: %+v, want %q", name, no, CopyAgentRetired(want))
+		}
 	}
-	if why := ModeRefusal(KindTurn, Spec{Folder: "/x", Isolate: true, AgentMode: "admin"}); why == "" {
-		t.Error("an agent mode AgentBus does not know was allowed")
+	if no := ModeRefusal(KindTurn, Spec{Folder: "/x", Isolate: true, AgentMode: "admin"}); no == nil || no.Gone {
+		t.Errorf("an agent mode AgentBus does not know: %+v, want it refused", no)
 	}
-	if why := ModeRefusal(KindApply, Spec{Folder: "/x", AgentMode: ModeCopy}); why != "" {
-		t.Errorf("a job that is no turn was held to an agent's mode: %q", why)
+	if no := ModeRefusal(KindApply, Spec{Folder: "/x", AgentMode: ModeCopy}); no != nil {
+		t.Errorf("a job that is no turn was held to an agent's mode: %q", no.Why)
 	}
 }
 
@@ -52,7 +53,7 @@ func TestCreateRefusesATurnBeyondItsAgentsMode(t *testing.T) {
 	q, _ := open(t)
 	_, _, err := q.Create(DefaultTeam, KindTurn, "k1", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi", AgentMode: ModeCopy}, Links{})
 	var refused *ModeRefused
-	if !errors.As(err, &refused) || refused.Why != ModeRefusal(KindTurn, Spec{AgentID: "claude", Folder: "/x", AgentMode: ModeCopy}) {
+	if !errors.As(err, &refused) || refused.Why != CopyAgentRetired("claude") {
 		t.Fatalf("a Copy agent's turn in a folder used as it is: %v, want refused", err)
 	}
 	var n int
@@ -66,16 +67,15 @@ func TestCreateRefusesATurnBeyondItsAgentsMode(t *testing.T) {
 	if j.Spec.asked().AgentMode != "" {
 		t.Error("the agent's mode is part of the request's hash")
 	}
-	// A retry of a key that made a turn gets that turn, even when its agent
-	// was narrowed since to a mode the workspace gives more room than: the
-	// key promises the first job, and no new turn is made.
+	// A retry of a key that made a turn gets that turn, whatever its agent's
+	// mode reads now: the key promises the first job.
 	first, _, err := q.Create(DefaultTeam, KindTurn, "k3", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi", AgentMode: ModeDirect}, Links{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	again, created, err := q.Create(DefaultTeam, KindTurn, "k3", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi", AgentMode: ModeCopy}, Links{})
 	if err != nil || created || again.ID != first.ID {
-		t.Fatalf("a retry after the agent was narrowed: %v, made %v, job %s, want the first job %s", err, created, again.ID, first.ID)
+		t.Fatalf("a retry with another mode: %v, made %v, job %s, want the first job %s", err, created, again.ID, first.ID)
 	}
 }
 
@@ -112,7 +112,7 @@ func TestDeliveryIsHeldToTheAgentsMode(t *testing.T) {
 		t.Fatalf("a Copy agent's result was delivered into a folder used as it is: %d turns", len(ds))
 	}
 	var why string
-	want := ModeRefusal(KindTurn, Spec{Folder: "/x", AgentID: "a_copy", AgentMode: ModeCopy})
+	want := CopyAgentRetired("a_copy")
 	if err := q.db.QueryRow(`SELECT error FROM on_fires WHERE on_id = ?`, on.ID).Scan(&why); err != nil || why != want {
 		t.Fatalf("the on's fire: %q %v, want %q", why, err, want)
 	}

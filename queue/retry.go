@@ -339,7 +339,7 @@ func (q *Queue) continueTurn(tx *sql.Tx, j Job, now time.Time) (string, error) {
 	// It repeats the failed turn's message, so it keeps that message's id,
 	// and answers what that turn answered.
 	links := Links{Chain: j.Links.Chain, Retry: &Retry{Of: j.Turn, First: first, Try: try}, Message: j.Links.Message, Answers: j.Links.Answers, Step: j.Links.Step}
-	specBytes, err := spec.asked().hashBytes()
+	specBytes, err := json.Marshal(spec.asked())
 	if err != nil {
 		return "", err
 	}

@@ -22,7 +22,6 @@ import (
 	"github.com/staysup/agentbus/isolation"
 	"github.com/staysup/agentbus/isolation/copytest"
 	"github.com/staysup/agentbus/jobs"
-	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/run"
 	"github.com/staysup/agentbus/settings"
@@ -1172,8 +1171,8 @@ func saveCopyAgent(t *testing.T, e *env, body string) SavedAgent {
 		t.Fatalf("saveCopyAgent: %s names no mode copy", body)
 	}
 	// A copy agent made with no lines of its own had its key made forbidding
-	// the copy lines (policy.CopyLines), at its first version; one made with
-	// its own (policy, or a package's) kept them as sent.
+	// these two; one made with its own (policy, or a package's) kept them as
+	// sent.
 	if !strings.Contains(body, `"policy"`) && !strings.Contains(body, `"from"`) {
 		direct = strings.Replace(direct, `"mode":"direct"`, `"mode":"direct","policy":{"forbid":[{"action":"permissions"},{"action":"applyWorkspace"}]}`, 1)
 	}
@@ -1182,7 +1181,7 @@ func saveCopyAgent(t *testing.T, e *env, body string) SavedAgent {
 	if code != http.StatusCreated || json.Unmarshal([]byte(raw), &a) != nil || a.ID == "" {
 		t.Fatalf("save agent: %d %s", code, raw)
 	}
-	e.copyAgent(t, a.ID, nil)
+	e.copyAgent(t, a.ID)
 	a.Mode = settings.ModeCopy
 	return a
 }
@@ -1198,14 +1197,14 @@ func saveWorker(t *testing.T, e *env, body string) SavedAgent {
 }
 
 // copyAgent makes the saved agent id one saved in Copy mode, as a release
-// before 0.7.7 saved it (agentstest.SavedCopy), with its key losing lose, and
+// before 0.7.7 saved it (agentstest.SavedCopy), and
 // e's API reads the agents again, as control does at its start.
-func (e *env) copyAgent(t *testing.T, id ids.AgentID, lose []policy.Rule) {
+func (e *env) copyAgent(t *testing.T, id ids.AgentID) {
 	t.Helper()
 	if e.q == nil || e.api.cfg.Agents == nil {
 		t.Fatal("copyAgent: the env has no saved agents")
 	}
-	_, e.api.cfg.Agents = agentstest.SavedCopy(t, e.q, e.api.cfg.Agents, id, lose)
+	_, e.api.cfg.Agents = agentstest.SavedCopy(t, e.q, e.api.cfg.Agents, id)
 }
 
 // quoted is s as a JSON reply's string holds it, without its quotes, so a

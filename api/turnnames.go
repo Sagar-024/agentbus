@@ -335,29 +335,19 @@ func (a *API) recordPlan(p *sessionPlan) error {
 // fingerprint is kept under. Built field by field, never by a struct's
 // encoding, so no tag can drop a field from it; a test walks TurnRequest's
 // fields so a new one cannot be forgotten (TestTurnFingerprintTakesEveryField).
-//
-// A field newer than 0.7.5 is a part only when it was sent, so a retry of a
-// request from before an upgrade still matches.
 func turnFingerprint(b TurnRequest) string {
-	parts := []string{"turn request",
-		"session=" + strconv.Quote(b.Session),
-		"agent=" + strconv.Quote(string(b.Agent)),
-		"prompt=" + strconv.Quote(b.Prompt),
-		"model=" + strconv.Quote(b.Model),
-		"timeout_minutes=" + strconv.Itoa(b.TimeoutMinutes),
-		"folder=" + strconv.Quote(b.Folder),
-		"folder_ref=" + strconv.Quote(b.FolderRef),
-		"on=" + strconv.Quote(b.On)}
-	if b.Report != "" {
-		parts = append(parts, "report="+strconv.Quote(b.Report))
-	}
-	if b.Command != "" {
-		parts = append(parts, "command="+strconv.Quote(b.Command))
-	}
-	if b.Scratch != "" {
-		parts = append(parts, "scratch="+strconv.Quote(b.Scratch))
-	}
-	return requestHash(parts...)
+	return requestHash("turn request",
+		"session="+strconv.Quote(b.Session),
+		"agent="+strconv.Quote(string(b.Agent)),
+		"prompt="+strconv.Quote(b.Prompt),
+		"model="+strconv.Quote(b.Model),
+		"timeout_minutes="+strconv.Itoa(b.TimeoutMinutes),
+		"folder="+strconv.Quote(b.Folder),
+		"folder_ref="+strconv.Quote(b.FolderRef),
+		"on="+strconv.Quote(b.On),
+		"report="+strconv.Quote(b.Report),
+		"command="+strconv.Quote(b.Command),
+		"scratch="+strconv.Quote(b.Scratch))
 }
 
 // turnScope is the scope of a turn request's idempotency key: a key belongs

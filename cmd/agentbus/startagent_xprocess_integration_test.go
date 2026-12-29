@@ -54,7 +54,7 @@ func startAgentEnv(t *testing.T, workerMode string) (x *xproc, st turnStart, wor
 // start_agent across processes (control and a separate runner): a Direct
 // lead started a Copy worker in one tool call, in a new copy of the lead's
 // folder. Copy is retired (0.7.7): the call is refused with the words that
-// say the two ways on, before anything is made, and no copy workspace is.
+// say the way on, before anything is made, and no copy workspace is.
 func TestXProcStartAgentRunsInANewCopyAndReportsBack(t *testing.T) {
 	t.Parallel()
 	x, st, _, out, _ := startAgentEnv(t, "copy")
@@ -62,7 +62,7 @@ func TestXProcStartAgentRunsInANewCopyAndReportsBack(t *testing.T) {
 	waitFor(t, "the start_agent answer", func() bool { var err error; b, err = os.ReadFile(out); return err == nil && len(b) > 0 })
 	// The words as they reach the tool's answer, quoted twice over: the part
 	// after the agent's name.
-	_, want, _ := strings.Cut(queue.CopyAgentRetired(`"Worker"`), `"Worker" `)
+	_, want, _ := strings.Cut(queue.CopyAgentRetired("Worker"), `"Worker"`)
 	if !strings.Contains(string(b), `"isError":true`) || !strings.Contains(string(b), want) {
 		t.Fatalf("start_agent of a Copy worker on a folder: %s, want a refusal with %q", b, want)
 	}

@@ -22,7 +22,7 @@ func TestAnAskWithNoPlaceHasAScratchOfItsOwn(t *testing.T) {
 	x := newAutoEnv(t)
 	saveAgent(t, x.env, "POST", "/api/v0/agents", `{"name":"Plain","harness":"claude","access":"subscription","mode":"direct"}`)
 	ref, m := x.folderRef(t, namedDir(t, "home"))
-	x.copyAgent(t, agentIDOf(t, x.env, "Writer"), nil) // saved before Copy was retired
+	x.copyAgent(t, agentIDOf(t, x.env, "Writer")) // saved before Copy was retired
 	// The asking turns, each at work on the folder's machine, as a turn that
 	// asks is.
 	atWorkOn := func(body string) Started {
@@ -143,7 +143,7 @@ func TestAnAskSentAgainFindsItsSessionFromTheDefaultBefore(t *testing.T) {
 		old := fmt.Sprintf("%016x", 0xabc0+i)
 		if _, _, err := x.store.Append(event.Event{ID: "sc_" + old, Kind: event.SessionCreated, Time: ev.Time, Session: old, Workspace: home,
 			Origin: ev.Origin, Owners: ev.Owners, IdempotencyKey: strings.Replace(ev.IdempotencyKey, "k-now", "k-old", 1),
-			RequestHash: requestHash(home, "", asker.Session, "agent="+c.hashed, "narrow")}); err != nil {
+			RequestHash: requestHash(home, "", asker.Session, "report=done", "agent="+c.hashed, "narrow")}); err != nil {
 			t.Fatal(err)
 		}
 		before := len(kindEvents(t, x.env, event.SessionCreated))

@@ -42,15 +42,14 @@ func TestNothingRunsForACopy(t *testing.T) {
 		spec   queue.Spec
 		w      *queue.Workspace
 		onDisk bool
-		left   bool // the words say where the copy was left
 	}{
 		{name: "isolate, by reference", spec: isolate},
 		{name: "isolate, by path", spec: with(func(s *queue.Spec) { s.Isolate, s.FolderRef, s.Folder = true, "", folder })},
 		{name: "isolate, several folders", spec: with(func(s *queue.Spec) { s.Isolate, s.Folders = true, []workspace.Place{{Name: "a", Ref: ref}} })},
 		{name: "isolate, a fork", spec: with(func(s *queue.Spec) { s.Isolate, s.Fork = true, &queue.Fork{Workspace: "ws_fedcba9876543210"} })},
 		{name: "isolate, the copy there with no row", spec: isolate, onDisk: true},
-		{name: "a copy's row alone", spec: spec, w: row(queue.WorkspaceCopy), onDisk: true, left: true},
-		{name: "a worktree's row alone", spec: spec, w: row(queue.WorkspaceWorktree), onDisk: true, left: true},
+		{name: "a copy's row alone", spec: spec, w: row(queue.WorkspaceCopy), onDisk: true},
+		{name: "a worktree's row alone", spec: spec, w: row(queue.WorkspaceWorktree), onDisk: true},
 		{name: "both, the copy gone from the disk", spec: isolate, w: row(queue.WorkspaceCopy)},
 		{name: "both, the copy closed", spec: isolate, w: &queue.Workspace{Kind: queue.WorkspaceCopy, Space: ws, CopyClosed: true}, onDisk: true},
 	} {
@@ -64,11 +63,7 @@ func TestNothingRunsForACopy(t *testing.T) {
 			}
 			was := treeOf(t, workdir) + treeOf(t, folder)
 			r := &Runner{name: "laptop", cfg: Config{Workdir: workdir, Folders: reg, Logf: t.Logf}}
-			want := queue.CopySessionRetired("s_1", "")
-			if c.left {
-				want = queue.CopySessionRetired("s_1", "laptop")
-			}
-
+			const want = queue.CopySessionRetired
 			at := &attempt{r: r, job: queue.Job{ID: "j1", Kind: queue.KindTurn, Session: "s_1", Spec: c.spec, Workspace: c.w}}
 			if res := r.prepare(at); res == nil || res.Refused != want || res.Status != http.StatusGone {
 				t.Fatalf("a turn: %+v, want %q", res, want)

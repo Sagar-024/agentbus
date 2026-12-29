@@ -17,7 +17,6 @@
 package queue
 
 import (
-	"bytes"
 	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
@@ -29,7 +28,6 @@ import (
 	"math"
 	"net/url"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -656,22 +654,6 @@ func (spec Spec) Places() []workspace.Place {
 // saved agent by its id, without what the control plane filled in from it.
 // A retry after the agent was edited then still matches, and gets the job
 // the first request made, with what was frozen then.
-// hashBytes is spec serialized for the idempotency hash, exactly as 0.5 wrote
-// it: the machine id under the old "connector" key, in the field's own place
-// (before prompt), and no "machine" key. The hash is over these bytes, so a 0.6
-// control must reproduce 0.5's bytes -- key and position -- for an unchanged
-// request to keep its hash and be found again, not refused as a key conflict.
-// 0.6 renamed the field to "machine" in that same place, so renaming the key
-// back, without moving it, reproduces 0.5's bytes.
-func (spec Spec) hashBytes() (json.RawMessage, error) {
-	type raw Spec
-	b, err := json.Marshal(raw(spec))
-	if err != nil {
-		return nil, err
-	}
-	return bytes.Replace(b, []byte(`"machine":`), []byte(`"connector":`), 1), nil
-}
-
 func (spec Spec) asked() Spec {
 	a := spec
 	if a.AgentID != "" {
@@ -859,37 +841,36 @@ func TurnMode(kind string, spec Spec) string {
 	return ModeCopy
 }
 
-// ModeRefusal is why a turn job of kind with spec may not be made, or "":
+// ModeRefusal is why a turn job of kind with spec may not be made, or nil:
 // the one rule that holds a turn to its agent's mode (spec.AgentMode, as the
 // saved agent stores it). The mode its workspace gives it
-// (TurnMode) must be within its agent's (policy.Policy.Within): a Copy
-// agent always works in a copy. A Direct agent works where it is pointed, in the workspace's mode. A
-// command is held to nothing here. Fixed wording: the API
-// answers it with 409, and a delivery or a retry that it stops names it.
-func ModeRefusal(kind string, spec Spec) string {
+// (TurnMode) must be within its agent's: one saved in Copy mode never works in
+// the folder as it is. A Direct agent works where it is pointed. A command is
+// held to nothing here. Fixed wording: the API answers it, and a delivery or a
+// retry that it stops names it.
+func ModeRefusal(kind string, spec Spec) *ModeRefused {
 	agent := policy.StoredMode(spec.AgentMode)
 	if kind != KindTurn || agent == "" {
-		return ""
+		return nil
 	}
 	if !policy.Of(agent).Known() {
-		return "the agent's mode is not one AgentBus knows, so its turn was not started"
+		return &ModeRefused{Why: "the agent's mode is not one AgentBus knows, so its turn was not started"}
 	}
-	ws := TurnMode(kind, spec)
-	if policy.Of(ws).Within(policy.Of(agent)) {
-		return ""
+	if agent != policy.Copy || TurnMode(kind, spec) != ModeDirect {
+		return nil
 	}
-	id := strconv.Quote(string(spec.AgentID))
-	return "the agent " + id + " has mode " + agent + ", and this session's workspace has mode " + ws +
-		", which gives it more room, so the turn was not started. To run it here, give the agent mode " + ws + ": PUT /api/v0/agents/" + string(spec.AgentID) + " with its name, harness and access, and mode " + ws +
-		". Or ask it in a session of a " + agent + " workspace."
+	name := spec.AgentName
+	if name == "" {
+		name = string(spec.AgentID)
+	}
+	return &ModeRefused{Why: CopyAgentRetired(name), Gone: true}
 }
 
-// ModeRefused is a turn job create would not make: its workspace is a copy, or
-// gives it more room than its agent's mode (turnRefusal says why).
+// ModeRefused is a turn job create would not make (turnRefusal says why).
 type ModeRefused struct {
 	Why string
-	// Gone: its workspace is a copy, which is retired for good
-	// (CopySessionRetired): a 410, not a 409.
+	// Gone: its workspace is a copy, or its agent was saved in Copy mode, which
+	// is retired for good: a 410, not a 409.
 	Gone bool
 }
 
@@ -2342,9 +2323,8 @@ func (q *Queue) createAt(team, kind, key string, spec Spec, links Links, session
 // requestHashOf is a request's hash. A request named by what it sent (sent,
 // the caller's fingerprint of every field it sent: POST /api/v0/turns) is
 // kind and sent, and nothing control filled in.
-// Otherwise it is kind, spec as asked, links l (hashLinks(links), or as
-// 0.6.15 and 0.6.16 hashed them, keyedJob) and the session its result is
-// delivered to.
+// Otherwise it is kind, spec as asked, links l (hashLinks(links)) and
+// the session its result is delivered to.
 func requestHashOf(kind string, spec Spec, l Links, deliverTo, sent string) (string, error) {
 	if sent != "" {
 		return hashOf(struct {
@@ -2352,7 +2332,7 @@ func requestHashOf(kind string, spec Spec, l Links, deliverTo, sent string) (str
 			Sent string `json:"sent"`
 		}{kind, sent}), nil
 	}
-	specBytes, err := spec.asked().hashBytes()
+	specBytes, err := json.Marshal(spec.asked())
 	if err != nil {
 		return "", err
 	}
@@ -2371,8 +2351,8 @@ func requestHashOf(kind string, spec Spec, l Links, deliverTo, sent string) (str
 // sent (sent) is matched on that alone, and spec is not read (TurnOfKey
 // sends none): a job whose hash is of a spec is another request.
 func keyedJob(tx *sql.Tx, team, scope, key, kind string, spec Spec, links Links, deliverTo, sent string) (string, error) {
-	var id, h, awaited, jobLinks string
-	err := tx.QueryRow(`SELECT id, request_hash, COALESCE(json_extract(spec, '$.awaited'), ''), links FROM jobs WHERE team = ? AND idem_scope = ? AND idem_key = ?`, team, scope, key).Scan(&id, &h, &awaited, &jobLinks)
+	var id, h, awaited string
+	err := tx.QueryRow(`SELECT id, request_hash, COALESCE(json_extract(spec, '$.awaited'), '') FROM jobs WHERE team = ? AND idem_scope = ? AND idem_key = ?`, team, scope, key).Scan(&id, &h, &awaited)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -2393,37 +2373,18 @@ func keyedJob(tx *sql.Tx, team, scope, key, kind string, spec Spec, links Links,
 	if err != nil {
 		return "", err
 	}
-	// was is the request as the key's job was asked.
-	was := spec
 	if h != hash && awaited != "" && spec.Awaits == "" {
 		// The key's turn waited for its workspace, so it was asked
 		// with no folders; this retry comes once the workspace is
 		// made, and names them (awaits.go).
+		was := spec
 		was.Awaits = awaited
 		if hash, err = requestHashOf(kind, was, hashLinks(links), deliverTo, ""); err != nil {
 			return "", err
 		}
 	}
 	if h != hash {
-		// compat 0.6.17: drop the keyed hash. From 0.6.15 until
-		// this change the API key a turn was asked with was hashed
-		// into its request (hashLinks left it in), and a job made
-		// then keeps that hash. So a hash that differs is compared
-		// once more with the request as it was hashed then: was,
-		// with the API key the job was made with, from its stored
-		// links, whichever one sent this retry. A request of other
-		// fields differs there too.
-		var first Links
-		_ = json.Unmarshal([]byte(jobLinks), &first)
-		keyed := hashLinks(links)
-		keyed.KeyID, keyed.KeyName = first.KeyID, first.KeyName
-		old, err := requestHashOf(kind, was, keyed, deliverTo, "")
-		if err != nil {
-			return "", err
-		}
-		if h != old {
-			return "", ErrKeyConflict
-		}
+		return "", ErrKeyConflict
 	}
 	return id, nil
 }

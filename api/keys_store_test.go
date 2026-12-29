@@ -289,13 +289,13 @@ func (m *memKeys) Chain(_, ref string) ([]policy.Link, error) {
 }
 
 // copyLines is chain, and for turn t_copy the key of an agent that works in a
-// copy at its end, as a create makes one (policy.CopyLines). Every other turn a
+// copy at its end, as a create makes one (forbid permissions and applyWorkspace). Every other turn a
 // test names acts with the test key itself.
 func copyLines(turn string, chain []policy.Link) []policy.Link {
 	if turn != "t_copy" {
 		return chain
 	}
-	return append(slices.Clone(chain), policy.Link{Key: "key_copy", Spec: &policy.Spec{Forbid: policy.CopyLines()}})
+	return append(slices.Clone(chain), policy.Link{Key: "key_copy", Spec: &policy.Spec{Forbid: []policy.Rule{{Action: "permissions"}, {Action: "applyWorkspace"}}}})
 }
 
 // full is k with its chain and the key it acts with; m.mu is held.

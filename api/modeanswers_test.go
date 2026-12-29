@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -32,23 +33,19 @@ func forbidsOf(t *testing.T, e *env, id string) []string {
 	return out
 }
 
-var copyForbids = []string{"permissions", "applyWorkspace"}
-
-// Copy is retired (0.7.7): the create of an agent that works in a copy is
-// refused, its own lines or none, and nothing is saved. An agent that works in
-// the folder as it is gets no line it did not send.
-func TestACopyAgentIsMadeWithItsForbids(t *testing.T) {
+// An agent gets no line it did not send, and one of another mode than direct is
+// not made.
+func TestACreateWritesNoLineOfItsOwn(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
 	for _, body := range []string{
 		`{"name":"C","harness":"claude","access":"subscription","mode":"copy"}`,
-		`{"name":"E","harness":"claude","access":"subscription","mode":"copy","policy":{}}`,
 		`{"name":"F","harness":"claude","access":"subscription","mode":"copy","policy":{"forbid":[{"action":"send"}]}}`,
 	} {
 		before := len(e.api.cfg.Agents.List())
-		if code, raw := with(t, e, token, "POST", "/api/v0/agents", body); code != http.StatusBadRequest || !strings.Contains(raw, agents.CopyRetired) {
-			t.Errorf("%s: %d %s, want 400 with agents.CopyRetired", body, code, raw)
+		if code, raw := with(t, e, token, "POST", "/api/v0/agents", body); code != http.StatusBadRequest || !strings.Contains(raw, agents.BadMode) {
+			t.Errorf("%s: %d %s, want 400 with agents.BadMode", body, code, raw)
 		}
 		if n := len(e.api.cfg.Agents.List()); n != before {
 			t.Errorf("%s: a refused agent was saved", body)
@@ -64,56 +61,61 @@ func TestACopyAgentIsMadeWithItsForbids(t *testing.T) {
 	}
 }
 
-// An edit that moves an agent into a copy is refused, and its key is left as
-// it was. One saved in Copy mode before (its key got the copy lines then) takes
-// an edit that keeps its mode, with no warning; the edit back to direct takes
-// no line off, and says so.
-func TestAnEditIntoACopyWritesItsForbids(t *testing.T) {
+// No edit of an agent changes what its key may do. An agent a release before
+// 0.7.7 saved in Copy mode has a key that forbids permissions and applyWorkspace,
+// and it keeps both: through a rename, an edit of its other fields, a refused
+// change of its mode, and a start of control. Nor does it get back a line its
+// owner took off.
+func TestNoSavedKeyGainsARight(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	id := saveAgentBody(t, e, `{"name":"D","harness":"claude","access":"subscription","mode":"direct","policy":{"forbid":[{"action":"send"},{"action":"permissions"}]}}`)
-	put := func(mode string, want int) SavedAgent {
-		t.Helper()
-		code, raw := with(t, e, token, "PUT", "/api/v0/agents/"+string(id), `{"name":"D","harness":"claude","access":"subscription","mode":"`+mode+`"}`)
-		var a SavedAgent
-		if code != want || code == http.StatusOK && json.Unmarshal([]byte(raw), &a) != nil {
-			t.Fatalf("mode %s: %d %s, want %d", mode, code, raw, want)
+	for name, c := range map[string]struct {
+		policy string
+		lines  []string
+	}{
+		"the two lines":      {"", []string{"permissions", "applyWorkspace"}},
+		"none, by its owner": {`,"policy":{}`, []string{}},
+		"an allow list":      {`,"policy":{"allow":[{"action":"applyWorkspace"}]}`, []string{}},
+	} {
+		id := saveCopyAgent(t, e, `{"name":"C `+name+`","harness":"claude","access":"subscription","mode":"copy"`+c.policy+`}`).ID
+		key := agentKeyID(t, e, id)
+		was, err := e.q.Key(queue.DefaultTeam, key)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if want == http.StatusBadRequest && !strings.Contains(raw, agents.CopyRetired) {
-			t.Fatalf("mode %s: %s, want agents.CopyRetired", mode, raw)
+		put := func(want int, says, fields string) {
+			t.Helper()
+			code, raw := with(t, e, token, "PUT", "/api/v0/agents/"+string(id), `{"harness":"claude","access":"subscription"`+fields+`}`)
+			var a SavedAgent
+			if code != want || !strings.Contains(raw, says) || code == http.StatusOK && (json.Unmarshal([]byte(raw), &a) != nil || a.Mode != policy.Copy) {
+				t.Fatalf("%s: %s: %d %s, want %d, its mode kept", name, fields, code, raw, want)
+			}
 		}
-		return a
-	}
-	key := agentKeyID(t, e, id)
-	if a := put("direct", http.StatusOK); len(a.Warnings) > 0 {
-		t.Errorf("an edit that keeps direct: warnings %q", a.Warnings)
-	}
-	put("copy", http.StatusBadRequest)
-	if got := forbidsOf(t, e, key); !slices.Equal(got, []string{"send", "permissions"}) {
-		t.Errorf("after the refused edit its key forbids %q", got)
-	}
-	e.copyAgent(t, id, policy.CopyLines()) // as an edit into a copy saved it before 0.7.7
-	want := []string{"send", "permissions", "applyWorkspace"}
-	for _, c := range []struct{ mode, says string }{{"copy", ""}, {"direct", nowDirect}} {
-		if a := put(c.mode, http.StatusOK); c.says != "" && !slices.Contains(a.Warnings, c.says) || c.says == "" && len(a.Warnings) > 0 {
-			t.Errorf("mode %s: warnings %q, want %q", c.mode, a.Warnings, c.says)
+		put(http.StatusOK, "", `,"name":"R `+name+`"`)
+		put(http.StatusOK, "", `,"name":"R `+name+`","mode":"copy","model":"haiku","description":"Mine."`)
+		put(http.StatusBadRequest, agents.ModeFixed, `,"name":"R `+name+`","mode":"direct"`)
+		again, err := agents.Open(e.q, event.Owner{Kind: event.OwnerPerson, ID: "own_0123456789abcdef"}, nil)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if got := forbidsOf(t, e, key); !slices.Equal(got, want) {
-		t.Errorf("its key forbids %q, want %q", got, want)
-	}
-	k, err := e.q.Key(queue.DefaultTeam, key)
-	if err != nil || k.Version != 2 {
-		t.Errorf("its key is at version %d (%v), want 2: one change", k.Version, err)
-	}
-	// One whose lines its owner took off gets none back from another edit.
-	opened := saveCopyAgent(t, e, `{"name":"O","harness":"claude","access":"subscription","mode":"copy","policy":{}}`).ID
-	if code, raw := with(t, e, token, "PUT", "/api/v0/agents/"+string(opened), `{"name":"O2","harness":"claude","access":"subscription","mode":"copy"}`); code != http.StatusOK {
-		t.Fatalf("rename: %d %s", code, raw)
-	}
-	if got := forbidsOf(t, e, agentKeyID(t, e, opened)); len(got) != 0 {
-		t.Errorf("a rename wrote %q on its key", got)
+		if a, err := again.Get(id); err != nil || a.Mode != policy.Copy || a.KeyID != key {
+			t.Errorf("%s: read again: %+v %v, want its mode and its key", name, a, err)
+		}
+		now, err := e.q.Key(queue.DefaultTeam, key)
+		if err != nil || now.Version != was.Version || !reflect.DeepEqual(now.Policy, was.Policy) {
+			t.Errorf("%s: its key is %+v (%v), was %+v", name, now, err, was)
+		}
+		if got := forbidsOf(t, e, key); !slices.Equal(got, c.lines) {
+			t.Errorf("%s: its key forbids %q, want %q", name, got, c.lines)
+		}
+		chain, err := e.q.Chain(queue.DefaultTeam, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if may := policy.Decide(chain, policy.Ask{Action: "createKey", On: policy.Every(policy.KeyType)}).Allow; may != (name == "none, by its owner") {
+			t.Errorf("%s: it may make a key: %v", name, may)
+		}
 	}
 }
 

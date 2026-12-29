@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-
-	"github.com/staysup/agentbus/policy"
 )
 
 // box is kept by an edit that leaves it out and taken back by an empty one. The
@@ -32,11 +30,10 @@ func TestAnAgentsBox(t *testing.T) {
 	made := send("POST", agents, `,"mode":"direct","box":"none"`, http.StatusCreated, "none", "")
 	path := agents + "/" + string(made.ID)
 	send("PUT", path, ``, http.StatusOK, "none", "")
-	// One saved in Copy mode, by a release before 0.7.7 (Copy is retired):
-	// an edit that keeps its mode is told it works in a copy.
-	e.copyAgent(t, made.ID, policy.CopyLines())
-	send("PUT", path, `,"mode":"copy"`, http.StatusOK, "none", "works in a copy")
-	send("PUT", path, `,"mode":"direct","box":""`, http.StatusOK, "", "Its key kept")
+	// One saved in Copy mode, by a release before 0.7.7, is edited like any.
+	e.copyAgent(t, made.ID)
+	send("PUT", path, `,"mode":"copy"`, http.StatusOK, "none", "")
+	send("PUT", path, `,"box":""`, http.StatusOK, "", "")
 	if resp, _ := do(t, e.req(t, "DELETE", path, nil)); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("remove: %d", resp.StatusCode)
 	}

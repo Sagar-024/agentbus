@@ -43,8 +43,8 @@ func TestAgentMakesWorkspaceWithinAuthority(t *testing.T) {
 	gone := func(tok, body string) {
 		t.Helper()
 		before, _ := e.store.Workspaces()
-		if code, out := as(t, e, tok, "POST", "/api/v0/workspaces", body); code != 410 || !strings.Contains(out, queue.CopyWorkspaceRetired) {
-			t.Fatalf("a copy workspace %s: %d %s, want 410", body, code, out)
+		if code, out := as(t, e, tok, "POST", "/api/v0/workspaces", body); code != 400 {
+			t.Fatalf("a copy workspace %s: %d %s, want 400", body, code, out)
 		}
 		if after, _ := e.store.Workspaces(); len(after) != len(before) {
 			t.Fatalf("a refused workspace %s was recorded", body)

@@ -2,10 +2,8 @@
 // (0.7.7): no agent is made or changed to mode copy any more, and one saved in
 // it before keeps it. A test of how such an agent goes on gets one the way one
 // exists now: its row in the agents' store (agents.Backend) rewritten to mode
-// copy with the one write a release before 0.7.7 made for that change (an
-// update from direct to copy: the row's data and its key's lines), then read
-// back by agents.Open as control reads it at its start. Nothing in the product
-// writes an agent so. Only tests import this package.
+// copy, then read back by agents.Open as control reads it at its start. Nothing
+// in the product writes an agent so. Only tests import this package.
 package agentstest
 
 import (
@@ -15,16 +13,14 @@ import (
 	"github.com/staysup/agentbus/agentrow"
 	"github.com/staysup/agentbus/agents"
 	"github.com/staysup/agentbus/ids"
-	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/settings"
 )
 
-// SavedCopy makes the saved agent id of s, in b, one saved in Copy mode, as an
-// update to copy saved it before 0.7.7: its key forbids lose too from then on
-// (policy.CopyLines() for an agent whose maker named no lines of its own), and
-// answers the agents read again from b, as a start of control reads them. The
-// test uses the answer in place of s.
-func SavedCopy(t testing.TB, b agents.Backend, s *agents.Store, id ids.AgentID, lose []policy.Rule) (agents.Agent, *agents.Store) {
+// SavedCopy makes the saved agent id of s, in b, one saved in Copy mode, as a
+// release before 0.7.7 saved it, and answers the agents read again from b, as a
+// start of control reads them. Its key keeps its lines. The test uses the answer in
+// place of s.
+func SavedCopy(t testing.TB, b agents.Backend, s *agents.Store, id ids.AgentID) (agents.Agent, *agents.Store) {
 	t.Helper()
 	ag, err := s.Get(id)
 	if err != nil {
@@ -35,7 +31,7 @@ func SavedCopy(t testing.TB, b agents.Backend, s *agents.Store, id ids.AgentID, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.SetAgent(string(id), data, lose, agentrow.Change{Keys: []string{string(id) + ".mode"}}); err != nil {
+	if err := b.SetAgent(string(id), data, agentrow.Change{Keys: []string{string(id) + ".mode"}}); err != nil {
 		t.Fatalf("agentstest: the agent could not be saved in Copy mode: %v", err)
 	}
 	again, err := agents.Open(b, ag.Owner, nil)

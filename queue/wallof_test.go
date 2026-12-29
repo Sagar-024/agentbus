@@ -44,12 +44,12 @@ func TestStoredSandboxJobIsCopy(t *testing.T) {
 	if err != nil || !ok || got.ID != j.ID {
 		t.Fatalf("the runner with the Copy wall took %q %v %v, want %s", got.ID, ok, err, j.ID)
 	}
-	if TurnMode(got.Kind, got.Spec) != ModeCopy || WallOf(got.Kind, got.Spec) != WallCopy || ModeRefusal(got.Kind, got.Spec) != "" {
-		t.Errorf("mode %q, wall %q, refusal %q; want a Copy turn", TurnMode(got.Kind, got.Spec), WallOf(got.Kind, got.Spec), ModeRefusal(got.Kind, got.Spec))
+	if TurnMode(got.Kind, got.Spec) != ModeCopy || WallOf(got.Kind, got.Spec) != WallCopy || ModeRefusal(got.Kind, got.Spec) != nil {
+		t.Errorf("mode %q, wall %q, refusal %+v; want a Copy turn", TurnMode(got.Kind, got.Spec), WallOf(got.Kind, got.Spec), ModeRefusal(got.Kind, got.Spec))
 	}
 	direct := got.Spec
 	direct.Isolate = false
-	if ModeRefusal(KindTurn, direct) == "" {
+	if ModeRefusal(KindTurn, direct) == nil {
 		t.Error("an agent stored as sandbox may work in the folder as it is")
 	}
 }

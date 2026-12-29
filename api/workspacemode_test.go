@@ -5,18 +5,13 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/staysup/agentbus/event"
-	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/store"
 )
 
-// POST /api/v0/workspaces takes mode: direct, or copy, which is retired
-// (0.7.7). A workspace of mode copy, asked for or by default, or made from a
-// copy, is refused with 410 and nothing is recorded; a direct one is made. A
-// copy workspace made before reads back with its mode, a session in it lists
-// with it, and a retry of the request that made it gets it back.
+// POST /api/v0/workspaces takes mode direct. Any other, copy too, and none, is
+// refused with 400 and nothing is recorded. A copy workspace made before 0.7.7
+// reads back with its mode, and a session in it lists with it.
 func TestWorkspaceMode(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -48,20 +43,17 @@ func TestWorkspaceMode(t *testing.T) {
 		`{"folder_ref":"fld_0000000000000001"}`,
 		`{"folder_ref":"fld_0000000000000003","mode":"copy"}`,
 		`{"folder_ref":"fld_0000000000000003","mode":"copy","idempotency_key":"new"}`,
-		`{"folders":[{"folder_ref":"fld_0000000000000003"},{"folder_ref":"fld_0000000000000004"}]}`,
-		`{"from":{"workspace":"` + cp.ID + `","checkpoint":"base"}}`,
-		`{"from":{"workspace":"` + cp.ID + `","checkpoint":"base"},"mode":"copy","idempotency_key":"f1"}`,
 		`{"folders_of":{"workspace":"` + cp.ID + `"}}`,
 	} {
-		if code, _, raw := make(body); code != http.StatusGone || !strings.Contains(raw, queue.CopyWorkspaceRetired) {
-			t.Errorf("%s: %d %s, want 410 with queue.CopyWorkspaceRetired", body, code, raw)
+		if code, _, raw := make(body); code != http.StatusBadRequest || !strings.Contains(raw, badMode) {
+			t.Errorf("%s: %d %s, want 400 with badMode", body, code, raw)
 		}
 	}
 	if n := made(); n != before {
 		t.Errorf("the refused requests made %d workspaces", n-before)
 	}
 	for _, mode := range []string{"locked", "sandbox"} {
-		if code, _, raw := make(`{"folder_ref":"fld_0000000000000009","mode":"` + mode + `"}`); code != http.StatusBadRequest || !strings.Contains(raw, "mode must be direct or copy") {
+		if code, _, raw := make(`{"folder_ref":"fld_0000000000000009","mode":"` + mode + `"}`); code != http.StatusBadRequest || !strings.Contains(raw, badMode) {
 			t.Errorf("mode %s: %d %s, want 400", mode, code, raw)
 		}
 	}
@@ -74,29 +66,6 @@ func TestWorkspaceMode(t *testing.T) {
 		if code, _, raw := make(body); code != http.StatusBadRequest || !strings.Contains(raw, badWorkspace) {
 			t.Errorf("%s: %d %s, want 400", body, code, raw)
 		}
-	}
-
-	// A copy workspace one key made before Copy was retired: the request sent
-	// again gets it, with no mode or with copy spelled out, and nothing more
-	// is made. Another mode under the key is another request.
-	sb := true
-	keyed := queue.NewID("ws_")
-	hash := requestHash("", "fld_000000000000000a", "", "true")
-	if _, _, err := e.store.Append(event.Event{ID: "wc_" + keyed, Kind: event.WorkspaceCreated, Time: time.Now().UTC(), Workspace: keyed,
-		FolderRef: "fld_000000000000000a", Sandbox: &sb, Mode: store.ModeCopy, IdempotencyKey: "m1", RequestHash: hash}); err != nil {
-		t.Fatal(err)
-	}
-	before = made()
-	for _, body := range []string{`{"folder_ref":"fld_000000000000000a","idempotency_key":"m1"}`, `{"folder_ref":"fld_000000000000000a","idempotency_key":"m1","mode":"copy"}`} {
-		if code, ws, raw := make(body); code/100 != 2 || ws.ID != keyed || ws.Mode != store.ModeCopy {
-			t.Errorf("%s, a retry of the key: %d %s, want %s", body, code, raw, keyed)
-		}
-	}
-	if code, _, raw := make(`{"folder_ref":"fld_000000000000000a","idempotency_key":"m1","mode":"direct"}`); code != http.StatusConflict {
-		t.Errorf("the key with another mode: %d %s, want 409", code, raw)
-	}
-	if n := made(); n != before {
-		t.Errorf("the retries made %d workspaces", n-before)
 	}
 
 	// A copy workspace reads back with its mode, and a session in it lists

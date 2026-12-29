@@ -258,7 +258,7 @@ var constraints = map[string]func(*openapi3.Schema){
 	},
 	"PackageFrom":         closed,
 	"PackageFrom.package": pattern(packages.NameShape.String()),
-	"NewAgent.mode":       modeEnum,
+	"NewAgent.mode":       directEnum,
 
 	"EventRequest":         closed,
 	"EventRequest.kind":    pattern(customKind.String()),
@@ -273,6 +273,9 @@ var constraints = map[string]func(*openapi3.Schema){
 
 	"Page.events": func(s *openapi3.Schema) { s.Items = openapi3.NewSchemaRef("#/components/schemas/Event", nil) },
 }
+
+// directEnum: the one mode a new agent or workspace has.
+func directEnum(s *openapi3.Schema) { s.Enum = []any{settings.ModeDirect} }
 
 func modeEnum(s *openapi3.Schema) {
 	s.Enum = []any{settings.ModeDirect, settings.ModeCopy}

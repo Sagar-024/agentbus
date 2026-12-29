@@ -290,18 +290,10 @@ var agentRefusals = map[string]string{
 	`API.updateSession: turnArchiveRefused`:                                    limWhere,
 	`API.folderPlace: agentPathRefused`:                                        limWhere, // a typed folder, as a folder.check
 	`agentLimits.home: "a turn token has no workspace to create a session in"`: limWhere,
-	`API.workspaceAuthority: msg`:                                              limPass,
-	`API.workspaceAuthority: agentDirectRefused`:                               limWhere,
-	// A Sandbox agent that made a Copy workspace would work on without the
-	// person's permission rules: it would take its own brakes off.
-	`API.workspaceAuthority: agentFolderRefused`:  limWhere,
-	`API.workspaceAuthority: agentMachineRefused`: limWhere,
-	`API.workspaceAuthority: agentNoWorkspace`:    limWhere,
-	`API.workspaceAuthority: agentPathRefused`:    limWhere,
-	`API.homeFiles: homeRefused`:                  limWhere,
-	`API.startMachineAction: agentPathRefused`:    limWhere, // a machine acts only for a reach of the whole machine
-	`API.foldersOf: agentNoWorkspace`:             limWhere,
-	`API.workspaceAuthority: fromOutsideReach`:    limWhere, // an asked workspace made from a copy it may not read
+	`API.workspaceAuthority: agentNoWorkspace`:                                 limWhere,
+	`API.homeFiles: homeRefused`:                                               limWhere,
+	`API.startMachineAction: agentPathRefused`:                                 limWhere, // a machine acts only for a reach of the whole machine
+	`API.foldersOf: agentNoWorkspace`:                                          limWhere,
 	// A shell turn (run_command): what POST /api/v0/commands held a command to.
 	`API.shellTurn: commandLimitUnknown`: limWhere,
 	`API.shellTurn: commandNoStart`:      limWhere,
@@ -421,11 +413,7 @@ func TestAgentMayWhatOwnerMay(t *testing.T) {
 	}
 	refused("abr_copy", "POST", "/api/v0/workspaces/ws_d/update", "", turnEditsRefused)
 	refused("abr_copy", "POST", "/api/v0/sessions", `{"workspace":"ws_other"}`, turnWorkspaceRefused)
-	refused("abr_copy", "POST", "/api/v0/workspaces", `{"folder_ref":"fld_ws_a","mode":"direct"}`, agentDirectRefused)
-	// The copy it could make, of its own folders, is retired (0.7.7).
-	if code, out := callAs(t, e, "abr_copy", "POST", "/api/v0/workspaces", `{"folder":"/f/x"}`); code != http.StatusGone {
-		t.Errorf("abr_copy makes a copy workspace: %d %s, want 410", code, out)
-	}
+	refused("abr_copy", "POST", "/api/v0/workspaces", `{"folder_ref":"fld_ws_a","mode":"direct"}`, agentNoWorkspace)
 	may("abr_direct", "POST", "/api/v0/workspaces/ws_f/close", "")
 	may("abr_direct", "GET", "/api/v0/sessions/s_f", "")
 	may("abr_direct", "POST", "/api/v0/workspaces", `{"folder":"/f/x","machine":"`+reachM2+`","mode":"direct"}`)

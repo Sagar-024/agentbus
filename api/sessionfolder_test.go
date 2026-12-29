@@ -53,7 +53,7 @@ func TestSessionFromFolderTakesAgentsMode(t *testing.T) {
 		sessions, workspaces := countKindAPI(t, e, event.SessionCreated), countKindAPI(t, e, event.WorkspaceCreated)
 		for range 2 {
 			code, _, raw := folderSession(t, e, of(copier.ID))
-			if code != http.StatusGone || !strings.Contains(raw, quoted(queue.CopyAgentRetired(`"Copier"`))) {
+			if code != http.StatusGone || !strings.Contains(raw, quoted(queue.CopyAgentRetired("Copier"))) {
 				t.Fatalf("%d %s, want 410 with the Copy agent's words", code, raw)
 			}
 		}
@@ -94,7 +94,7 @@ func TestSessionFromFolderTakesAgentsMode(t *testing.T) {
 }
 
 // A caller that names a workspace keeps today's path: one that gives the
-// agent more room than its mode is refused with 409, and nothing is
+// agent more room than its mode is refused, and nothing is
 // recorded, neither a session nor a workspace.
 func TestSessionNamingWiderWorkspaceRefused(t *testing.T) {
 	t.Parallel()
@@ -105,8 +105,8 @@ func TestSessionNamingWiderWorkspaceRefused(t *testing.T) {
 	wider := e.makeWorkspace(t, ref, machine, false) // the folder as it is
 	sessions, workspaces := countKindAPI(t, e, event.SessionCreated), countKindAPI(t, e, event.WorkspaceCreated)
 	code, _, raw := folderSession(t, e, fmt.Sprintf(`{"workspace":%q,"agent":%q}`, wider, copier.ID))
-	if code != http.StatusConflict || !strings.Contains(raw, "more room") {
-		t.Fatalf("a copy agent's session in a direct workspace: %d %s, want 409", code, raw)
+	if code != http.StatusGone || !strings.Contains(raw, quoted(queue.CopyAgentRetired("Copier"))) {
+		t.Fatalf("a copy agent's session in a direct workspace: %d %s, want 410", code, raw)
 	}
 	if s, w := countKindAPI(t, e, event.SessionCreated), countKindAPI(t, e, event.WorkspaceCreated); s != sessions || w != workspaces {
 		t.Fatalf("a refused session recorded %d sessions and %d workspaces, was %d and %d", s, w, sessions, workspaces)
@@ -124,8 +124,8 @@ func TestSessionNamingWiderWorkspaceRefused(t *testing.T) {
 }
 
 // An agent saved in Copy mode asked for a session on a folder is refused
-// before the key is used: sent again with the same key once the agent is set
-// to direct, the request makes the session, one of it.
+// before the key is used: sent with the same key and a direct agent, the request
+// makes the session, one of it.
 func TestSessionFromFolderRefusedLeavesItsKey(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
@@ -134,17 +134,18 @@ func TestSessionFromFolderRefusedLeavesItsKey(t *testing.T) {
 	ref, machine := e.folderRef(t, t.TempDir())
 	body := fmt.Sprintf(`{"agent":%q,"folder_ref":%q,"machine":%q,"idempotency_key":"k-1"}`, copier.ID, ref, machine)
 	sessions, workspaces := countKindAPI(t, e, event.SessionCreated), countKindAPI(t, e, event.WorkspaceCreated)
-	if code, _, raw := folderSession(t, e, body); code != http.StatusGone || !strings.Contains(raw, "set the agent to Direct") {
+	if code, _, raw := folderSession(t, e, body); code != http.StatusGone || !strings.Contains(raw, "Make a new agent from Packages") {
 		t.Fatalf("a Copy agent on a folder: %d %s, want 410", code, raw)
 	}
 	if s, w := countKindAPI(t, e, event.SessionCreated), countKindAPI(t, e, event.WorkspaceCreated); s != sessions || w != workspaces {
 		t.Fatalf("the refusal recorded %d sessions and %d workspaces", s-sessions, w-workspaces)
 	}
-	saveAgent(t, e, "PUT", "/api/v0/agents/"+string(copier.ID), `{"name":"Copier","harness":"claude","access":"subscription","mode":"direct"}`)
+	lead := saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Lead","harness":"claude","access":"subscription","mode":"direct"}`)
+	body = strings.Replace(body, string(copier.ID), string(lead.ID), 1)
 	_, one, raw1 := folderSession(t, e, body)
 	_, two, raw2 := folderSession(t, e, body)
 	if one.Session == "" || one != two {
-		t.Fatalf("the same key twice once the agent is direct: %s and %s, want one answer", raw1, raw2)
+		t.Fatalf("the same key twice, on a direct agent: %s and %s, want one answer", raw1, raw2)
 	}
 	if s := countKindAPI(t, e, event.SessionCreated); s != sessions+1 {
 		t.Fatalf("the key made %d sessions, want one", s-sessions)

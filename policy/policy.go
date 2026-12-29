@@ -74,23 +74,3 @@ const BoxAsker = "asker"
 // BoxAsk is the question of a turn that asks for no box: may it run without
 // one. Holding the line drops no box by itself; the agent must ask too.
 func BoxAsk() Ask { return Ask{Action: "box", On: Named(Box, BoxNone)} }
-
-// CopyLines are what the key of an agent that works in a copy loses, unless
-// whoever makes the agent says its lines: it applies nothing, so its work lands
-// when someone else applies it, and it changes no power, its own key's too. They
-// are lines like any other, and nothing puts them back once taken off.
-func CopyLines() []Rule {
-	return []Rule{{Action: Permissions.String()}, {Action: "applyWorkspace"}}
-}
-
-// Losing is s with each of rules it does not forbid yet forbidden too, and
-// whether that adds any.
-func (s Spec) Losing(rules []Rule) (Spec, bool) {
-	out, added := s.Clone(), false
-	for _, r := range rules {
-		if !covered(out.Forbid, r) {
-			out.Forbid, added = append(out.Forbid, r), true
-		}
-	}
-	return out, added
-}

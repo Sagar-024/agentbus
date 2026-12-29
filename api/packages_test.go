@@ -329,13 +329,14 @@ func TestOpenAPIAgentFromBody(t *testing.T) {
 	schema := doc.Paths.Value("/api/v0/agents").GetOperation("POST").RequestBody.Value.Content.Get("application/json").Schema.Value
 	for body, takes := range map[string]bool{
 		`{"from":{"package":"test_lead"},"with":{"harness":"claude"}}`:                                      true,
-		`{"from":{"package":"test_lead"},"with":{"harness":"claude"},"mode":"copy"}`:                        true,
+		`{"from":{"package":"test_lead"},"with":{"harness":"claude"},"mode":"direct"}`:                      true,
 		`{"from":{"package":"test_lead"},"with":{"harness":1}}`:                                             false,
 		`{"from":{"package":"test_lead","version":2}}`:                                                      false,
 		`{"from":{"package":"Bad-Name"}}`:                                                                   false,
 		`{"with":{"harness":"claude"}}`:                                                                     false,
 		`{"name":"A","harness":"claude","access":"subscription","mode":"copy","with":{"harness":"claude"}}`: false,
-		`{"name":"A","harness":"claude","access":"subscription","mode":"copy"}`:                             true,
+		`{"name":"A","harness":"claude","access":"subscription","mode":"direct"}`:                           true,
+		`{"name":"A","harness":"claude","access":"subscription","mode":"copy"}`:                             false,
 	} {
 		var v any
 		if err := json.Unmarshal([]byte(body), &v); err != nil {

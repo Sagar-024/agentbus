@@ -1,7 +1,6 @@
 package policy
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -18,32 +17,6 @@ func TestWithinOrdersThePresets(t *testing.T) {
 		}
 		if Of(p).Within(Of("admin")) || Of("admin").Within(Of(p)) || Of("").Within(Of(p)) {
 			t.Errorf("an unknown policy and %s: one is within the other", p)
-		}
-	}
-}
-
-// Losing adds what a spec does not forbid yet, and nothing twice.
-func TestLosing(t *testing.T) {
-	for _, c := range []struct {
-		name  string
-		had   []Rule
-		want  string
-		added bool
-	}{
-		{"nothing yet", nil, "permissions, applyWorkspace", true},
-		{"one of them", []Rule{{Action: "applyWorkspace"}}, "applyWorkspace, permissions", true},
-		{"both", CopyLines(), "permissions, applyWorkspace", false},
-		{"a wider one", []Rule{{Action: "write"}, {Action: "permissions"}}, "write, permissions", false},
-		{"one that skips a session", []Rule{{Action: "applyWorkspace", Except: []string{"Session::s"}}, {Action: "permissions"}},
-			"applyWorkspace except Session::s, permissions, applyWorkspace", true},
-	} {
-		out, added := Spec{Forbid: c.had}.Losing(CopyLines())
-		var got []string
-		for _, r := range out.Forbid {
-			got = append(got, r.String())
-		}
-		if s := strings.Join(got, ", "); s != c.want || added != c.added {
-			t.Errorf("%s: %s, added %v; want %s, %v", c.name, s, added, c.want, c.added)
 		}
 	}
 }

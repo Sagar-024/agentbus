@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/event"
+	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/store"
 )
 
@@ -105,7 +106,7 @@ func TestSessionMadeWithItsAgent(t *testing.T) {
 }
 
 // A session made with its agent in a workspace that gives the agent more
-// room than its mode is refused with 409 before anything is recorded: it
+// room than its mode is refused before anything is recorded: it
 // would be bound to an agent none of its turns could run on.
 func TestSessionMadeWithAgentHeldToItsMode(t *testing.T) {
 	t.Parallel()
@@ -116,8 +117,8 @@ func TestSessionMadeWithAgentHeldToItsMode(t *testing.T) {
 	direct := e.makeWorkspace(t, ref, machine, false)
 	before := countKindAPI(t, e, event.SessionCreated)
 	resp, raw := do(t, e.req(t, "POST", "/api/v0/sessions", strings.NewReader(fmt.Sprintf(`{"workspace":%q,"agent":%q}`, direct, copyAgent.ID))))
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(raw, "more room") {
-		t.Fatalf("a copy agent's session in a direct workspace: %d %s, want 409", resp.StatusCode, raw)
+	if resp.StatusCode != http.StatusGone || !strings.Contains(raw, quoted(queue.CopyAgentRetired("Copier"))) {
+		t.Fatalf("a copy agent's session in a direct workspace: %d %s, want 410", resp.StatusCode, raw)
 	}
 	if after := countKindAPI(t, e, event.SessionCreated); after != before {
 		t.Fatalf("a refused session was recorded: %d session.created, was %d", after, before)

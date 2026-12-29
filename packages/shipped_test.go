@@ -12,9 +12,8 @@ import (
 var copyWords = regexp.MustCompile(`(?i)\bcop(y|ies)\b|\bappl(y|ied|ies)\b|unapplied`)
 
 // The agents AgentBus ships work in the place they are given: none asks for a
-// copy, and no text of theirs speaks of a copy or an apply. Each keeps the limits
-// it had as a copy agent: the general ones lose what a copy agent's key loses
-// (policy.CopyLines), now said in their packages.
+// copy, and no text of theirs speaks of a copy or an apply. The general ones'
+// packages forbid changing permissions, and an apply.
 func TestShippedAgentsAreDirect(t *testing.T) {
 	s, err := Builtin()
 	if err != nil {
@@ -38,9 +37,9 @@ func TestShippedAgentsAreDirect(t *testing.T) {
 		if lines.Allow != nil {
 			continue // an allow list: it keeps only what it names
 		}
-		for _, r := range policy.CopyLines() {
-			if d := decide(lines, policy.Ask{Action: r.Action}); d {
-				t.Errorf("%s: its key may %s, which a copy agent's could not", p.Package, r.Action)
+		for _, action := range []string{"permissions", "applyWorkspace"} {
+			if d := decide(lines, policy.Ask{Action: action}); d {
+				t.Errorf("%s: its key may %s", p.Package, action)
 			}
 		}
 	}

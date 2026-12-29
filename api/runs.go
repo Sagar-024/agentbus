@@ -494,7 +494,7 @@ func (a *API) sessionTurnAgent(w http.ResponseWriter, r *http.Request, session i
 		if !callerOf(r).decideTurn(a, w, string(session), named) {
 			return agents.Agent{}, false
 		}
-		where.AgentID, where.AgentMode = named.ID, named.Mode
+		where.AgentID, where.AgentName, where.AgentMode = named.ID, named.Name, named.Mode
 		if !a.turnMayRun(w, where, session) {
 			return agents.Agent{}, false
 		}

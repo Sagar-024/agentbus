@@ -31,7 +31,7 @@ import (
 // its copies on disk.
 
 // retiredWords are what every refusal of such a session says.
-const retiredWords = "Copy is retired, so it takes no more turns"
+const retiredWords = queue.CopySessionRetired
 
 // treeOf is every name below dir with its mode, its change time and its bytes:
 // two readings that are equal say nothing there was touched.
@@ -183,7 +183,7 @@ func TestXProcJobsQueuedForACopyNeverRun(t *testing.T) {
 			continue
 		}
 		state, why := waitEndedState(t, x, c.start.Turn)
-		if state != "failed" || !strings.Contains(why, retiredWords) || !strings.Contains(why, c.start.Session) {
+		if state != "failed" || !strings.Contains(why, retiredWords) {
 			t.Errorf("%s: it ended %s (%q), want failed with the retired session's words and its session", c.name, state, why)
 		}
 	}

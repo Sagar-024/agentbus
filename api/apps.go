@@ -43,15 +43,13 @@ func defaultApps() []toolreg.Tool {
 	return []toolreg.Tool{startAgentApp(), updateFilesApp()}
 }
 
-// startAgentApp is start_agent: start an agent in a fresh copy of the
+// startAgentApp is start_agent: start an agent in a new workspace of the
 // asker's folder, and report its result back to the asker
 // (plans/DESIGN_0_6_11_programs.md section 8). Three steps over the public
 // API, as data, each the call the asker could make by hand:
 //
 //  1. createWorkspace with folders_of {} and the agent: a new workspace of
-//     the asking turn's folders (the person's, never its copy), in the
-//     agent's mode narrowed to the asker's policy, or the mode asked for,
-//     which may only narrow. workspaceAuthority holds it within the asker.
+//     the asking turn's folder. workspaceAuthority holds it within the asker.
 //  2. createSession in that workspace, with report: the asker's turn opens
 //     it, so the on that reports to the asker is registered inside this
 //     call (reportBackOn), before the turn, and nothing can end unheard.
@@ -63,10 +61,7 @@ func startAgentApp() toolreg.Tool {
 	return toolreg.Tool{
 		Name: "start_agent",
 		Description: "Start a saved AgentBus agent (from GET /api/v0/agents, any vendor) on work of its own, in a new workspace of your folder. " +
-			"Your folder is the person's folder your workspace works on: from a copy, the folder your copy came from, as it is now, without your unapplied changes. " +
-			"The workspace's mode is the agent's own, narrowed to yours when the agent's is wider: from a Copy turn a Direct agent works in a copy. " +
-			"mode asks for a narrower one; a mode wider than yours or the agent's is refused, saying why, and nothing is made. " +
-			"A Direct agent's edits land in the folder at once. A Copy agent's stay in its copy until someone applies them. " +
+			"Its edits land in the folder at once. " +
 			"It never holds up your own session: your next message runs at once. " +
 			askedTimeLimit + "timeout_minutes sets another. " +
 			"The reply names the new turn, session, workspace and message (the id of your ask) at once. Its result comes back to your session as a later turn, once, when its work is done: end your turn, and do not wait or poll for it. " +
@@ -80,8 +75,6 @@ func startAgentApp() toolreg.Tool {
 				"prompt": map[string]any{"type": "string", "description": "What to ask it to do."},
 				"report": map[string]any{"type": "string", "enum": []any{"done", "every", "none"},
 					"description": "Optional. When you hear back: done (the default), once when its work is done; every, after each of its turns; none, never."},
-				"mode": map[string]any{"type": "string", "enum": []any{"direct", "copy"},
-					"description": "Optional. The new workspace's mode, only to narrow it: no wider than your own or the agent's. Absent: the agent's own mode, narrowed to yours."},
 				"timeout_minutes": turnMinutesInput("Optional. The most minutes its turn may run, 1 to 240; past it the turn is stopped. Absent: " + strconv.Itoa(queue.AgentTurnMinutes) + "."),
 			},
 			"required":             []any{"agent", "prompt"},
@@ -91,7 +84,7 @@ func startAgentApp() toolreg.Tool {
 		Run: toolreg.Run{Kind: toolreg.RunApp, App: &toolreg.App{
 			Steps: []toolreg.Step{
 				{StepID: "workspace", OperationID: "createWorkspace",
-					RequestBody: map[string]any{"folders_of": map[string]any{}, "agent": "$inputs.agent", "mode": "$inputs.mode"},
+					RequestBody: map[string]any{"folders_of": map[string]any{}, "agent": "$inputs.agent"},
 					Outputs:     map[string]string{"workspace": "$response.body#/workspace"}},
 				{StepID: "session", OperationID: "createSession",
 					RequestBody: map[string]any{"workspace": "$steps.workspace.outputs.workspace", "agent": "$inputs.agent", "report": "$inputs.report"},

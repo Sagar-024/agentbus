@@ -10,18 +10,18 @@ import (
 )
 
 // POST /api/v0/workspaces creates a workspace from a folder reference, and
-// refuses mode copy, the default, which is retired; POST /api/v0/sessions creates a session in it; and
+// refuses one with no mode; POST /api/v0/sessions creates a session in it; and
 // the session then lists with its workspace and mode folded in. An idempotency
 // key returns the same workspace, and a session in an unknown workspace is 404.
 func TestCreateWorkspaceAndSession(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
-	// A Copy workspace (the default) is retired (0.7.7): one made before.
+	// A copy workspace, one made before 0.7.7.
 	ws := store.Workspace{ID: e.copyWorkspace(t, "fld_0123456789abcdef", "")}
 	resp, raw := do(t, e.req(t, "POST", "/api/v0/workspaces", strings.NewReader(`{"folder_ref":"fld_0123456789abcdef"}`)))
-	if resp.StatusCode != http.StatusGone {
-		t.Fatalf("a copy workspace: %d %s, want 410", resp.StatusCode, raw)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("no mode: %d %s, want 400", resp.StatusCode, raw)
 	}
 
 	// A direct workspace: sandbox false.

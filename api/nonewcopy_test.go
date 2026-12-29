@@ -18,7 +18,7 @@ import (
 func TestASavedCopyAgentGoesOnWithoutANewCopy(t *testing.T) {
 	t.Parallel()
 	x := newTimerEnv(t)
-	x.copyAgent(t, agentIDOf(t, x.env, "Writer"), nil) // Open is direct, with no box
+	x.copyAgent(t, agentIDOf(t, x.env, "Writer")) // Open is direct, with no box
 	ref, m := x.folderRef(t, namedDir(t, "held"))
 	workspaces := func() int { return countKindAPI(t, x.env, event.WorkspaceCreated) }
 
@@ -40,7 +40,7 @@ func TestASavedCopyAgentGoesOnWithoutANewCopy(t *testing.T) {
 	t.Run("on a folder, refused, and nothing made", func(t *testing.T) {
 		before, left := workspaces(), leftNow(t, x.env)
 		code, _, raw := postTurnBody(t, x.env, fmt.Sprintf(`{"agent":"Writer","folder_ref":%q,"on":%q,"prompt":"hi","idempotency_key":"k-w"}`, ref, m))
-		if code != http.StatusGone || !strings.Contains(raw, quoted(queue.CopyAgentRetired(`"Writer"`))) {
+		if code != http.StatusGone || !strings.Contains(raw, quoted(queue.CopyAgentRetired("Writer"))) {
 			t.Fatalf("%d %s, want 410 with the Copy agent's words", code, raw)
 		}
 		if workspaces() != before || leftNow(t, x.env) != left {
@@ -61,11 +61,11 @@ func TestASavedCopyAgentGoesOnWithoutANewCopy(t *testing.T) {
 		// would need a copy of its folders.
 		before := workspaces()
 		code, raw = with(t, x.env, "tok_"+st.Turn, "POST", "/api/v0/sessions", fmt.Sprintf(`{"agent":"Writer","workspace":%q}`, turnJob(t, x.env, st.Turn).Spec.Workspace))
-		if code != http.StatusConflict {
-			t.Fatalf("a session named in the direct workspace: %d %s, want 409 (more room than its mode)", code, raw)
+		if code != http.StatusGone || !strings.Contains(raw, quoted(queue.CopyAgentRetired("Writer"))) {
+			t.Fatalf("a session named in the direct workspace: %d %s, want 410", code, raw)
 		}
 		code, raw = with(t, x.env, "tok_"+st.Turn, "POST", "/api/v0/turns", fmt.Sprintf(`{"agent":"Writer","folder_ref":%q,"prompt":"below"}`, ref))
-		if code != http.StatusGone || !strings.Contains(raw, quoted(queue.CopyAgentRetired(`"Writer"`))) {
+		if code != http.StatusGone || !strings.Contains(raw, quoted(queue.CopyAgentRetired("Writer"))) {
 			t.Fatalf("an ask on its folder: %d %s, want 410", code, raw)
 		}
 		if workspaces() != before {
@@ -82,7 +82,7 @@ func TestAStepOfACopyAgentMakesNoCopy(t *testing.T) {
 	t.Parallel()
 	x := newAutoEnv(t)
 	for _, name := range []string{"Scout", "Steward"} {
-		x.copyAgent(t, agentIDOf(t, x.env, name), nil)
+		x.copyAgent(t, agentIDOf(t, x.env, name))
 	}
 	x.add(t, gapScan)
 	saveAgent(t, x.env, "POST", "/api/v0/agents", `{"name":"Lead","harness":"claude","access":"subscription","mode":"direct","box":"none"}`)
@@ -97,7 +97,7 @@ func TestAStepOfACopyAgentMakesNoCopy(t *testing.T) {
 		before := workspaces()
 		run := x.run(t, "tok_"+st.Turn, "gap_scan", `{}`)
 		v := x.want(t, run, "failed", "failed", "waiting")
-		if !strings.Contains(v.Error, queue.CopyAgentRetired(`"Scout"`)) {
+		if !strings.Contains(v.Error, queue.CopyAgentRetired("Scout")) {
 			t.Fatalf("the run's error: %q, want the Copy agent's words", v.Error)
 		}
 		if len(x.stepJobs(t, run, "scan")) != 0 || workspaces() != before {
@@ -117,10 +117,8 @@ func TestAStepOfACopyAgentMakesNoCopy(t *testing.T) {
 	})
 }
 
-// A command (shell) has no mode. On a folder it ran in a new copy, its
-// default before Copy was retired (0.7.7). Each way a command reaches a
-// folder from a request (a turn, a session, a workspace named for it) is now
-// refused before anything is made, with words that say the way that works: a
+// A command (shell) has no mode. Each way a command reaches a folder with no
+// workspace (a turn, a session, a workspace named for it) is refused before anything is made, with words that say the way that works: a
 // workspace of mode direct on that folder, and the command in a session
 // there, which runs it in the folder as it is.
 func TestACommandOnAFolderSaysTheWayThatWorks(t *testing.T) {

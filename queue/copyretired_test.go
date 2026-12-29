@@ -2,7 +2,6 @@ package queue
 
 import (
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -29,8 +28,8 @@ func mustRefuse(t *testing.T, what string, err error) string {
 }
 
 // No turn and no command is made for a copy, whether the request says isolate or
-// only the workspace's row does. The refusal names the session to go on from, and
-// makes nothing: no job, and an archived session is not brought back.
+// only the workspace's row does. The refusal makes
+// nothing: no job, and an archived session is not brought back.
 func TestNoTurnIsMadeForACopy(t *testing.T) {
 	q, _ := open(t)
 	r := capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conA})
@@ -54,8 +53,8 @@ func TestNoTurnIsMadeForACopy(t *testing.T) {
 	} {
 		sp.Session, sp.Prompt = session, "go on"
 		_, _, err := q.Create(DefaultTeam, KindTurn, "", sp, Links{})
-		if why := mustRefuse(t, name, err); why != CopySessionRetired(session, "r") && !strings.Contains(why, "continue from session "+first.Session) {
-			t.Errorf("%s: %q, want the session to go on from", name, why)
+		if why := mustRefuse(t, name, err); why != CopySessionRetired {
+			t.Errorf("%s: %q, want %q", name, why, CopySessionRetired)
 		}
 	}
 	_, _, err := q.CreateCommand(DefaultTeam, "", Spec{Harness: "claude", Session: session, Workspace: CopyKey("", first.Session), Command: "true"},
@@ -63,47 +62,6 @@ func TestNoTurnIsMadeForACopy(t *testing.T) {
 	mustRefuse(t, "an old run_command", err)
 	if n := jobs(); n != before || woken != 0 {
 		t.Errorf("the refusals made %d jobs and woke the session %d times", n-before, woken)
-	}
-}
-
-// The words say where the copy was left only while that is true: not once its
-// workspace was closed, not when the machine was removed, and not when control
-// never heard that a copy was made.
-func TestTheCopysPlaceIsSaidOnlyWhileKnown(t *testing.T) {
-	const left = "AgentBus left the copy where it was, on the machine"
-	ask := func(q *Queue, session string) string {
-		_, _, err := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "claude", AgentID: "claude", Session: ids.SessionID(session), Prompt: "hi", Isolate: true}, Links{})
-		return mustRefuse(t, "a turn", err)
-	}
-	q, c := open(t)
-	r, err := q.RegisterRunner(DefaultTeam, "studio mac", nil, HashToken(NewID("tok_")), &Capabilities{Wall: testWall(), Machine: conA})
-	if err != nil {
-		t.Fatal(err)
-	}
-	first := oldCopySession(t, q, r)
-	if why := ask(q, first.Session); !strings.Contains(why, left+` "studio mac".`) {
-		t.Errorf("a copy that is there: %q", why)
-	}
-	if why := ask(q, "s_never_ran"); strings.Contains(why, left) {
-		t.Errorf("a session control has no copy of: %q", why)
-	}
-	// An older control closed its workspace: the copy is gone.
-	if _, err := q.db.Exec(`INSERT INTO jobs(id, team, kind, state, idem_scope, request_hash, spec, links, created, updated, ended, result, owner)
-		SELECT 'job_close', team, 'close', 'finished', '', '', json_object('workspace', ?), '{}', created, updated, ended + 1, '{}', owner FROM jobs WHERE id = ?`, first.Session, first.ID); err != nil {
-		t.Fatal(err)
-	}
-	if why := ask(q, first.Session); strings.Contains(why, left) {
-		t.Errorf("a closed copy: %q", why)
-	}
-	if _, err := q.db.Exec(`DELETE FROM jobs WHERE id = 'job_close'`); err != nil {
-		t.Fatal(err)
-	}
-	c.add(2 * RunnerFresh)
-	if err := q.RemoveRunner(DefaultTeam, r.MachineID()); err != nil {
-		t.Fatal(err)
-	}
-	if why := ask(q, first.Session); strings.Contains(why, left) {
-		t.Errorf("a removed machine: %q", why)
 	}
 }
 
@@ -148,7 +106,7 @@ func TestNoResultIsDeliveredIntoACopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	var why string
-	if err := q.db.QueryRow(`SELECT error FROM on_fires WHERE on_id = ?`, on.ID).Scan(&why); err != nil || !strings.Contains(why, "Copy is retired") || !strings.Contains(why, hears.Session) {
+	if err := q.db.QueryRow(`SELECT error FROM on_fires WHERE on_id = ?`, on.ID).Scan(&why); err != nil || why != CopySessionRetired {
 		t.Fatalf("the on's fire: %q %v, want the retired session's words", why, err)
 	}
 	if read || len(deliveriesOf(t, q, hears.Session)) != 0 {

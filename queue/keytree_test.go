@@ -264,8 +264,7 @@ func TestAnAgentIsRuledFromAbove(t *testing.T) {
 	above := add("a_above", testRoot(t, q).ID)
 	below := add("a_below", above)
 	beside := add("a_beside", testRoot(t, q).ID)
-	lose := policy.CopyLines()
-	if err := q.SetAgent("a_above", json.RawMessage(`{"x":1}`), lose, agentrow.Change{Asker: byRef(below)}); !errors.Is(err, ErrNotAbove) {
+	if err := q.SetAgent("a_above", json.RawMessage(`{"x":1}`), agentrow.Change{Asker: byRef(below)}); !errors.Is(err, ErrNotAbove) {
 		t.Errorf("changed from below: %v", err)
 	}
 	if err := q.RemoveAgent("a_above", agentrow.Change{Asker: byRef(below)}); !errors.Is(err, ErrNotAbove) {
@@ -274,14 +273,14 @@ func TestAnAgentIsRuledFromAbove(t *testing.T) {
 	if k, err := q.Key(DefaultTeam, above); err != nil || k.Version != 1 {
 		t.Errorf("its key after both: %+v %v", k, err)
 	}
-	if err := q.SetAgent("a_above", json.RawMessage(`{"x":1}`), nil, agentrow.Change{Asker: byRef(beside)}); !errors.Is(err, ErrNotAbove) {
+	if err := q.SetAgent("a_above", json.RawMessage(`{"x":1}`), agentrow.Change{Asker: byRef(beside)}); !errors.Is(err, ErrNotAbove) {
 		t.Errorf("changed from beside: %v", err)
 	}
 	if err := q.RemoveAgent("a_above", agentrow.Change{Asker: byRef(beside)}); !errors.Is(err, ErrNotAbove) {
 		t.Errorf("removed from beside: %v", err)
 	}
 	for _, by := range []string{above, testRoot(t, q).ID, ""} {
-		if err := q.SetAgent("a_above", json.RawMessage(`{"x":2}`), nil, agentrow.Change{Asker: byRef(by)}); err != nil {
+		if err := q.SetAgent("a_above", json.RawMessage(`{"x":2}`), agentrow.Change{Asker: byRef(by)}); err != nil {
 			t.Errorf("changed by %s: %v", by, err)
 		}
 	}

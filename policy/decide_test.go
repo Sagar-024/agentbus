@@ -16,7 +16,7 @@ func TestDecide(t *testing.T) {
 	organiser := spec(nil, []Rule{{Action: "permissions", Except: []string{"createAgent", "updateAgent", "removeAgent"}}})
 	notS1 := []Link{{"key_f", spec([]Rule{{Action: "read"}}, []Rule{{Action: "read", On: "Session::s1"}})}}
 	allBut := []Link{{"key_h", spec([]Rule{{Action: "read"}}, []Rule{{Action: "read", On: "Session::*", Except: []string{"Session::s2"}}})}}
-	copyKey := []Link{top, {"key_c", spec(nil, CopyLines())}}
+	copyKey := []Link{top, {"key_c", spec(nil, []Rule{{Action: "permissions"}, {Action: "applyWorkspace"}})}}
 	github := []Link{top, {"key_g", spec([]Rule{{Action: "use", On: "Integration::github"}}, []Rule{{Action: "send"}})}}
 	one := func(allow ...Rule) []Link { return []Link{top, {"key_a", spec(allow, nil)}} }
 	forbids := func(f ...Rule) []Link { return []Link{top, {"key_a", spec(nil, f)}} }
@@ -95,7 +95,7 @@ func TestDecide(t *testing.T) {
 		{"a level handed in for another action is not read", []Link{top, {"key_r", readOnly}}, Ask{Action: "createKey", Level: Read, On: "Key::x"}, false, "key_r forbid permissions"},
 
 		// What the key of an agent that works in a copy loses.
-		{"a copy agent's key has no permissions", copyKey, Ask{Action: "createKey", On: "Key::x"}, false, "key_c forbid permissions"},
+		{"a shipped agent's key has no permissions", copyKey, Ask{Action: "createKey", On: "Key::x"}, false, "key_c forbid permissions"},
 		{"it asks for no turn with no box", copyKey, BoxAsk(), false, "key_c forbid permissions"},
 		{"it applies nothing", copyKey, Ask{Action: "applyWorkspace", On: "Session::s"}, false, "key_c forbid applyWorkspace"},
 		{"it starts turns", copyKey, Ask{Action: "startTurn", On: "Agent::X"}, true, "key_root allow write"},

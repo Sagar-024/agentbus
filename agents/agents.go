@@ -65,7 +65,7 @@ type Agent struct {
 	KeyEnv  string      `json:"key_env,omitempty" doc:"For openrouter: the name of the variable the agent's CLI reads its key from. It holds only a placeholder: control's relay adds the key, the secret model/openrouter. Control reads no key from its environment. Never the key."`
 	// Mode is where the agent's edits land, and its sessions take it: never
 	// whoever opens one. It decides no action.
-	Mode string `json:"mode" doc:"Where the agent's edits land: direct (in your folder as it is when pointed there), or copy (in its own copy), which only an agent saved before 0.7.7 has: Copy is retired, and no new copy is made. Its sessions take it. What the agent may do is its key's to say. In a session with no folder it changes nothing. A copy agent works in a copy that exists when it is asked from there; a new session of it on a folder is refused with 410, and its turn in a direct workspace with 409. It is never set to direct for you. A direct agent works where it is pointed, in the workspace's mode. An agent saved as sandbox by a release before 0.7.4 reads as copy."`
+	Mode string `json:"mode" doc:"Where the agent's edits land: direct (in your folder as it is when pointed there), or copy, which only an agent saved before 0.7.7 has. Set when the agent is created, and fixed after. What the agent may do is its key's to say. In a session with no folder it changes nothing. A copy agent is refused on a folder with 410."`
 	// Box is policy.BoxNone for an agent that asks to run with no box,
 	// policy.BoxAsker for one that runs in the box of whoever asks it; empty,
 	// its turns run in the box. An ask, never a grant: its key decides it
@@ -109,29 +109,25 @@ type Fields struct {
 	Access      string  `json:"access" doc:"subscription, openrouter or api. api uses the vendor's API key, the secret model/<name> (claude: anthropic, codex: openai, agy: gemini). opencode runs on openrouter, or on a provider: xai (the secret model/xai)."`
 	Model       string  `json:"model,omitempty" doc:"Optional for subscription and api. Required for openrouter and a provider."`
 	KeyEnv      string  `json:"key_env,omitempty" doc:"For openrouter only: a variable name ending in _KEY, such as OPENROUTER_API_KEY, which is used when this is absent."`
-	Mode        string  `json:"mode,omitempty" doc:"direct: where the agent's edits land on a folder, the folder itself. In a session with no folder it changes nothing. Required on a create: absent, or another word, is refused with 400 (mode must be direct or copy) and nothing is saved. Copy is retired (0.7.7): copy on a create, or on an update of an agent that is not saved as copy, is refused with 400 and nothing is saved. On an update, absent, or copy for an agent saved as copy, keeps the agent's mode. One from copy to direct takes no line off its key."`
+	Mode        string  `json:"mode,omitempty" doc:"direct: where the agent's edits land on a folder, the folder itself. In a session with no folder it changes nothing. Required on a create: absent, or another word, is refused with 400 and nothing is saved. An agent's mode is never changed: an update that sends another than the agent's is refused with 400, and absent keeps it."`
 	// Box is a pointer so an update that leaves it out keeps it.
-	Box  *string `json:"box,omitempty" doc:"none asks to run the agent's turns with no box, the wall AgentBus builds around a turn's processes. It holds only where the agent works in the folder as it is (mode direct, in a direct workspace) or in a session with no folder: in a copy the box always stays. Asking grants nothing: the agent's key must allow the action box on Box::none, as the root key does and every key not narrowed. When it does not, each such turn ends failed and names the line. Whoever asks makes no difference: a turn in the box that starts an agent of box none starts it with no box. What decides whether it may start it is startTurn on that agent, by the asking turn's own key. asker runs each turn in the box of whoever asks: in the box when the turn that asks is in it, and as none does when that turn, or the person, has none. Absent on a create, or an empty string: the box. On an update, absent keeps what the agent has."`
+	Box  *string `json:"box,omitempty" doc:"none asks to run the agent's turns with no box, the wall AgentBus builds around a turn's processes. It holds where the agent works in the folder as it is or in a session with no folder. Asking grants nothing: the agent's key must allow the action box on Box::none, as the root key does and every key not narrowed. When it does not, each such turn ends failed and names the line. Whoever asks makes no difference: a turn in the box that starts an agent of box none starts it with no box. What decides whether it may start it is startTurn on that agent, by the asking turn's own key. asker runs each turn in the box of whoever asks: in the box when the turn that asks is in it, and as none does when that turn, or the person, has none. Absent on a create, or an empty string: the box. On an update, absent keeps what the agent has."`
 	Home string  `json:"home,omitempty" doc:"person or agent: whose setup the agent's harness reads. person, the default, is the person's own config folder (rules, MCP servers, plugins, skills). agent is a config folder of the agent's own on each machine that runs it, empty at first and kept across its sessions, which holds the tool's own login for that agent: GET /api/v0/runners lists each home's sign-in line under logins: run it on that machine to sign the home in with the vendor's own command, and the tool renews it there. On access subscription a turn runs on that login or ends failed, naming the machine and the line; it never runs on the person's login. Its first turn on a machine makes the home, and so ends that way. Set on a create only: an update that sends another value than the agent's is refused with 400, and absent keeps it."`
 }
 
 // BadMode is why a mode is refused: absent on a create, or a word that names
-// no mode. The cockpit matches this text, so keep it fixed.
-const BadMode = "mode must be direct or copy"
+// no mode.
+const BadMode = "mode must be direct"
 
-// CopyRetired is why an agent is not made, or changed, to mode copy: Copy is
-// retired (0.7.7), so no agent is saved in it from now on. One saved in it
-// before keeps it, and an edit that leaves its mode alone is saved.
-const CopyRetired = "Copy is retired, so no agent is made or changed to mode copy, and nothing was saved. " +
-	"Send mode direct, for an agent that works in the folder itself; an agent asked with no folder works in a scratch of its own whatever its mode."
+// ModeFixed is why an update that changes an agent's mode is refused.
+const ModeFixed = "mode is set when the agent is created and cannot be changed: create a new agent"
 
 // PackageNoMode is why an agent made from package names no mode: neither
-// the package nor the body gave one. It starts with BadMode, which the
-// cockpit matches. A package's agent is never given a mode without a word:
-// direct edits the person's folder at once, and Copy is retired.
+// the package nor the body gave one. It starts with BadMode. A package's agent is never given a mode without a word:
+// direct edits the person's folder at once.
 func PackageNoMode(pkg string) string {
 	return BadMode + ": package " + pkg + " names no mode, and none was sent, so nothing was saved. " +
-		"Send mode direct with it, for an agent that works in the folder itself (Copy is retired)."
+		"Send mode direct with it, for an agent that works in the folder itself."
 }
 
 // BadBox is why a box is refused: a word that names none.
@@ -235,9 +231,8 @@ type Backend interface {
 	// AddAgent makes the agent and its key, with its own lines, and answers the
 	// key's id.
 	AddAgent(id string, data json.RawMessage, lines policy.Spec, c agentrow.Change) (key string, err error)
-	// SetAgent replaces the agent's data. Its key forbids each of lose too from
-	// then on, in the same write.
-	SetAgent(id string, data json.RawMessage, lose []policy.Rule, c agentrow.Change) error
+	// SetAgent replaces the agent's data. Its key stays as it is.
+	SetAgent(id string, data json.RawMessage, c agentrow.Change) error
 	// RemoveAgent removes the agent and ends its key.
 	RemoveAgent(id string, c agentrow.Change) error
 }
@@ -405,11 +400,8 @@ func (e Editor) Create(f Fields) (Agent, error) { return e.CreateFrom(f, nil, po
 // (*policy.Gap); an empty one narrows nothing.
 func (e Editor) CreateFrom(f Fields, from *event.PackageRef, lines policy.Spec) (Agent, error) {
 	s := e.s
-	if f.Mode == "" {
+	if f.Mode != settings.ModeDirect {
 		return Agent{}, &Invalid{BadMode}
-	}
-	if f.Mode == settings.ModeCopy {
-		return Agent{}, &Invalid{CopyRetired}
 	}
 	if strings.Contains(strings.TrimSpace(f.Name), "*") {
 		return Agent{}, &Invalid{NoPattern}
@@ -481,8 +473,8 @@ func (e Editor) Update(id ids.AgentID, f Fields) (Agent, error) {
 	if f.Home != "" && f.Home != s.list[i].Home {
 		return Agent{}, &Invalid{HomeFixed}
 	}
-	if f.Mode == settings.ModeCopy && s.list[i].Mode != settings.ModeCopy {
-		return Agent{}, &Invalid{CopyRetired}
+	if f.Mode != "" && f.Mode != s.list[i].Mode {
+		return Agent{}, &Invalid{ModeFixed}
 	}
 	list := append([]Agent(nil), s.list...)
 	list[i].set(f)
@@ -491,14 +483,7 @@ func (e Editor) Update(id ids.AgentID, f Fields) (Agent, error) {
 	if err != nil {
 		return Agent{}, err
 	}
-	// An agent that worked in the folder as it is and works in a copy from now
-	// on gets the lines a new one of that mode gets. The other way takes none
-	// off: that widens a key, which is an edit of the key.
-	var lose []policy.Rule
-	if s.list[i].Mode != policy.Copy && list[i].Mode == policy.Copy {
-		lose = policy.CopyLines()
-	}
-	if err := s.b.SetAgent(string(id), data, lose, e.change(changedFields(s.list[i], list[i])...)); err != nil {
+	if err := s.b.SetAgent(string(id), data, e.change(changedFields(s.list[i], list[i])...)); err != nil {
 		return Agent{}, fmt.Errorf("agents: the agent could not be saved: %w", err)
 	}
 	s.list = list

@@ -129,8 +129,8 @@ func TestScratchModeAndBox(t *testing.T) {
 	for _, mode := range []string{ModeCopy, ModeDirect} {
 		sp := scratchTurn("s1", "s1")
 		sp.AgentMode = mode
-		if why := ModeRefusal(KindTurn, sp); why != "" {
-			t.Errorf("a %s agent: %s", mode, why)
+		if no := ModeRefusal(KindTurn, sp); no != nil {
+			t.Errorf("a %s agent: %s", mode, no.Why)
 		}
 		if TurnMode(KindTurn, sp) != ModeCopy || WallOf(KindTurn, sp) != WallCopy {
 			t.Errorf("a %s agent: mode %q wall %q", mode, TurnMode(KindTurn, sp), WallOf(KindTurn, sp))
