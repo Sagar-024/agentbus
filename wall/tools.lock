@@ -43,9 +43,5 @@ source musl-COPYRIGHT-1.2.5 f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c
 # Each platform's bundle, unpacked, by wall.Sum (go run ./tools/toolsum DIR).
 darwin_arm64 f457f97e46fa4dcc0addd607287a9b593f1d1abdad20b2b039247a38b1135af2
 darwin_amd64 5ada13f725f9691fc13ddc2cb7f271945bbfe4c19fef4e5659336e219ce03f4f
-# NOT YET bundle 3's: the two Linux sums below are still bundle 2's, which held
-# a git. tools/pack-tools.sh refuses them, so no release can be built, until
-# "tools/pack-tools.sh -print linux_arm64 linux_amd64", run where docker runs,
-# gives the new ones. Take these lines away with them.
-linux_arm64 2865e70855696d33adc0437ece23c758dfaf736d72f7ad5982863c7d367f7fdf
-linux_amd64 25426c04e6635b9fb29d097ae595fe4027f4da0286b8ebf84f00b665cf050cb9
+linux_arm64 81cc012a3b039d39d0ce0622aa4c71b1d187d5c3d963500b6e3a4f889fe588ee
+linux_amd64 52a5f005b250d21ce7b950394ea542c76f9fbd36fffec692bd6b9923eaba6477
