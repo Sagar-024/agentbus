@@ -77,7 +77,7 @@ func TestOpenAPIResponsesMatch(t *testing.T) {
 	fill(t, e.store)
 
 	check(t, doc, e, "POST", "/api/v0/events", `{"kind":"x.review.finding","session":"s1","text":"Line 12.","data":{"line":12}}`, true, 201)
-	sess := e.newSession(t, folder, true)
+	sess := e.newSession(t, folder, false)
 	check(t, doc, e, "POST", "/api/v0/turns", `{"session":"`+sess+`","agent":"claude","prompt":"hi"}`, true, 202)
 
 	var snap store.Snapshot

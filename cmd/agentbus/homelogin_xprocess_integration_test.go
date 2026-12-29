@@ -141,10 +141,7 @@ func assertOnlyPins(t *testing.T, harnessName, home string, rep fakeReport) {
 // agent saves an agent of harness on its own login in Copy mode, with home.
 func (g *homeLoginRig) agent(t *testing.T, name, harnessName, home string) string {
 	t.Helper()
-	agentBody := map[string]any{"name": name, "harness": harnessName, "access": "subscription", "mode": "copy", "home": home}
-	if agentBody["mode"] == "copy" {
-		return g.x.saveCopyAgent(agentBody) // saved before Copy was retired
-	}
+	agentBody := map[string]any{"name": name, "harness": harnessName, "access": "subscription", "mode": "direct", "home": home}
 	code, raw := g.x.post("/api/v0/agents", agentBody)
 	var ag struct {
 		ID string `json:"id"`
@@ -159,7 +156,7 @@ func (g *homeLoginRig) agent(t *testing.T, name, harnessName, home string) strin
 func (g *homeLoginRig) turn(t *testing.T, agent, prompt string) (turnStart, fakeReport) {
 	t.Helper()
 	_ = os.Remove(g.out)
-	code, st := g.x.startTurnX(map[string]any{"folder_ref": g.folderRef, "machine": g.machine, "agent": agent, "prompt": prompt, "mode": "copy"})
+	code, st := g.x.startTurnX(map[string]any{"folder_ref": g.folderRef, "machine": g.machine, "agent": agent, "prompt": prompt, "mode": "direct"})
 	if code/100 != 2 {
 		t.Fatalf("the turn of %s: %d %+v", agent, code, st)
 	}
@@ -200,7 +197,7 @@ func (g *homeLoginRig) run(t *testing.T, line string) (int, string) {
 func (g *homeLoginRig) refused(t *testing.T, agent, prompt string) string {
 	t.Helper()
 	_ = os.Remove(g.out)
-	code, st := g.x.startTurnX(map[string]any{"folder_ref": g.folderRef, "machine": g.machine, "agent": agent, "prompt": prompt, "mode": "copy"})
+	code, st := g.x.startTurnX(map[string]any{"folder_ref": g.folderRef, "machine": g.machine, "agent": agent, "prompt": prompt, "mode": "direct"})
 	if code/100 != 2 {
 		t.Fatalf("the turn of %s: %d %+v", agent, code, st)
 	}
@@ -350,7 +347,7 @@ func TestXProcAgentOwnLoginInItsHome(t *testing.T) {
 		t.Fatalf("after sign-out the home is no longer kept as its own: %+v", row)
 	}
 	_ = os.Remove(g.out)
-	code2, st2 := g.x.startTurnX(map[string]any{"folder_ref": g.folderRef, "machine": g.machine, "agent": own, "prompt": "signed out", "mode": "copy"})
+	code2, st2 := g.x.startTurnX(map[string]any{"folder_ref": g.folderRef, "machine": g.machine, "agent": own, "prompt": "signed out", "mode": "direct"})
 	if code2/100 != 2 {
 		t.Fatalf("the turn after sign-out: %d %+v", code2, st2)
 	}

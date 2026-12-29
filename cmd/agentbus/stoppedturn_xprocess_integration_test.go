@@ -71,7 +71,7 @@ func turnSendsNothing(t *testing.T, ends string) {
 	x.setModelKey("openrouter", "sk-or-v1-CONTROL-KEY-FAKE-STOP-0123456789")
 	agents := map[string]string{}
 	for _, name := range []string{"OR", "A", "B", "C"} {
-		agents[name] = x.saveCopyAgent(map[string]any{"mode": "copy", "name": name, "harness": "claude",
+		agents[name] = x.saveCopyAgent(map[string]any{"mode": "direct", "name": name, "harness": "claude",
 			"access": "openrouter", "model": "anthropic/claude-haiku-5-5", "key_env": "AB_TEST_OR_KEY"})
 	}
 	type caller struct {
@@ -87,7 +87,7 @@ func turnSendsNothing(t *testing.T, ends string) {
 		if chain {
 			st, rep = f.started(t, map[string]any{"agent": agents[agent], "scratch": "own", "prompt": "work"})
 		} else {
-			st, rep = f.turnOf(t, agents[agent], "copy")
+			st, rep = f.turnOf(t, agents[agent], "direct")
 		}
 		c := caller{st, rep.ToolsToken, settingsEnvOf(t, f.report)["ANTHROPIC_AUTH_TOKEN"]}
 		if !strings.HasPrefix(c.standIn, jobs.StandInPrefix) {

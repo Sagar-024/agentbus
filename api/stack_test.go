@@ -94,7 +94,7 @@ func stackEnv(t *testing.T, s stack) *env {
 	if s.settings != nil {
 		cfgStore = s.settings
 	}
-	// A Copy turn runs in a wall. These tests are not about the wall, so the
+	// A boxed turn runs in a wall. These tests are not about the wall, so the
 	// stand-in runs the harness as it is (run/wall_integration_test.go and
 	// package wall test the wall itself).
 	runCfg := run.Config{Store: st, BaseURL: base, ToolsFiles: t.TempDir(), TurnTempRoot: t.TempDir() + "/ab", TurnTempOwner: "test", Wire: s.wire, Settings: cfgStore,
@@ -166,7 +166,7 @@ func stackEnv(t *testing.T, s stack) *env {
 	// store on disk.
 	conn := &connector.Connector{Folders: fr, Store: bs, State: filepath.Join(dir, "connector")}
 	rn, err := runner.Enroll(ctx, runner.Config{Queue: base, EnrollToken: enrollTok, Name: "test",
-		Engine: eng, Store: st, Workdir: filepath.Join(dir, "sessions"), Settings: cfgStore, Logf: t.Logf, Folders: fr,
+		Engine: eng, Store: st, Workdir: filepath.Join(dir, "sessions"), Scratch: filepath.Join(dir, "scratch"), Settings: cfgStore, Logf: t.Logf, Folders: fr,
 		FolderSide: connector.Jobs{Connector: conn}, Lender: conn, Blobs: bs, BlobSink: bs,
 		Wall: func(context.Context) wall.Result { return wall.Result{Version: wall.Version, Levels: wall.Levels} }})
 	if err != nil {

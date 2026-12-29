@@ -46,7 +46,7 @@ func TestXProcLingeringTurnEndsAfterItsResult(t *testing.T) {
 	f := x.folders()[0]
 
 	var w struct{ Workspace string }
-	w.Workspace = x.copyWorkspaceOf(f.Ref, f.Machine) // a copy made before Copy was retired
+	w.Workspace = x.directWorkspace(f)
 	var code int
 	var raw []byte
 	code, raw = x.post("/api/v0/sessions", map[string]any{"workspace": w.Workspace})

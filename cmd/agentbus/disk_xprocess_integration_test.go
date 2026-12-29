@@ -3,7 +3,6 @@
 package main
 
 import (
-	"encoding/json"
 	"net/http"
 	"os"
 	"os/exec"
@@ -12,9 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/staysup/agentbus/folders"
-	"github.com/staysup/agentbus/queue"
 )
 
 // The runner manages its own disk (0.7.1 item 14, slice 1), with control
@@ -65,17 +61,6 @@ func startDiskRunner(t *testing.T, folders []string, env ...string) *diskRunner 
 	return &diskRunner{x: x, real: real, cmd: cmd, setFree: setFree}
 }
 
-// copyPath is a path in the runner's copies folder.
-func (d *diskRunner) copyPath(parts ...string) string {
-	return filepath.Join(append([]string{d.real, "work", "copies"}, parts...)...)
-}
-
-// inCopy is the path that reaches name in the copy ws from the test.
-func (d *diskRunner) inCopy(t *testing.T, ws, name string) string {
-	t.Helper()
-	return reachCopy(t, d.cmd, d.real, d.copyPath(ws, name))
-}
-
 // folderWith is a new folder holding a.txt.
 func folderWith(t *testing.T) string {
 	t.Helper()
@@ -86,30 +71,17 @@ func folderWith(t *testing.T) string {
 	return f
 }
 
-// copyTurn runs a Copy turn in folder to its end, and answers its session
+// folderTurn runs a turn in folder to its end, and answers its session
 // and workspace.
-func (d *diskRunner) copyTurn(t *testing.T, folder, prompt string) (session, ws string) {
+func (d *diskRunner) folderTurn(t *testing.T, folder, prompt string) (session, ws string) {
 	t.Helper()
-	return d.copyTurnOf(t, "claude", folder, prompt)
+	return d.folderTurnOf(t, "claude", folder, prompt)
 }
 
-// copyTurnOf is copyTurn with agent's turn.
-func (d *diskRunner) copyTurnOf(t *testing.T, agent, folder, prompt string) (session, ws string) {
+// folderTurnOf is folderTurn with agent's turn.
+func (d *diskRunner) folderTurnOf(t *testing.T, agent, folder, prompt string) (session, ws string) {
 	t.Helper()
-	// A copy left by a release before 0.7.7: Copy is retired.
-	var machine string
-	for _, f := range d.x.folders() {
-		if f.Ref == folders.Ref(folder) {
-			machine = f.Machine
-		}
-	}
-	ws = d.x.copyWorkspaceOf(folders.Ref(folder), machine)
-	code, raw := d.x.post("/api/v0/sessions", map[string]any{"workspace": ws})
-	var sc struct{ Session string }
-	if code != 201 || json.Unmarshal(raw, &sc) != nil {
-		t.Fatalf("a session in the copy: %d %s", code, raw)
-	}
-	code, st := d.x.startTurnX(map[string]any{"session": sc.Session, "agent": agent, "prompt": prompt})
+	code, st := d.x.startTurnX(map[string]any{"folder": folder, "agent": agent, "prompt": prompt})
 	if code/100 != 2 {
 		t.Fatalf("the turn: %d %+v", code, st)
 	}
@@ -156,14 +128,13 @@ func tightFree(t *testing.T, s *xStorage) int64 {
 	return (s.TightMark + s.FullMark) / 2
 }
 
-// Under the tight mark the runner clears a quiet agent's cache and a quiet
-// copy's temps: its changes stay in the copy, it still takes turns, and the
-// next turn there runs and makes the cache again.
+// Under the tight mark the runner clears a quiet agent's cache. It still takes
+// turns, and the next one runs and makes the cache again.
 func TestXProcDiskTightClearsQuietCache(t *testing.T) {
 	t.Parallel()
 	folder := folderWith(t)
 	d := startDiskRunner(t, []string{folder})
-	session, ws := d.copyTurn(t, folder, "hi")
+	session, _ := d.folderTurn(t, folder, "hi")
 	// A build output in its agent's cache, and a turn after it: the walk
 	// measures a part again once a job that names it ended.
 	cache := d.theCache(t)
@@ -198,21 +169,14 @@ func TestXProcDiskTightClearsQuietCache(t *testing.T) {
 	if _, err := os.Lstat(cache); !os.IsNotExist(err) {
 		t.Errorf("the quiet agent's cache: %v, want it cleared", err)
 	}
-	if b, err := os.ReadFile(d.inCopy(t, ws, "made.txt")); err != nil || string(b) != "made by the turn\n" {
-		t.Errorf("the copy's change: %q %v, want it kept", b, err)
-	}
-	if b, err := os.ReadFile(d.inCopy(t, ws, "a.txt")); err != nil || string(b) != "one\n" {
-		t.Errorf("the copy's own file: %q %v, want it kept", b, err)
-	}
-
-	// The next turn in the copy runs, and finds its changes there.
+	// The next turn runs.
 	code, again := d.x.startTurnX(map[string]any{"session": session, "agent": "claude", "prompt": "again"})
 	if code/100 != 2 {
 		t.Fatalf("the next turn: %d %+v", code, again)
 	}
 	d.x.waitTurnEnd(again.Turn, "completed")
-	if _, err := os.Stat(d.inCopy(t, ws, "made.txt")); err != nil {
-		t.Errorf("the copy's change after the next turn: %v", err)
+	if _, err := os.Stat(cache); err != nil {
+		t.Errorf("the agent's cache after the next turn: %v, want it made again", err)
 	}
 }
 
@@ -223,11 +187,11 @@ func TestXProcDiskTightKeepsRunningCache(t *testing.T) {
 	quietFolder, runFolder := folderWith(t), folderWith(t)
 	release := filepath.Join(t.TempDir(), "release")
 	d := startDiskRunner(t, []string{quietFolder, runFolder}, "ABTEST_FAKE_WAIT="+release, "ABTEST_FAKE_WAIT_PROMPT=hold")
-	d.copyTurnOf(t, newAgent(t, d.x, "Quiet", "copy", ""), quietFolder, "hi")
+	d.folderTurnOf(t, newAgent(t, d.x, "Quiet", "direct", ""), quietFolder, "hi")
 	quiet := d.theCache(t)
 	d.plantBuild(t, quiet)
 
-	code, held := d.x.startTurnX(map[string]any{"folder": runFolder, "agent": "claude", "prompt": "hold", "mode": "copy"})
+	code, held := d.x.startTurnX(map[string]any{"folder": runFolder, "agent": "claude", "prompt": "hold", "mode": "direct"})
 	if code/100 != 2 {
 		t.Fatalf("the held turn: %d %+v", code, held)
 	}
@@ -246,9 +210,9 @@ func TestXProcDiskTightKeepsRunningCache(t *testing.T) {
 	} else {
 		t.Fatalf("the runner's folder of turns' temp folders %s holds %v, want the running turn's", turnTemps, ents)
 	}
-	ok := waitStorage(t, d.x, "far", "ok with two copies", func(s *xStorage) bool {
-		_, n := s.kind("copies")
-		return s.State == "ok" && n == 2
+	ok := waitStorage(t, d.x, "far", "ok with both caches", func(s *xStorage) bool {
+		b, _ := s.kind("caches")
+		return s.State == "ok" && b >= 2*64<<10
 	})
 
 	d.setFree(tightFree(t, ok))
@@ -274,12 +238,12 @@ func TestXProcDiskTightKeepsRunningCache(t *testing.T) {
 }
 
 // Under the full mark the runner asks for no new turns: a turn waits,
-// submitted, while an apply runs; once free space is back the turn runs.
-func TestXProcDiskFullHoldsTurnsRunsApply(t *testing.T) {
+// submitted, while a folder job runs; once free space is back the turn runs.
+func TestXProcDiskFullHoldsTurnsRunsFolderJobs(t *testing.T) {
 	t.Parallel()
-	folder := folderWith(t)
+	folder, other := folderWith(t), folderWith(t)
 	d := startDiskRunner(t, []string{folder})
-	session, ws := d.copyTurn(t, folder, "hi")
+	session, _ := d.folderTurn(t, folder, "hi")
 	waitStorage(t, d.x, "far", "ok, taking turns", func(s *xStorage) bool { return s.State == "ok" && s.takes() })
 
 	d.setFree(1000)
@@ -294,11 +258,9 @@ func TestXProcDiskFullHoldsTurnsRunsApply(t *testing.T) {
 		t.Fatalf("the turn under full: %d %+v", code, waiting)
 	}
 
-	if e := d.x.act(ws, "apply", map[string]any{}); e.Applied == nil || e.Applied.Result != "applied" {
-		t.Fatalf("the apply under full: %+v", e)
-	}
-	if b, err := os.ReadFile(filepath.Join(folder, "made.txt")); err != nil || string(b) != "made by the turn\n" {
-		t.Errorf("the applied change: %q %v", b, err)
+	// A folder job runs: the check of a path typed for a new workspace.
+	if code, raw := d.x.postWorkspace(map[string]any{"folder": other, "mode": "direct"}); code != http.StatusCreated {
+		t.Fatalf("a folder's check under full: %d %s", code, raw)
 	}
 	if st := d.x.turnState(waiting.Turn); st != "submitted" {
 		t.Errorf("the turn under full: %s, want it submitted, waiting for a runner", st)
@@ -349,85 +311,3 @@ func TestXProcDiskReportNamesWhy(t *testing.T) {
 
 // gbOf is n bytes as the runner says them in why.
 func gbOf(n int64) string { return strconv.FormatFloat(float64(n)/1e9, 'f', 1, 64) + " GB" }
-
-// A session's home stays after its workspace closes: the runner never
-// removes one (disk step 1, his decision of 12-22). A home can hold a
-// conversation the record cannot rebuild (agy keeps its own in .gemini; a
-// vendor's resume state lives there), and a close is reversible. Two Copy
-// turns of the fake agent on stand-in keys, so no sign-in on the machine is
-// needed: as agy (in its session's own home, harness.Info.WallHome) and as
-// claude on its key (in its session's own home on a runner that is not
-// personal). After both workspaces close and their copies are gone, both
-// homes are still there and still in the report, and the agy session's next
-// turn runs in its home with its conversation as it was.
-func TestXProcDiskHomeStaysAfterItsWorkspaceCloses(t *testing.T) {
-	t.Parallel()
-	folder := folderWith(t)
-	d := startDiskRunner(t, []string{folder})
-	for name, key := range map[string]string{"gemini": "AIzaFakeKeyForTheTest0123456789abcdef", "anthropic": "sk-ant-api03-FakeKeyForTheTest0123456789abcdef"} {
-		d.x.setModelKey(name, key)
-	}
-	agentOf := func(name, harness string) string {
-		agentBody := map[string]any{"mode": "copy", "name": name, "harness": harness, "access": "api"}
-		if agentBody["mode"] == "copy" {
-			return d.x.saveCopyAgent(agentBody) // saved before Copy was retired
-		}
-		code, raw := d.x.post("/api/v0/agents", agentBody)
-		var agent struct{ ID string }
-		if code != http.StatusCreated || json.Unmarshal(raw, &agent) != nil || agent.ID == "" {
-			t.Fatalf("the %s agent: %d %s", harness, code, raw)
-		}
-		return agent.ID
-	}
-	agy, claude := agentOf("agy on its key", "agy"), agentOf("claude on its key", "claude")
-	agySession, agyWS := d.copyTurnOf(t, agy, folder, "hi")
-	claudeSession, claudeWS := d.copyTurnOf(t, claude, folder, "hi")
-	homes := filepath.Join(d.real, "work", "homes", "sessions")
-	agyHome, claudeHome := filepath.Join(homes, agySession), filepath.Join(homes, claudeSession)
-	waitStorage(t, d.x, "far", "both open workspaces' homes in the report", func(s *xStorage) bool {
-		_, n := s.kind("session_homes")
-		return n == 2
-	})
-	conv := filepath.Join(agyHome, ".gemini", "conversations", "c1.json")
-	if err := os.MkdirAll(filepath.Dir(conv), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(conv, []byte(`{"turns":1}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, ws := range []string{agyWS, claudeWS} {
-		if code, raw := d.x.post("/api/v0/workspaces/"+ws+"/close", nil); code/100 != 2 {
-			t.Fatalf("close: %d %s", code, raw)
-		}
-	}
-	// The closes have run once the report counts no copy: the walk that
-	// follows them counts the homes too.
-	waitStorage(t, d.x, "far", "both copies gone, both homes kept", func(s *xStorage) bool {
-		_, copies := s.kind("copies")
-		_, n := s.kind("session_homes")
-		return copies == 0 && n == 2
-	})
-	for _, h := range []string{agyHome, claudeHome} {
-		if _, err := os.Stat(h); err != nil {
-			t.Fatalf("a session's home after its workspace closed: %v, want it kept", err)
-		}
-	}
-	// The agy session's next turn would need a new copy, and Copy is
-	// retired (0.7.7): it ends failed with the words, and its home and
-	// conversation stay as they were.
-	code, raw := d.x.post("/api/v0/turns", map[string]any{"session": agySession, "agent": agy, "prompt": "again"})
-	var st turnStart
-	if code/100 != 2 || json.Unmarshal(raw, &st) != nil || st.Turn == "" {
-		t.Fatalf("the agy session's next turn: %d %s", code, raw)
-	}
-	d.x.waitTurnEnd(st.Turn, "failed")
-	if _, why := d.x.turnOf(st.Turn); !strings.Contains(why, queue.CopyRetired) {
-		t.Errorf("the agy session's next turn: %q, want %q", why, queue.CopyRetired)
-	}
-	if b, err := os.ReadFile(conv); err != nil || string(b) != `{"turns":1}` {
-		t.Errorf("agy's conversation after its next turn: %q %v, want it as it was", b, err)
-	}
-	if _, err := os.Stat(filepath.Join(agyHome, "left-by-a-turn")); err != nil {
-		t.Errorf("the agy session's home after the refused turn: %v, want it kept", err)
-	}
-}

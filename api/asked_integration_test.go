@@ -55,11 +55,10 @@ func askEnvWith(t *testing.T, perm string) (*env, string) {
 
 // firstTurn runs the three calls a first turn now needs (POST /workspaces, POST
 // /sessions, POST /turns) and returns the started turn, for an integration test
-// that used one-call POST /turns with a folder. sandbox picks the workspace
-// mode (true: a copy behind a wall; false: the folder as it is).
-func (e *env) firstTurn(t *testing.T, folder, agent, prompt string, sandbox bool) Started {
+// that used one-call POST /turns with a folder. It works in the folder itself.
+func (e *env) firstTurn(t *testing.T, folder, agent, prompt string) Started {
 	t.Helper()
-	sess := e.newSession(t, folder, sandbox)
+	sess := e.newSession(t, folder, false)
 	return startTurn(t, e, fmt.Sprintf(`{"session":%q,"agent":%q,"prompt":%q}`, sess, agent, prompt))
 }
 
@@ -199,7 +198,7 @@ func deliverUntil(t *testing.T, e *env, session string, want int) []store.Turn {
 // ask drives the three steps ask_agent runs (his API rules, 2026-11-21 and
 // 2026-11-27): a turn token opens a session in its own workspace, registers an
 // on over it that delivers its turns' replies to the token's own session, then
-// starts the asked turn in it, so the asked agent shares the asker's copy.
+// starts the asked turn in it, so the asked agent works where the asker does.
 // body is the turn body with its agent and prompt; ask injects the session it
 // opened, and returns the asked turn. TestAskAgentAppDelivers drives the real
 // app through MCP end to end.
@@ -294,7 +293,7 @@ func TestAskAgentAppDelivers(t *testing.T) {
 	t.Parallel()
 	e, dir := askEnv(t)
 	repo := gitRepo(t)
-	root := e.firstTurn(t, repo, "claude", "root", true)
+	root := e.firstTurn(t, repo, "claude", "root")
 	tok := tokenOf(t, dir, "root")
 
 	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ask_agent","arguments":{"agent":"claude","prompt":"quick"}}}`
@@ -370,23 +369,22 @@ func onWatches(t *testing.T, e *env, tok, session string) []string {
 // ask_agent's startTurn step does not wait for a runner (POST /turns never
 // waits, C1 2026-11-25): it returns once the turn is recorded, so registerOn runs in
 // the same tool call even while the turn is only queued. Here the asked session
-// is in root's workspace (ask_agent opens it there), so the asked turn waits in
-// the workspace's lane while root runs, and cannot start during the call — yet
+// is in root's scratch (scratch: asker), so the asked turn waits in the
+// scratch's lane while root runs, and cannot start during the call — yet
 // the app returns its id and its on is registered. When root ends and the asked
 // turn finally runs, its reply still delivers.
 func TestAskAgentAppQueuedStillGetsOn(t *testing.T) {
 	t.Parallel()
 	e, dir := askEnv(t)
-	repo := gitRepo(t)
-	root := e.firstTurn(t, repo, "claude", "root", true)
-	tok := tokenOf(t, dir, "root") // root is running now, in the workspace's lane
+	root := startTurn(t, e, `{"agent":"claude","prompt":"root"}`)
+	tok := tokenOf(t, dir, "root") // root is running now, in its scratch's lane
 
 	turn, asked := callAskAgent(t, e, tok,
-		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ask_agent","arguments":{"agent":"claude","prompt":"quick"}}}`)
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ask_agent","arguments":{"agent":"claude","prompt":"quick","scratch":"asker"}}}`)
 	if turn == "" {
 		t.Fatal("ask_agent returned no turn")
 	}
-	// The asked turn is only queued: root holds the workspace's lane.
+	// The asked turn is only queued: root holds the scratch's lane.
 	j, err := e.q.JobByTurn(queue.DefaultTeam, turn)
 	if err != nil || j.State != queue.Queued {
 		t.Fatalf("asked turn state %q (err %v), want queued", j.State, err)
@@ -416,17 +414,17 @@ func TestAskAgentAppQueuedStillGetsOn(t *testing.T) {
 
 // The 2026-11-26 case through the API and a runner over HTTP (Grok review
 // evt_e3e61c1e333c80c6, P1): the person's coordinator asks for three builders
-// while its turn runs; ask_agent opens their sessions in its workspace, so
+// while its turn runs; ask_agent opens their sessions in its scratch, so
 // they queue in its lane. The person then sends the coordinator a message.
 // When the coordinator's turn ends, the message runs before any builder: a
-// queued delegated turn holds no copy. Before the fix it ran after all three.
+// queued delegated turn holds no lane. Before the fix it ran after all three.
 func TestPersonsMessageGoesAheadOfAskedBuilders(t *testing.T) {
 	t.Parallel()
 	e, dir := askEnv(t)
-	root := e.firstTurn(t, gitRepo(t), "claude", "root", true)
+	root := startTurn(t, e, `{"agent":"claude","prompt":"root"}`)
 	tok := tokenOf(t, dir, "root")
 	for i, b := range []string{"b1", "b2", "b3"} {
-		turn, _ := callAskAgent(t, e, tok, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"ask_agent","arguments":{"agent":"claude","prompt":%q}}}`, i+1, b))
+		turn, _ := callAskAgent(t, e, tok, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"ask_agent","arguments":{"agent":"claude","prompt":%q,"scratch":"asker"}}}`, i+1, b))
 		if j, err := e.q.JobByTurn(queue.DefaultTeam, turn); err != nil || j.State != queue.Queued {
 			t.Fatalf("builder %s: %q %v, want queued behind the coordinator", b, j.State, err)
 		}
@@ -457,7 +455,7 @@ func TestPersonsMessageGoesAheadOfAskedBuilders(t *testing.T) {
 func TestAgentTurnInTheRootSessionIsDelegated(t *testing.T) {
 	t.Parallel()
 	e, dir := askEnv(t)
-	root := e.firstTurn(t, gitRepo(t), "claude", "root", true)
+	root := e.firstTurn(t, gitRepo(t), "claude", "root")
 	tok := tokenOf(t, dir, "root")
 	code, out := as(t, e, tok, "POST", "/api/v0/turns", fmt.Sprintf(`{"session":%q,"agent":"claude","prompt":"again"}`, root.Session))
 	var st Started
@@ -486,7 +484,7 @@ func TestAskAgentDisconnectStillDelivers(t *testing.T) {
 	t.Parallel()
 	e, dir := askEnv(t)
 	repo := gitRepo(t)
-	root := e.firstTurn(t, repo, "claude", "root", true)
+	root := e.firstTurn(t, repo, "claude", "root")
 	tok := tokenOf(t, dir, "root")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // the client is gone before the handler runs
@@ -517,7 +515,7 @@ func TestAskAgentCallerStoppedStillDelivers(t *testing.T) {
 	t.Parallel()
 	e, dir := askEnv(t)
 	repo := gitRepo(t)
-	root := e.firstTurn(t, repo, "claude", "root", true)
+	root := e.firstTurn(t, repo, "claude", "root")
 	tok := tokenOf(t, dir, "root")
 	turn, _ := callAskAgent(t, e, tok,
 		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ask_agent","arguments":{"agent":"claude","prompt":"quick"}}}`)
@@ -540,9 +538,11 @@ func TestAskAgentCallerStoppedStillDelivers(t *testing.T) {
 func TestOnAPIAuth(t *testing.T) {
 	t.Parallel()
 	e, dir := askEnv(t)
-	p := e.firstTurn(t, gitRepo(t), "claude", "parent", true)
+	// It works in a scratch: a turn in a folder may deliver to any session its
+	// key may write to.
+	p := startTurn(t, e, `{"agent":"claude","prompt":"parent"}`)
 	ptok := tokenOf(t, dir, "parent")
-	other := e.firstTurn(t, gitRepo(t), "claude", "other", true)
+	other := e.firstTurn(t, gitRepo(t), "claude", "other")
 	child := ask(t, e, ptok, `{"agent":"claude","prompt":"child"}`)
 	on := func(watch, to string) string {
 		b := `{"event":"turn.completed","filter":{"session":"` + watch + `"}`
@@ -629,7 +629,7 @@ func TestOnAPIAuth(t *testing.T) {
 func TestOnsDoNotCountAsAskedWork(t *testing.T) {
 	t.Parallel()
 	e, dir := askEnv(t)
-	e.firstTurn(t, gitRepo(t), "claude", "parent", true)
+	e.firstTurn(t, gitRepo(t), "claude", "parent")
 	ptok := tokenOf(t, dir, "parent")
 	ask(t, e, ptok, `{"agent":"claude","prompt":"child"}`)
 	for range 3 {
@@ -663,7 +663,7 @@ func TestOnsDoNotCountAsAskedWork(t *testing.T) {
 func TestReviewResultReachesWhoAskedForTheWork(t *testing.T) {
 	t.Parallel()
 	e, dir := askEnv(t)
-	coord := e.firstTurn(t, gitRepo(t), "claude", "coord", true)
+	coord := e.firstTurn(t, gitRepo(t), "claude", "coord")
 	ctok := tokenOf(t, dir, "coord")
 	_, builder := callAskAgent(t, e, ctok,
 		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ask_agent","arguments":{"agent":"claude","prompt":"builder"}}}`)
@@ -709,23 +709,23 @@ func TestReviewResultReachesWhoAskedForTheWork(t *testing.T) {
 	}
 }
 
-// A turn asks two agents with its token, in the person's folder: each runs in
-// a worktree of its own, says who asked it, and its result comes back to the
-// asking session as a later turn of its own, naming its worktree. A review it
+// A turn asks two agents with its token, in the person's folder: each runs
+// there too, says who asked it, and its result comes back to the asking session
+// as a later turn of its own, naming no path. A review it
 // asks for comes back too. The asked turns read the tree, never write to
 // their asker's session, and cancel only asked work.
 func TestAskFanOutAndDeliver(t *testing.T) {
 	t.Parallel()
 	e, dir := askEnv(t)
 	repo := gitRepo(t)
-	p := e.firstTurn(t, repo, "claude", "parent", true)
+	p := e.firstTurn(t, repo, "claude", "parent")
 	ptok := tokenOf(t, dir, "parent")
 
 	c1 := ask(t, e, ptok, `{"agent":"claude","prompt":"one"}`)
 	c2 := ask(t, e, ptok, `{"agent":"codex","prompt":"two"}`)
 	w0 := pwdOf(t, dir, "parent")
-	if w0 == repo {
-		t.Fatalf("the parent ran in the repo itself")
+	if !sameFolder(w0, repo) {
+		t.Fatalf("the parent ran in %s, want the folder itself", w0)
 	}
 	// The asker's token reads across its tree, and a turn carries no folder or
 	// mode of its own.
@@ -745,7 +745,7 @@ func TestAskFanOutAndDeliver(t *testing.T) {
 		}
 	}
 
-	// The children run one at a time in the asker's copy, after the asker's turn
+	// The children run one at a time in the asker's folder, after the asker's turn
 	// ends (the workspace lane). While "one" runs, its token reads across the
 	// tree but writes to no other session and does not stop the person's work.
 	release(dir, "parent")
@@ -770,7 +770,7 @@ func TestAskFanOutAndDeliver(t *testing.T) {
 	w2 := pwdOf(t, dir, "two")
 	release(dir, "two")
 	if w1 != w0 || w2 != w0 {
-		t.Fatalf("asked turns not in the asker's copy: parent %s, one %s, two %s", w0, w1, w2)
+		t.Fatalf("asked turns not in the asker's folder: parent %s, one %s, two %s", w0, w1, w2)
 	}
 	// Both asked turns ran; each names who asked it.
 	for _, c := range []Started{c1, c2} {
@@ -798,8 +798,8 @@ func TestAskFanOutAndDeliver(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The asked turn ran in the asker's copy (w == w0, checked above), and
-		// the delivered result names the asked turn, not any copy path.
+		// The asked turn ran in the asker's folder (w == w0, checked above), and
+		// the delivered result names the asked turn, not any path.
 		if tn.Origin.Session != c.Session || tn.Origin.TurnKind != "turn" ||
 			!strings.HasPrefix(prompt, "[AgentBus notice: result, from agent ") || !strings.Contains(prompt, "Turn: "+c.Turn+", completed") ||
 			strings.Contains(prompt, "sessions/") || w != w0 {
@@ -839,7 +839,7 @@ func TestAskCaps(t *testing.T) {
 	// (2 by default until 0.6.11) is retired. The chain shares one workspace and
 	// runs one at a time, so release each asker to let the next run and get its
 	// token.
-	e.firstTurn(t, folder, "claude", "root", true)
+	e.firstTurn(t, folder, "claude", "root")
 	ask(t, e, tokenOf(t, dir, "root"), `{"agent":"claude","prompt":"d1"}`)
 	release(dir, "root")
 	ask(t, e, tokenOf(t, dir, "d1"), `{"agent":"claude","prompt":"d2"}`)
@@ -850,7 +850,7 @@ func TestAskCaps(t *testing.T) {
 	}
 	release(dir, "d2")
 	// One turn past the old per-turn count of 10: every ask starts.
-	e.firstTurn(t, folder, "claude", "capper", true)
+	e.firstTurn(t, folder, "claude", "capper")
 	ctok := tokenOf(t, dir, "capper")
 	for i := 1; i <= 11; i++ {
 		if code, out := askRaw(t, e, ctok, `{"agent":"claude","prompt":"quick"}`); code != 202 {
@@ -860,7 +860,7 @@ func TestAskCaps(t *testing.T) {
 	release(dir, "capper")
 
 	// A turn's own token may rename its own session.
-	ro := e.firstTurn(t, folder, "claude", "ro", true)
+	ro := e.firstTurn(t, folder, "claude", "ro")
 	code, out = as(t, e, tokenOf(t, dir, "ro"), "PATCH", "/api/v0/sessions/"+ro.Session, `{"title":"x"}`)
 	if code != 200 {
 		t.Errorf("a turn could not rename its own session: %d %s", code, out)
@@ -885,7 +885,7 @@ func TestAskedWorkWithinItsAuthority(t *testing.T) {
 	write("")
 	e, dir := askEnvWith(t, perm)
 	folder := t.TempDir()
-	root := e.firstTurn(t, folder, "claude", "root", true)
+	root := e.firstTurn(t, folder, "claude", "root")
 	tok := tokenOf(t, dir, "root")
 	ask(t, e, tok, `{"agent":"claude","prompt":"quick"}`)
 	ask(t, e, tok, `{"agent":"claude","prompt":"child"}`)
@@ -909,7 +909,7 @@ func TestAskedWorkWithinItsAuthority(t *testing.T) {
 	child := tokenOf(t, dir, "child")
 	// Another tree: a session the person started on their own, in its own
 	// workspace, so it runs beside the child.
-	other := e.firstTurn(t, t.TempDir(), "claude", "other", true)
+	other := e.firstTurn(t, t.TempDir(), "claude", "other")
 	// The child's token reads, lists, starts, reviews, stops and renames
 	// within its tree, the person's session included.
 	for _, tc := range []struct {
@@ -963,36 +963,6 @@ func TestAskedWorkWithinItsAuthority(t *testing.T) {
 	}
 }
 
-// An ask runs in the asker's workspace, so the asked agent shares the asker's
-// copy (his decision, 2026-11-21: asks edit the same copy). A turn carries no
-// folder of its own.
-func TestAskInOwnCopy(t *testing.T) {
-	t.Parallel()
-	e, dir := askEnv(t)
-	folder := t.TempDir()
-	os.MkdirAll(filepath.Join(folder, "sub"), 0o755)
-	os.WriteFile(filepath.Join(folder, "sub", "x.txt"), []byte("x"), 0o644)
-	e.firstTurn(t, folder, "claude", "root", true)
-	tok := tokenOf(t, dir, "root")
-	copyDir := pwdOf(t, dir, "root")
-	if copyDir == folder {
-		t.Fatalf("the root turn ran in the folder itself")
-	}
-	// A turn carries no folder: a turn token naming one is refused.
-	if code, out := as(t, e, tok, "POST", "/api/v0/turns", `{"agent":"claude","prompt":"x","folder":"`+t.TempDir()+`"}`); code != 400 {
-		t.Errorf("a turn naming a folder: %d %s, want 400", code, out)
-	}
-	// The asked turn runs in the asker's copy, not a copy of its own and not the
-	// person's folder. It waits in the workspace lane for the asker's turn, so
-	// release root first; the copy outlives the turn.
-	ask(t, e, tok, `{"agent":"claude","prompt":"in-copy"}`)
-	release(dir, "root")
-	if got := pwdOf(t, dir, "in-copy"); got != copyDir {
-		t.Errorf("the asked turn ran in %q, want the asker's copy %q", got, copyDir)
-	}
-	release(dir, "in-copy")
-}
-
 // A turn token's ask answers at once (C1, 2026-11-25: wait is gone). The
 // asked turn runs in the asker's workspace lane after the asker's turn ends,
 // so it answers queued, and the answer comes back as a later turn. A wait
@@ -1000,7 +970,7 @@ func TestAskInOwnCopy(t *testing.T) {
 func TestAskAnswersAtOnce(t *testing.T) {
 	t.Parallel()
 	e, dir := askEnv(t)
-	e.firstTurn(t, t.TempDir(), "claude", "root", true)
+	e.firstTurn(t, t.TempDir(), "claude", "root")
 	tok := tokenOf(t, dir, "root")
 	for _, path := range []string{"/api/v0/turns", "/api/v0/turns?wait=true", "/api/v0/turns?wait=false"} {
 		code, out := as(t, e, tok, "POST", "/api/v0/sessions", `{}`)
@@ -1019,45 +989,17 @@ func TestAskAnswersAtOnce(t *testing.T) {
 	release(dir, "root")
 }
 
-// A session in a git repo runs in a copy, not the repo. An asked agent
-// shares the asker's copy (the one copy), so it works on the copy as it is,
-// not on the repo.
-func TestAskFromACopyOfARepo(t *testing.T) {
-	t.Parallel()
-	e, dir := askEnv(t)
-	repo := gitRepo(t)
-	e.firstTurn(t, repo, "claude", "root", true)
-	tok := tokenOf(t, dir, "root")
-	cp := pwdOf(t, dir, "root")
-	if cp == repo {
-		t.Fatalf("the root turn ran in the repo itself")
-	}
-	ask(t, e, tok, `{"agent":"claude","prompt":"child"}`)
-	// The asked turn waits in the workspace lane for the asker's turn, so release
-	// root first; the copy outlives the turn.
-	release(dir, "root")
-	if got := pwdOf(t, dir, "child"); got != cp {
-		t.Errorf("the asked turn ran in %q, want the asker's copy %q", got, cp)
-	}
-	release(dir, "child")
-}
-
 // An asked agent is told where it was asked from, in a line of its
 // instructions and in its own turn's origin; its environment holds nothing
-// of it (0.6.12). With its own token it reads what the asking turn changed,
-// once that turn has ended, although its own copy does not hold the change.
-func TestAskedAgentReadsTheAskersChanges(t *testing.T) {
+// of it (0.6.12). With its own token it reads the turn that asked.
+func TestAskedAgentReadsTheTurnThatAsked(t *testing.T) {
 	t.Parallel()
 	e, dir := askEnv(t)
 	folder := t.TempDir()
 	os.WriteFile(filepath.Join(folder, "a.txt"), []byte("one\n"), 0o644)
-	root := e.firstTurn(t, folder, "claude", "root", true)
+	root := e.firstTurn(t, folder, "claude", "root")
 	tok := tokenOf(t, dir, "root")
-	os.WriteFile(filepath.Join(pwdOf(t, dir, "root"), "a.txt"), []byte("two\n"), 0o644)
 	child := ask(t, e, tok, `{"agent":"claude","prompt":"child"}`)
-	// The asked child runs in the asker's copy, after the asker's turn ends (the
-	// workspace lane). Release root; its edit and its diff outlive the turn, and
-	// the child reads both once it runs.
 	release(dir, "root")
 	childTok := tokenOf(t, dir, "child")
 	if b, _ := os.ReadFile(filepath.Join(dir, "env-child")); strings.Contains(string(b), "AGENTBUS_ASKED_BY") {
@@ -1071,14 +1013,6 @@ func TestAskedAgentReadsTheAskersChanges(t *testing.T) {
 		if !strings.Contains(string(args), want) {
 			t.Errorf("the child's instructions do not name %s: %s", want, args)
 		}
-	}
-	// The asked agent shares the asker's copy (his decision, 2026-11-21), so it
-	// reads the asker's uncommitted edit directly, in the same folder.
-	if cp, rp := pwdOf(t, dir, "child"), pwdOf(t, dir, "root"); cp != rp {
-		t.Errorf("the child ran in %q, want the asker's copy %q", cp, rp)
-	}
-	if got, _ := os.ReadFile(filepath.Join(pwdOf(t, dir, "child"), "a.txt")); string(got) != "two\n" {
-		t.Errorf("the child's copy holds %q, want the asker's edit", got)
 	}
 	// The record says the same, from the asking turn's token: the child's
 	// own turn names who asked it.
@@ -1095,38 +1029,8 @@ func TestAskedAgentReadsTheAskersChanges(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dir, "env-root")); strings.Contains(string(b), "AGENTBUS_ASKED_BY") {
 		t.Error("the person's own turn says it was asked")
 	}
-	diffPath := "/api/v0/turns/" + root.Turn + "/diff?session=" + root.Session
-	changesPath := "/api/v0/turns/" + root.Turn + "/changes?session=" + root.Session
-	testwait.Until(t, "the root's diff to list its files", func() bool {
-		code, out := as(t, e, childTok, "GET", diffPath, "")
-		if code != 200 {
-			t.Fatalf("the child reads the root's diff: %d %s", code, out)
-		}
-		var d struct {
-			Files *struct {
-				Count int `json:"count"`
-			} `json:"files"`
-		}
-		if err := json.Unmarshal([]byte(out), &d); err != nil {
-			t.Fatal(err)
-		}
-		return d.Files != nil
-	})
-	ccode, cout := as(t, e, childTok, "GET", changesPath, "")
-	if ccode != 200 {
-		t.Fatalf("the child reads the root's changes: %d %s", ccode, cout)
-	}
-	var p struct {
-		Changes []struct {
-			Path string  `json:"path"`
-			Diff *string `json:"diff"`
-		} `json:"changes"`
-	}
-	if err := json.Unmarshal([]byte(cout), &p); err != nil {
-		t.Fatal(err)
-	}
-	if len(p.Changes) != 1 || p.Changes[0].Path != "a.txt" || p.Changes[0].Diff == nil || !strings.Contains(*p.Changes[0].Diff, "+two") {
-		t.Fatalf("the root's changes: %s", cout)
+	if code, out := as(t, e, childTok, "GET", "/api/v0/turns/"+root.Turn+"?session="+root.Session, ""); code != 200 || !strings.Contains(out, `"prompt":"root"`) {
+		t.Fatalf("the child reads the turn that asked: %d %s", code, out)
 	}
 	release(dir, "child")
 }
@@ -1139,7 +1043,7 @@ func TestAskedAgentReadsTheAskersChanges(t *testing.T) {
 func TestDeliveryRefusedIsOnTheRecord(t *testing.T) {
 	t.Parallel()
 	e, dir := askEnv(t)
-	p := e.firstTurn(t, gitRepo(t), "claude", "parent", true)
+	p := e.firstTurn(t, gitRepo(t), "claude", "parent")
 	ptok := tokenOf(t, dir, "parent")
 	var into []string
 	for range 2 {
@@ -1219,7 +1123,7 @@ func TestDeliveryRefusedIsOnTheRecord(t *testing.T) {
 func TestSessionWithAnEmptyWorkspaceIsRefused(t *testing.T) {
 	t.Parallel()
 	e, dir := askEnv(t)
-	e.firstTurn(t, t.TempDir(), "claude", "root", true)
+	e.firstTurn(t, t.TempDir(), "claude", "root")
 	tok := tokenOf(t, dir, "root")
 	for _, who := range []struct{ name, tok string }{{"the main token", token}, {"a turn token", tok}} {
 		if code, out := as(t, e, who.tok, "POST", "/api/v0/sessions", `{"workspace":""}`); code != 400 {

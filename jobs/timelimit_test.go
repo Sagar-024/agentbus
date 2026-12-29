@@ -32,7 +32,7 @@ func TestAskedTurnsTakeTheFixedTimeLimit(t *testing.T) {
 				t.Fatalf("the person's turn: %v, time limit %d, want none", err, person.Spec.TimeLimit)
 			}
 			links := queue.Links{Chain: &queue.Chain{Root: person.Session, Depth: 1, By: person.Turn, BySession: person.Session}}
-			j, _, err := q.CreateTurnLinked(queue.DefaultTeam, "", queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Isolate: true, Prompt: "hi"}, links, nil)
+			j, _, err := q.CreateTurnLinked(queue.DefaultTeam, "", queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi"}, links, nil)
 			if err != nil || j.Spec.TimeLimit != 180*60 {
 				t.Fatalf("asked work: %v, time limit %d, want %d", err, j.Spec.TimeLimit, 180*60)
 			}

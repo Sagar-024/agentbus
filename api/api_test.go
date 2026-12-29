@@ -223,6 +223,17 @@ func (e *env) copyWorkspaceOf(t *testing.T, machine string, folders ...event.Wor
 
 func (e *env) makeSession(t *testing.T, workspace string) string {
 	t.Helper()
+	if w, ok, err := e.store.Workspace(ids.WorkspaceID(workspace)); err != nil || ok && w.Sandbox {
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A session of a copy is one an older release opened: none opens now.
+		s := queue.NewID("")
+		if _, _, err := e.store.Append(event.Event{ID: "sc_" + s, Kind: event.SessionCreated, Time: time.Now().UTC(), Session: s, Workspace: workspace}); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
 	resp, raw := do(t, e.req(t, "POST", "/api/v0/sessions", strings.NewReader(fmt.Sprintf(`{"workspace":%q}`, workspace))))
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create session: %d %s", resp.StatusCode, raw)
@@ -244,12 +255,12 @@ func (e *env) newSession(t *testing.T, folder string, sandbox bool) string {
 	return e.makeSession(t, e.makeWorkspace(t, ref, machine, sandbox))
 }
 
-// startFlow creates a Copy workspace in folder, a session in it, and starts
+// startFlow creates a workspace of folder, a session in it, and starts
 // a turn, returning the POST /turns response and its body.
 func (e *env) startFlow(t *testing.T, folder, agent, prompt string) (*http.Response, string) {
 	t.Helper()
 	ref, machine := e.folderRef(t, folder)
-	ws := e.makeWorkspace(t, ref, machine, true)
+	ws := e.makeWorkspace(t, ref, machine, false)
 	sess := e.makeSession(t, ws)
 	return do(t, e.req(t, "POST", "/api/v0/turns",
 		strings.NewReader(fmt.Sprintf(`{"session":%q,"agent":%q,"prompt":%q}`, sess, agent, prompt))))
@@ -1174,6 +1185,16 @@ func saveCopyAgent(t *testing.T, e *env, body string) SavedAgent {
 	e.copyAgent(t, a.ID, nil)
 	a.Mode = settings.ModeCopy
 	return a
+}
+
+// saveWorker saves body, an agent body of mode direct, whose key forbids what the
+// shipped agents' keys do: changing permissions, and applyWorkspace.
+func saveWorker(t *testing.T, e *env, body string) SavedAgent {
+	t.Helper()
+	if !strings.Contains(body, `"policy"`) {
+		body = strings.Replace(body, `"mode":"direct"`, `"mode":"direct","policy":{"forbid":[{"action":"permissions"},{"action":"applyWorkspace"}]}`, 1)
+	}
+	return saveAgent(t, e, "POST", "/api/v0/agents", body)
 }
 
 // copyAgent makes the saved agent id one saved in Copy mode, as a release

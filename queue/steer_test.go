@@ -45,7 +45,7 @@ func message(t *testing.T, q *Queue, session string, spec Spec, links Links) Job
 // firstEnd is f as the end of a session's first turn j, which records its
 // session's copy, as a runner's does.
 func firstEnd(j Job, f Finish) Finish {
-	f.Session, f.Workspace = j.Session, &Workspace{Kind: WorkspaceCopy, Space: j.ID}
+	f.Session, f.Workspace = j.Session, ranIn(j)
 	return f
 }
 

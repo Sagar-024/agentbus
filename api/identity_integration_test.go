@@ -25,10 +25,10 @@ func TestPersonAskAndReviewEventIdentity(t *testing.T) {
 	// root's copy, which exists (copyWorkspace).
 	save := func(name, harness string) string {
 		t.Helper()
-		return string(saveCopyAgent(t, e, fmt.Sprintf(`{"name":%q,"harness":%q,"access":"subscription","mode":"copy"}`, name, harness)).ID)
+		return string(saveWorker(t, e, fmt.Sprintf(`{"name":%q,"harness":%q,"access":"subscription","mode":"direct"}`, name, harness)).ID)
 	}
 	caller, worker, reviewer := save("caller", "claude"), save("worker", "claude"), save("reviewer", "codex")
-	root := e.firstTurn(t, t.TempDir(), caller, "root", true)
+	root := e.firstTurn(t, t.TempDir(), caller, "root")
 	tok := tokenOf(t, dir, "root")
 	asked, askedSession := callAskAgent(t, e, tok, fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ask_agent","arguments":{"agent":%q,"prompt":"quick"}}}`, worker))
 	review, reviewSession := callAskAgent(t, e, tok, fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ask_agent","arguments":{"agent":%q,"prompt":"Review PR #1 at commit abc"}}}`, reviewer))

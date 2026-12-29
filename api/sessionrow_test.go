@@ -22,7 +22,7 @@ func TestSessionMadeWithItsAgent(t *testing.T) {
 	e := newJobsEnv(t)
 	withAgents(t, e)
 	ref, machine := e.folderRef(t, t.TempDir())
-	ws := e.makeWorkspace(t, ref, machine, true)
+	ws := e.makeWorkspace(t, ref, machine, false)
 	newSess := func(agent string) (int, string) {
 		t.Helper()
 		resp, raw := do(t, e.req(t, "POST", "/api/v0/sessions", strings.NewReader(fmt.Sprintf(`{"workspace":%q,"agent":%q}`, ws, agent))))

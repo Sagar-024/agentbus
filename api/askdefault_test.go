@@ -14,8 +14,7 @@ import (
 // An ask from a turn that names no place opens a new, empty scratch of its own
 // on the asking turn's machine: from a turn in a folder and from one in a
 // scratch, by one call and by ask_agent's session, for a copy agent too. Named,
-// scratch asker shares the asker's scratch. From a copy it opens in that copy,
-// as before. (A command still runs where its caller works:
+// scratch asker shares the asker's scratch. (A command still runs where its caller works:
 // TestACommandRunsWhereItsCallerWorks.) The result of the work reaches the
 // asker.
 func TestAnAskWithNoPlaceHasAScratchOfItsOwn(t *testing.T) {
@@ -23,7 +22,7 @@ func TestAnAskWithNoPlaceHasAScratchOfItsOwn(t *testing.T) {
 	x := newAutoEnv(t)
 	saveAgent(t, x.env, "POST", "/api/v0/agents", `{"name":"Plain","harness":"claude","access":"subscription","mode":"direct"}`)
 	ref, m := x.folderRef(t, namedDir(t, "home"))
-	held, _ := x.folderRef(t, namedDir(t, "held"))
+	x.copyAgent(t, agentIDOf(t, x.env, "Writer"), nil) // saved before Copy was retired
 	// The asking turns, each at work on the folder's machine, as a turn that
 	// asks is.
 	atWorkOn := func(body string) Started {
@@ -37,8 +36,6 @@ func TestAnAskWithNoPlaceHasAScratchOfItsOwn(t *testing.T) {
 	}
 	direct := atWorkOn(fmt.Sprintf(`{"session":%q,"agent":"Plain","prompt":"hi"}`, x.makeSession(t, x.makeWorkspace(t, ref, m, false))))
 	scratch := atWorkOn(`{"agent":"Plain","prompt":"hi"}`)
-	copyWS := x.makeWorkspace(t, held, m, true)
-	inCopy := atWorkOn(fmt.Sprintf(`{"session":%q,"agent":"Writer","prompt":"hi"}`, x.makeSession(t, copyWS)))
 
 	ask := func(asker Started, body string) (Started, queue.Spec) {
 		t.Helper()
@@ -77,9 +74,6 @@ func TestAnAskWithNoPlaceHasAScratchOfItsOwn(t *testing.T) {
 	ownScratch("from a scratch", scratch, st, sp)
 	if _, sp = ask(scratch, `{"agent":"Plain","prompt":"a","scratch":"asker"}`); string(sp.Scratch) != scratch.Session {
 		t.Errorf("scratch asker: %+v, want the asker's scratch %s", sp, scratch.Session)
-	}
-	if _, sp = ask(inCopy, `{"agent":"Plain","prompt":"a"}`); string(sp.Workspace) != copyWS || !sp.Isolate || sp.Scratch != "" {
-		t.Errorf("from a copy: %+v, want the copy %s", sp, copyWS)
 	}
 
 	// The asked work's result comes back to the asker's session.

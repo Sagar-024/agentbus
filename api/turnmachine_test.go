@@ -132,7 +132,7 @@ func TestAWaitingTurnNamesOnlyAFixedMachine(t *testing.T) {
 		}
 	}
 	// The only runner online is another machine's: it is no guess either way.
-	fixed := ask(queue.Spec{FolderRef: "fld_0123456789abcdef", Machine: "con_00000000000000bb", Isolate: true})
+	fixed := ask(queue.Spec{FolderRef: "fld_0123456789abcdef", Machine: "con_00000000000000bb"})
 	want("a job that names its machine", fixed, "con_00000000000000bb")
 	first := ask(queue.Spec{Session: "s_free", Workspace: "s_free", Scratch: "s_free"})
 	want("a job any machine may take", first, "")

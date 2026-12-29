@@ -21,7 +21,7 @@ import (
 func TestTurnTokenKeyIsShownAsSent(t *testing.T) {
 	t.Parallel()
 	e, dir := heldEnv(t)
-	sess := e.newSession(t, t.TempDir(), true)
+	sess := e.newSession(t, t.TempDir(), false)
 	e.api.cfg.RunnerTokens = fakeTurns(e.store, map[string]run.Grant{
 		"tok_own": {Session: sess, Turn: "t_own", Root: sess, Policy: policy.Of(policy.Direct)},
 	})

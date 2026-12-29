@@ -27,7 +27,7 @@ func TestXProcAheadCountsUntilFinishAccepted(t *testing.T) {
 	x.addRunnerVia(p.srv.URL, "far", t.TempDir())
 	fs := x.folders()
 	code, first := x.startTurnX(map[string]any{"agent": "claude", "folder_ref": fs[0].Ref,
-		"machine": fs[0].Machine, "prompt": "first", "isolate": true})
+		"machine": fs[0].Machine, "prompt": "first"})
 	if code != http.StatusAccepted || first.Turn == "" {
 		t.Fatalf("first: %d %+v", code, first)
 	}
@@ -116,14 +116,10 @@ func TestXProcAheadCountsUntilFinishAccepted(t *testing.T) {
 	// be offered to the working turn as a note and would not enter the lane.
 	same := post(first.Session, strings.Repeat("n", queue.MaxNote+1), 1)
 	other := post(sibling.Session, "another session, same workspace", 2)
-	code, raw = x.post("/api/v0/workspaces/"+ws+"/close", nil)
-	if code != http.StatusAccepted {
-		t.Fatalf("queue close: %d %s", code, raw)
-	}
 	// The sibling session already has a turn waiting, so a short prompt would be
 	// a note. Over the limit, it is another submitted turn in the lane.
-	afterClose := post(sibling.Session, strings.Repeat("a", queue.MaxNote+1), 4)
-	for _, id := range []string{same, other, afterClose} {
+	last := post(sibling.Session, strings.Repeat("a", queue.MaxNote+1), 3)
+	for _, id := range []string{same, other, last} {
 		if got := read(id); got.State != "submitted" {
 			t.Fatalf("turn left the queue while finish was held: %+v", got)
 		}
@@ -146,22 +142,13 @@ func TestXProcAheadCountsUntilFinishAccepted(t *testing.T) {
 	if p.finished() {
 		t.Fatal("a finish reached control while the other workspace was starting")
 	}
-	for _, id := range []string{same, other, afterClose} {
+	for _, id := range []string{same, other, last} {
 		if got := read(id); got.State != "submitted" {
 			t.Fatalf("same workspace passed the held finish: %+v", got)
 		}
 	}
 	p.letGo()
-	// The turn sent after the close finds no copy, and makes none: Copy is
-	// retired (0.7.7).
-	waitFor(t, "the turn after the close to end", func() bool {
-		got := read(afterClose)
-		if got.State == "completed" || got.State == "canceled" {
-			t.Fatalf("the turn after the close ended %s, want failed", got.State)
-		}
-		return got.State == "failed" && strings.Contains(got.Error, queue.CopyRetired)
-	})
-	for _, id := range []string{first.Turn, same, other, independent.Turn} {
+	for _, id := range []string{first.Turn, same, other, last, independent.Turn} {
 		waitFor(t, "workspace work finishes after release", func() bool {
 			got := read(id)
 			if got.State == "failed" || got.State == "canceled" {
@@ -173,6 +160,4 @@ func TestXProcAheadCountsUntilFinishAccepted(t *testing.T) {
 			t.Fatalf("finished turn still has work ahead: %+v", got)
 		}
 	}
-	// The independent workspace works in the folder itself: it has no copy
-	// to close, and the first one's was closed.
 }

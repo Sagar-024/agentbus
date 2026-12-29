@@ -1297,6 +1297,10 @@ func (a *API) openSession(w http.ResponseWriter, r *http.Request, body SessionRe
 			writeError(w, http.StatusBadRequest, refused)
 			return event.Event{}, false
 		}
+		// No session opens in a copy: its turns would never run.
+		if scratch == "" && ws.Sandbox && a.cfg.Queue != nil && !a.turnMayRun(w, queue.Spec{Workspace: ids.WorkspaceID(ws.ID), Isolate: true}, "") {
+			return event.Event{}, false
+		}
 		switch {
 		case fromFolder:
 			// Picked from the agent's mode (agentWorkspace).

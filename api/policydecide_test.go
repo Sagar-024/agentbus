@@ -117,15 +117,15 @@ func TestTheRefusalsShape(t *testing.T) {
 	mid := keyWith(t, e, token, "mid", `"policy":{"forbid":[{"action":"startTurn","on":"Agent::Poster"}]}`)
 	low := keyWith(t, e, mid.Key, "low", "")
 	saveAgentBody(t, e, `{"name":"Poster","harness":"claude","access":"subscription","mode":"direct","box":"none"}`)
-	drafter := saveCopyAgent(t, e, `{"name":"Drafter","harness":"claude","access":"subscription","mode":"copy"}`).ID
-	sess := e.newSession(t, t.TempDir(), true)
+	drafter := saveWorker(t, e, `{"name":"Drafter","harness":"claude","access":"subscription","mode":"direct"}`).ID
+	sess := e.newSession(t, t.TempDir(), false)
 	root := low.Inherits[1]
 	turn := startTurnAs(t, e, low.Key, sess, drafter)
 	for _, c := range []struct {
 		who, method, path, body string
 		want                    Error
 	}{
-		{low.Key, "POST", "/api/v0/turns", `{"session":"` + e.newSession(t, t.TempDir(), true) + `","agent":"Poster","prompt":"x"}`,
+		{low.Key, "POST", "/api/v0/turns", `{"session":"` + e.newSession(t, t.TempDir(), false) + `","agent":"Poster","prompt":"x"}`,
 			Error{Error: "The key low may not startTurn: " + mid.ID + " forbids it.", Action: "startTurn", On: "Agent::Poster",
 				Rule: mid.ID + " forbid startTurn on Agent::Poster", Side: "asker", Chain: []string{low.ID, mid.ID, root}}},
 		{"tok_" + turn, "POST", "/api/v0/keys", `{"name":"by a turn"}`,
@@ -155,9 +155,9 @@ func TestStartTurnIsDecidedOnTheAgent(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	writer := saveCopyAgent(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`).ID
-	other := saveCopyAgent(t, e, `{"name":"Other","harness":"claude","access":"subscription","mode":"copy"}`).ID
-	mine, theirs := e.newSession(t, t.TempDir(), true), e.newSession(t, t.TempDir(), true)
+	writer := saveWorker(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"direct"}`).ID
+	other := saveWorker(t, e, `{"name":"Other","harness":"claude","access":"subscription","mode":"direct"}`).ID
+	mine, theirs := e.newSession(t, t.TempDir(), false), e.newSession(t, t.TempDir(), false)
 	k := keyWith(t, e, token, "asks the writer", `"policy":{"allow":[{"action":"startTurn","on":"Agent::Writer"}],"forbid":[{"action":"startTurn","on":"Session::`+mine+`"}]}`)
 	startTurnAs(t, e, k.Key, mine, writer)
 	startTurnOf(t, e, theirs, other)
@@ -261,12 +261,12 @@ func TestMakingAKeyIsCovered(t *testing.T) {
 	if len(quiet.Warnings) != 0 {
 		t.Errorf("a maker that reads no agent is told of one: %q", quiet.Warnings)
 	}
-	sess := e.newSession(t, t.TempDir(), true)
+	sess := e.newSession(t, t.TempDir(), false)
 	// Refused, it leaves the session no agent: the next first turn names one.
 	if code, raw := with(t, e, k.Key, "POST", "/api/v0/turns", `{"session":"`+sess+`","agent":"claude","prompt":"x"}`); code != http.StatusForbidden {
 		t.Errorf("before the agent exists: %d %s", code, raw)
 	}
-	id := saveCopyAgent(t, e, `{"name":"dev-a","harness":"claude","access":"subscription","mode":"copy"}`).ID
+	id := saveWorker(t, e, `{"name":"dev-a","harness":"claude","access":"subscription","mode":"direct"}`).ID
 	startTurnAs(t, e, k.Key, sess, id)
 	// createKey is decided on the name too.
 	named := keyWith(t, e, token, "names", `"policy":{"allow":[{"action":"createKey","on":"Key::ci-*"}]}`)
@@ -283,8 +283,8 @@ func TestReadingKeysAndAgents(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
-	saveCopyAgent(t, e, `{"name":"Seen","harness":"claude","access":"subscription","mode":"copy"}`)
-	saveCopyAgent(t, e, `{"name":"Hidden","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveWorker(t, e, `{"name":"Seen","harness":"claude","access":"subscription","mode":"direct"}`)
+	saveWorker(t, e, `{"name":"Hidden","harness":"claude","access":"subscription","mode":"direct"}`)
 	a := keyWith(t, e, token, "a", "")
 	b := keyWith(t, e, a.Key, "b", "")
 	k := keyWith(t, e, token, "k", `"policy":{"allow":[{"action":"listKeys"},{"action":"getKey","on":"Key::a"},{"action":"listAgents"}],"forbid":[{"action":"read","on":"Agent::Hidden"}]}`)
@@ -530,7 +530,7 @@ func pinTurn(t *testing.T, e *env, r queue.Runner, turn string) {
 func TestReadKeyReadsAndStartsNoTurn(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
-	sess := e.newSession(t, t.TempDir(), true)
+	sess := e.newSession(t, t.TempDir(), false)
 	read := keyWith(t, e, token, "reader", `"policy":{"allow":[{"action":"read"}]}`)
 	if code, raw := with(t, e, read.Key, "GET", "/api/v0/turns", ""); code != http.StatusOK {
 		t.Fatalf("the read key lists turns: %d %s", code, raw)
@@ -579,8 +579,8 @@ func TestForbiddenSessionIsNotListed(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	dir := t.TempDir()
-	s1 := e.newSession(t, dir, true)
-	s2 := e.newSession(t, dir, true)
+	s1 := e.newSession(t, dir, false)
+	s2 := e.newSession(t, dir, false)
 	k := keyWith(t, e, token, "not s1", `"policy":{"allow":[{"action":"read"}],"forbid":[{"action":"read","on":"Session::`+s1+`"}]}`)
 	code, raw := with(t, e, k.Key, "GET", "/api/v0/sessions", "")
 	if code != http.StatusOK || strings.Contains(raw, s1) || !strings.Contains(raw, s2) {
@@ -652,27 +652,23 @@ func startTurnAs(t *testing.T, e *env, who, session string, agent ids.AgentID) s
 	return st.Turn
 }
 
-// What a turn may do is its acting key's lines: a Copy agent's, made with none
-// sent, forbids permissions, so its turn makes no key; a Direct agent's makes one,
-// as before 0.7.3 (principle 28).
-func TestACopyAgentsTurnMakesNoKey(t *testing.T) {
+// What a turn may do is its acting key's lines: one that forbids permissions makes
+// no key, and one that forbids nothing makes one, as before 0.7.3 (principle 28).
+func TestATurnMakesAKeyAsItsOwnMay(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
 	jobTurnTokens(e)
-	for mode, want := range map[string]int{"copy": http.StatusForbidden, "direct": http.StatusCreated} {
-		body := `{"name":"` + mode + `","harness":"claude","access":"subscription","mode":"` + mode + `"}`
-		var agent ids.AgentID
-		if mode == "copy" {
-			agent = saveCopyAgent(t, e, body).ID // saved before Copy was retired
-		} else {
-			agent = saveAgentBody(t, e, body)
+	for name, want := range map[string]int{"held": http.StatusForbidden, "free": http.StatusCreated} {
+		policy := ""
+		if name == "held" {
+			policy = `,"policy":{"forbid":[{"action":"permissions"}]}`
 		}
-		sess := e.newSession(t, t.TempDir(), mode != "direct")
-		turn := startTurnOf(t, e, sess, agent)
-		code, raw := with(t, e, "tok_"+turn, "POST", "/api/v0/keys", `{"name":"by `+mode+`"}`)
+		agent := saveAgentBody(t, e, `{"name":"`+name+`","harness":"claude","access":"subscription","mode":"direct"`+policy+`}`)
+		turn := startTurnOf(t, e, e.newSession(t, t.TempDir(), false), agent)
+		code, raw := with(t, e, "tok_"+turn, "POST", "/api/v0/keys", `{"name":"by `+name+`"}`)
 		if code != want || want == http.StatusForbidden && !strings.Contains(raw, agentKeyID(t, e, agent)+" forbid permissions") {
-			t.Errorf("a %s turn makes a key: %d %s, want %d", mode, code, raw, want)
+			t.Errorf("a turn of %s makes a key: %d %s, want %d", name, code, raw, want)
 		}
 	}
 }
@@ -726,7 +722,7 @@ func TestPatternsStayPatterns(t *testing.T) {
 	if code, raw := with(t, e, token, "POST", "/api/v0/keys", `{"name":"wide","policy":{"allow":[{"action":"read","on":""}]}}`); code != http.StatusBadRequest || !strings.Contains(raw, "allow[0].on") {
 		t.Errorf("a key whose allow has an empty on: %d %s", code, raw)
 	}
-	id := saveCopyAgent(t, e, `{"name":"Plain","harness":"claude","access":"subscription","mode":"copy"}`).ID
+	id := saveWorker(t, e, `{"name":"Plain","harness":"claude","access":"subscription","mode":"direct"}`).ID
 	if code, raw := with(t, e, token, "PUT", "/api/v0/agents/"+string(id), `{"name":"Pl*","harness":"claude","access":"subscription"}`); code != http.StatusBadRequest {
 		t.Errorf("an agent renamed with *: %d %s", code, raw)
 	}

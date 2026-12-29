@@ -31,9 +31,6 @@ func saveAgentOf(t *testing.T, x *xproc, name, mode string) string {
 	if mode == "direct" {
 		body["box"] = "none" // a Direct agent as the upgrade leaves it
 	}
-	if body["mode"] == "copy" {
-		return x.saveCopyAgent(body) // saved before Copy was retired
-	}
 	code, raw := x.post("/api/v0/agents", body)
 	var a struct{ ID string }
 	if code != 201 || json.Unmarshal(raw, &a) != nil || a.ID == "" {
@@ -73,7 +70,7 @@ func sessionIn(t *testing.T, x *xproc, f xFolder, mode string) (session, workspa
 	}
 	if mode == "copy" {
 		// A copy left by a release before 0.7.7: Copy is retired.
-		ws.Workspace = x.copyWorkspaceOf(f.Ref, f.Machine)
+		ws.Workspace = x.directWorkspace(f)
 	} else if code, wb := x.postWorkspace(map[string]any{"folder_ref": f.Ref, "machine": f.Machine, "mode": mode}); code != 201 || json.Unmarshal(wb, &ws) != nil {
 		t.Fatalf("a %s workspace: %d %s", mode, code, wb)
 	}
@@ -179,7 +176,7 @@ func TestXProcPolicyGivesTheWallAndTheGrant(t *testing.T) {
 	x.setAgentEnv("ABTEST_FAKE_STEPS="+string(raw), `ABTEST_FAKE_STDOUT={"type":"result","session_id":"policy","result":"done"}`)
 	x.addRunner("far", t.TempDir())
 	f := x.folders()[0]
-	agents := map[string]string{"direct": saveAgentOf(t, x, "Lead", "direct"), "copy": saveAgentOf(t, x, "Builder", "copy")}
+	agents := map[string]string{"direct": saveAgentOf(t, x, "Lead", "direct"), "copy": saveAgentOf(t, x, "Builder", "direct")}
 	turns := map[string]string{}
 	for _, mode := range []string{"direct", "copy"} {
 		session, _ := sessionIn(t, x, f, mode)
@@ -450,7 +447,7 @@ func TestXProcAskAgentContinuesASession(t *testing.T) {
 		"ABTEST_FAKE_AFTER_UNTIL="+stop, "ABTEST_FAKE_AFTER_PROMPT=one", "ABTEST_FAKE_STEPS="+string(steps))
 	x.addRunner("far", t.TempDir())
 	f := x.folders()[0]
-	lead, builder := saveAgentOf(t, x, "Lead", "direct"), saveAgentOf(t, x, "Builder", "copy")
+	lead, builder := saveAgentOf(t, x, "Lead", "direct"), saveAgentOf(t, x, "Builder", "direct")
 	rootSession, rootWorkspace := sessionIn(t, x, f, "direct")
 	startAs(t, x, x.tok, rootSession, lead, "root")
 	var rep fakeReport

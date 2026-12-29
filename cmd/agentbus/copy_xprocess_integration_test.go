@@ -5,7 +5,6 @@ package main
 import (
 	"bufio"
 	"encoding/json"
-	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -17,7 +16,6 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/event"
-	"github.com/staysup/agentbus/queue"
 )
 
 // copyRunner is a runner process of a test that needs its process: to stop
@@ -93,53 +91,6 @@ func (x *xproc) turnState(turn string) string {
 		return ""
 	}
 	return st.Turn.State
-}
-
-// #95: a Copy workspace's first turn stopped making its copy when the turn
-// was stopped, and when its runner stopped. Copy is retired (0.7.7): such a
-// turn, in a Copy workspace an earlier release recorded before its first turn
-// ran, makes no copy at all. The runner holds a copy after its first file
-// (AGENTBUS_TEST_HOLD_COPY), so one begun would hold the turn working; it
-// ends failed with the words at once, and the runner's copies hold nothing.
-func TestXProcStopWhileTheCopyIsMade(t *testing.T) {
-	t.Parallel()
-	folder := t.TempDir()
-	for i := range 50 {
-		if err := os.WriteFile(filepath.Join(folder, fmt.Sprintf("f%02d.txt", i)), []byte("x\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	x := &xproc{t: t, bin: agentbusBinary(t), serverHome: t.TempDir()}
-	loginFake(t)
-	addr := x.spawn(t, "server", []string{"server", "-listen", "127.0.0.1:0", "-replay=false"},
-		append(ownEnv(t).Environ(), usedHome(t, x.serverHome)), reListening)
-	x.base, x.tok = "http://"+addr, readToken(t, x.serverHome)
-	x.setAgentEnv(`ABTEST_FAKE_STDOUT={"type":"result","session_id":"copy-stop","result":"done"}`,
-		"AGENTBUS_TEST_HOLD_COPY=1")
-	rn := x.startCopyRunner(t, "far", folder)
-	f := x.folders()[0]
-	root, path := x.folderOn(f.Machine, f.Ref)
-	left := &leftByEarlier{copies: []leftCopy{{ref: f.Ref, machine: f.Machine, folder: path, runnerRoot: root, recordOnly: true}}}
-	x.leaveAsEarlier(left)
-	code, raw := x.post("/api/v0/sessions", map[string]any{"workspace": left.copies[0].ws})
-	var sc struct{ Session string }
-	if code != 201 || json.Unmarshal(raw, &sc) != nil {
-		t.Fatalf("a session in the Copy workspace: %d %s", code, raw)
-	}
-	code, turn := x.startTurnX(map[string]any{"session": sc.Session, "agent": "claude", "prompt": "edit"})
-	if code/100 != 2 {
-		t.Fatalf("turn: %d %+v", code, turn)
-	}
-	x.waitTurnEnd(turn.Turn, "failed")
-	if _, why := x.turnOf(turn.Turn); !strings.Contains(why, queue.CopyRetired) {
-		t.Fatalf("the first turn: %q, want %q", why, queue.CopyRetired)
-	}
-	entries, _ := os.ReadDir(rn.copies())
-	for _, e := range entries {
-		if !strings.HasPrefix(e.Name(), ".") {
-			t.Fatalf("a copy was begun: %s", e.Name())
-		}
-	}
 }
 
 // entriesIn is how many entries the folder p holds, at any depth.

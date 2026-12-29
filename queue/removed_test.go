@@ -10,8 +10,7 @@ import (
 
 // A session whose runner was removed takes no more work: its queued turn
 // ends at the removal with a reason naming the machine, and a new turn of
-// it is refused with the same reason. Its apply, the folder's
-// machine's job, is left as it is (0.5.1).
+// it is refused with the same reason (0.5.1).
 func TestRemovedRunnerEndsItsSessionsWork(t *testing.T) {
 	q, c := open(t)
 	r, err := q.RegisterRunner(DefaultTeam, "studio mac", nil, HashToken(NewID("tok_")), &Capabilities{Wall: testWall(), Machine: conA})
@@ -19,7 +18,7 @@ func TestRemovedRunnerEndsItsSessionsWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := capsRunner(t, q, nil, nil)
-	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA, Isolate: true})
+	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
 	j, a, ok, _, err := q.Take(r.ID, lease, LaneInteractive)
 	if err != nil || !ok || j.ID != first.ID {
 		t.Fatalf("take: %v %v", ok, err)
@@ -28,14 +27,10 @@ func TestRemovedRunnerEndsItsSessionsWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := q.End(r.ID, a.ID, 1, Finish{Status: Finished, Session: j.Session, Result: []byte(`{"changeset":"` + hexOf('1') + `"}`),
-		Workspace: &Workspace{Kind: WorkspaceCopy, Space: j.ID}}); err != nil {
+		Workspace: ranIn(j)}); err != nil {
 		t.Fatal(err)
 	}
 	next := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Session: ids.SessionID(first.Session)})
-	ap, _, err := q.Apply(DefaultTeam, j.Turn)
-	if err != nil {
-		t.Fatalf("apply: %v", err)
-	}
 	c.add(2 * RunnerFresh) // the runner went offline; the other one is seen again
 	if _, _, ok, _, err := q.Take(other.ID, lease, LaneInteractive); err != nil || ok {
 		t.Fatalf("the other runner took a job: %v %v", ok, err)
@@ -53,9 +48,6 @@ func TestRemovedRunnerEndsItsSessionsWork(t *testing.T) {
 	}
 	if res, err := ReadResult(got.Result); err != nil || res.Refused != why || res.Status != 409 {
 		t.Fatalf("the queued turn's result %s, want the reason", got.Result)
-	}
-	if got, _ := q.Get(DefaultTeam, ap.ID); got.State != Queued {
-		t.Fatalf("the apply is %s, want it left queued", got.State)
 	}
 	var removed *RunnerRemovedError
 	if _, _, err := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Session: ids.SessionID(first.Session), Prompt: "again"}, Links{}); !errors.As(err, &removed) || err.Error() != why {
@@ -97,7 +89,7 @@ func TestRemovedRunnerEndsWorkQueuedLater(t *testing.T) {
 	}
 	fin := func(j Job) Finish {
 		return Finish{Status: Finished, Session: j.Session, Result: []byte(`{"changeset":"` + hexOf('1') + `"}`),
-			Workspace: &Workspace{Kind: WorkspaceCopy, Space: j.ID}}
+			Workspace: ranIn(j)}
 	}
 	t.Run("taken, then its lease runs out", func(t *testing.T) {
 		q, c, r, j, a := setup(t)
@@ -155,7 +147,7 @@ func TestRemovedRunnerMarksQueuedDiscardDue(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := q.End(r.ID, a.ID, 1, Finish{Status: Finished, Session: j.Session, Result: []byte(`{"changeset":"` + hexOf('1') + `"}`),
-		Workspace: &Workspace{Kind: WorkspaceCopy, Space: j.ID}}); err != nil {
+		Workspace: ranIn(j)}); err != nil {
 		t.Fatal(err)
 	}
 	d, _, err := q.Discard(DefaultTeam, ids.WorkspaceID(first.Session), conA, nil)

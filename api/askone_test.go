@@ -22,8 +22,7 @@ import (
 // does what its POST /api/v0/sessions and then POST /api/v0/turns do.
 
 // askOneEnv is scratchEnv with a token of a turn in each place an asker works:
-// tok_copy, tok_direct, tok_two (a copy of two folders), tok_scratch and
-// tok_below (a scratch below a copy).
+// tok_direct and tok_scratch.
 func askOneEnv(t *testing.T) (*env, map[string]run.Grant) {
 	t.Helper()
 	e, grants := scratchEnv(t)
@@ -35,19 +34,13 @@ func askOneEnv(t *testing.T) (*env, map[string]run.Grant) {
 		grants[tok] = asTurnOn(t, e, run.Grant{Session: session, Root: session}, "Writer", ra)
 	}
 	one, m := e.folderRef(t, namedDir(t, "one"))
-	two, _ := e.folderRef(t, namedDir(t, "two"))
 	ra = folderRunner(t, e)
 	give("tok_direct", e.makeSession(t, e.makeWorkspace(t, one, m, false)))
-	// A copy workspace of two folders that exists already: Copy is retired.
-	two2 := e.copyWorkspaceOf(t, m, event.WorkspaceFolderEntry{Name: "one", FolderRef: one}, event.WorkspaceFolderEntry{Name: "two", FolderRef: two})
-	give("tok_two", e.makeSession(t, two2))
 	code, _, raw := postTurnBody(t, e, `{"agent":"Writer","prompt":"hi"}`)
 	// The scratch's own first turn asks: a second would wait behind it.
 	top := startedOf(t, code, raw)
 	takenBy(t, e, ra, top.Turn)
 	grants["tok_scratch"] = jobs.TurnGrant(turnJob(t, e, top.Turn))
-	scratchBelowCopy(t, e, grants, "tok_below")
-	grants["tok_below"] = asTurnOn(t, e, run.Grant{Session: grants["tok_below"].Session, Root: grants["tok_below"].Root, Depth: 1}, "Writer", ra)
 	return e, grants
 }
 
@@ -176,17 +169,12 @@ func askedOf(t *testing.T, e *env, raw string) asked {
 func TestOneCallAsksAsTheTwoDo(t *testing.T) {
 	t.Parallel()
 	e, grants := askOneEnv(t)
-	// Where each ask runs, as POST /api/v0/sessions has it: the asker's own
-	// place (a copy's), a scratch of its own (from a folder or a scratch), or
-	// refused.
+	// Where each ask runs, as POST /api/v0/sessions has it: a scratch of its own.
 	where := map[string]string{
-		"tok_copy Writer": "own", "tok_copy Open": "own",
 		"tok_direct Writer": "scratch", "tok_direct Open": "scratch",
-		"tok_two Writer": "own", "tok_two Open": "own",
 		"tok_scratch Writer": "scratch", "tok_scratch Open": "scratch",
-		"tok_below Writer": "scratch", "tok_below Open": "refused",
 	}
-	for _, tok := range []string{"tok_copy", "tok_direct", "tok_two", "tok_scratch", "tok_below"} {
+	for _, tok := range []string{"tok_direct", "tok_scratch"} {
 		for _, name := range []string{"Writer", "Open"} {
 			for _, report := range []string{"done", "every", "none"} {
 				t.Run(tok+" "+name+" "+report, func(t *testing.T) {
@@ -240,7 +228,7 @@ func TestOneCallAsksAsTheTwoDo(t *testing.T) {
 func TestOneCallAskSentTwiceOpensOneSession(t *testing.T) {
 	t.Parallel()
 	e, _ := askOneEnv(t)
-	for _, tok := range []string{"tok_copy", "tok_direct", "tok_scratch"} {
+	for _, tok := range []string{"tok_direct", "tok_scratch"} {
 		before := leftNow(t, e)
 		body := `{"agent":"Writer","prompt":"help","idempotency_key":"k-twice"}`
 		var wg sync.WaitGroup
@@ -317,9 +305,7 @@ func TestOneCallAskNeedsWhatTheTwoNeed(t *testing.T) {
 		forbid string
 		folder int
 	}{
-		// Its folder ask made a new copy, which Copy's retirement refuses
-		// (0.7.7): it needed no createSession, and needs none to be refused.
-		"createSession": {`{"action":"createSession"}`, http.StatusGone},
+		"createSession": {`{"action":"createSession"}`, http.StatusAccepted},
 		"startTurn":     {`{"action":"startTurn","on":"Agent::Writer"}`, http.StatusForbidden},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -327,10 +313,11 @@ func TestOneCallAskNeedsWhatTheTwoNeed(t *testing.T) {
 			e := newJobsEnv(t)
 			withAgents(t, e)
 			jobTurnTokens(e)
-			saveCopyAgent(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`)
-			lead := saveCopyAgent(t, e, `{"name":"Lead","harness":"claude","access":"subscription","mode":"copy","policy":{"forbid":[`+c.forbid+`]}}`).ID
+			saveWorker(t, e, `{"name":"Writer","harness":"claude","access":"subscription","mode":"direct"}`)
+			lead := saveWorker(t, e, `{"name":"Lead","harness":"claude","access":"subscription","mode":"direct","policy":{"forbid":[`+c.forbid+`]}}`).ID
 			ref, m := e.folderRef(t, namedDir(t, "held"))
-			tok := "tok_" + startTurnOf(t, e, e.makeSession(t, e.makeWorkspace(t, ref, m, true)), lead)
+			tok := "tok_" + startTurnOf(t, e, e.makeSession(t, e.makeWorkspace(t, ref, m, false)), lead)
+			takenBy(t, e, folderRunner(t, e), strings.TrimPrefix(tok, "tok_")) // its machine is known
 			before := leftNow(t, e)
 			twoCode, two := askTwo(t, e, tok, agentIDOf(t, e, "Writer"), "done")
 			if name == "startTurn" {

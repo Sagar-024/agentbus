@@ -12,13 +12,13 @@ import (
 )
 
 // Copy is retired (0.7.7). An agent saved in Copy mode is never made direct
-// for it: with no folder it works in a scratch of its own, as before; in a copy
-// that exists an ask opens in that copy, as before; and where it would need a
-// new copy, a session on a folder of its own or one beside an asker that works
-// in the folder as it is, it is refused before anything is made.
+// for it: with no folder it works in a scratch of its own, as before; and on a
+// folder, a session of its own or one beside an asker that works in the folder as
+// it is, it is refused before anything is made.
 func TestASavedCopyAgentGoesOnWithoutANewCopy(t *testing.T) {
 	t.Parallel()
-	x := newTimerEnv(t) // Writer is saved in Copy mode; Open is direct, with no box
+	x := newTimerEnv(t)
+	x.copyAgent(t, agentIDOf(t, x.env, "Writer"), nil) // Open is direct, with no box
 	ref, m := x.folderRef(t, namedDir(t, "held"))
 	workspaces := func() int { return countKindAPI(t, x.env, event.WorkspaceCreated) }
 
@@ -51,26 +51,6 @@ func TestASavedCopyAgentGoesOnWithoutANewCopy(t *testing.T) {
 		}
 	})
 
-	t.Run("asked from a copy that exists, in that copy", func(t *testing.T) {
-		inCopy := x.makeSession(t, x.makeWorkspace(t, ref, m, true))
-		code, st, raw := postTurnBody(t, x.env, fmt.Sprintf(`{"session":%q,"agent":"Writer","prompt":"hi"}`, inCopy))
-		if code != http.StatusAccepted {
-			t.Fatalf("%d %s", code, raw)
-		}
-		before := workspaces()
-		code, raw = with(t, x.env, "tok_"+st.Turn, "POST", "/api/v0/turns", `{"agent":"Writer","prompt":"below"}`)
-		var asked Started
-		if code != http.StatusAccepted || decodeInto(raw, &asked) != nil {
-			t.Fatalf("the ask: %d %s", code, raw)
-		}
-		if a, b := turnJob(t, x.env, asked.Turn).Spec, turnJob(t, x.env, st.Turn).Spec; a.Workspace != b.Workspace || !a.Isolate {
-			t.Fatalf("the asked turn is in %s (isolate %v), want the asker's copy %s", a.Workspace, a.Isolate, b.Workspace)
-		}
-		if workspaces() != before {
-			t.Fatal("the ask made a workspace")
-		}
-	})
-
 	t.Run("asked beside a turn in the folder as it is, refused", func(t *testing.T) {
 		direct := x.makeSession(t, x.makeWorkspace(t, ref, m, false))
 		code, st, raw := postTurnBody(t, x.env, fmt.Sprintf(`{"session":%q,"agent":"Open","prompt":"hi"}`, direct))
@@ -97,11 +77,13 @@ func TestASavedCopyAgentGoesOnWithoutANewCopy(t *testing.T) {
 // A step of an automation's run asks in the asking turn's place. An agent
 // saved in Copy mode that a step asks beside a turn in the folder as it is
 // would need a new copy of its folders: the step fails with the words, and
-// nothing is made. Beside a turn in a copy that exists it opens in that copy;
-// from an API key, in a scratch of its own.
+// nothing is made. From an API key it runs in a scratch of its own.
 func TestAStepOfACopyAgentMakesNoCopy(t *testing.T) {
 	t.Parallel()
-	x := newAutoEnv(t) // Scout and Steward are saved in Copy mode
+	x := newAutoEnv(t)
+	for _, name := range []string{"Scout", "Steward"} {
+		x.copyAgent(t, agentIDOf(t, x.env, name), nil)
+	}
 	x.add(t, gapScan)
 	saveAgent(t, x.env, "POST", "/api/v0/agents", `{"name":"Lead","harness":"claude","access":"subscription","mode":"direct","box":"none"}`)
 	ref, m := x.folderRef(t, namedDir(t, "held"))
@@ -120,19 +102,6 @@ func TestAStepOfACopyAgentMakesNoCopy(t *testing.T) {
 		}
 		if len(x.stepJobs(t, run, "scan")) != 0 || workspaces() != before {
 			t.Fatalf("the refused step made a turn or a workspace")
-		}
-	})
-
-	t.Run("beside a turn in a copy that exists", func(t *testing.T) {
-		st := x.copyTurn(t, ref, m)
-		before := workspaces()
-		run := x.run(t, "tok_"+st.Turn, "gap_scan", `{}`)
-		j := x.theTurn(t, run, "scan")
-		if j.Spec.Workspace != turnJob(t, x.env, st.Turn).Spec.Workspace || !j.Spec.Isolate {
-			t.Fatalf("the step's turn is in %s, want the asker's copy", j.Spec.Workspace)
-		}
-		if workspaces() != before {
-			t.Fatal("the step made a workspace")
 		}
 	})
 

@@ -8,22 +8,18 @@ package runner
 //   - tight, under 15% of the disk or 20 GB free, whichever is less: it
 //     clears what rebuilds itself, in this order, until free space is back
 //     above the tight mark plus 5% of the disk: what no live turn holds in
-//     its folder of turns' temp folders, the temps of copies with no
-//     running job, each under its copy's job lock (holdCopy), then the
-//     caches of agents with no running turn (cache.go), least recently used
-//     first, then its blob cache past its grace,
+//     its folder of turns' temp folders, then the caches of agents with no
+//     running turn (cache.go), least recently used first,
 //     then its store's free pages while it runs no job, then its rotated
 //     service logs, oldest first, never one it writes now (his word,
 //     2026-12-21). A session's run log is never cleared to make room: it
 //     is not rebuildable, and goes by its age alone (lifecycle.go);
 //   - full, under 5% of the disk or 5 GB, whichever is less: as tight, and
 //     its report says taking is false, so control hands it no new turn.
-//     Turns already running carry on; apply, discard, update, close,
-//     put-away and commands still run.
+//     Turns already running carry on, and so does an apply.
 //
-// A copy's own files, and so its unapplied work, stay whole: only its temps
-// go, and the next turn there makes them again, as an agent's next turn makes
-// its cache. Homes, the record,
+// An agent's next turn makes its cache again. A copy a release before 0.7.7
+// left, homes, the record,
 // and anything outside the runner's folder are never touched; what else uses
 // the disk is reported as outside_bytes. The runner logs each thing it
 // cleared and reports the bytes (freed_bytes). Control only reads the
@@ -165,34 +161,16 @@ func (r *Runner) makeRoom(ctx context.Context, d diskReading) diskReading {
 		candidate
 		at time.Time
 	}
-	var temps, caches []usedAt
-	if wd := r.cfg.Workdir; wd != "" {
-		parts := r.rebuildable(wd)
-		used := r.lastUsed(isolation.Parts(wd), parts)
-		for _, p := range parts {
-			if p.Kind == isolation.PartTemp {
-				temps = append(temps, usedAt{candidate{kind: queue.StorageTemps, why: whyTight, part: p}, used[p.Key]})
-			} else {
-				caches = append(caches, usedAt{candidate{kind: queue.StorageCaches, why: whyTight, part: p}, used[p.Key]})
-			}
-		}
-	}
+	var caches []usedAt
 	for _, key := range isolation.AgentCaches(r.cfg.Caches) {
 		caches = append(caches, usedAt{candidate{kind: queue.StorageCaches, why: whyTight, cache: key}, r.cacheUsedAt(key)})
 	}
-	for _, g := range [][]usedAt{temps, caches} {
-		slices.SortStableFunc(g, func(a, b usedAt) int { return a.at.Compare(b.at) })
-		for _, c := range g {
-			if ctx.Err() != nil || enough() {
-				return r.roomMade(d, cleared)
-			}
-			if n, ok := r.reclaimDisk(ctx, c.candidate); ok {
-				cleared += n
-			}
+	slices.SortStableFunc(caches, func(a, b usedAt) int { return a.at.Compare(b.at) })
+	for _, c := range caches {
+		if ctx.Err() != nil || enough() {
+			return r.roomMade(d, cleared)
 		}
-	}
-	if s := r.cfg.Storage; s.SweepBlobCache != nil && ctx.Err() == nil && !enough() {
-		if n, ok := r.reclaimDisk(ctx, candidate{kind: queue.StorageBlobCache, why: whyTight}); ok {
+		if n, ok := r.reclaimDisk(ctx, c.candidate); ok {
 			cleared += n
 		}
 	}
@@ -312,7 +290,7 @@ func whyOf(d diskReading) string {
 	switch d.state {
 	case queue.DiskFull:
 		return "disk: " + gb(d.free) + " free, under the full mark of " + gb(d.fullMark) +
-			": the runner asks for no new turns and clears what rebuilds itself; running turns, apply, discard and put-away carry on"
+			": the runner asks for no new turns and clears what rebuilds itself; running turns and applies carry on"
 	case queue.DiskTight:
 		return "disk: " + gb(d.free) + " free, under the tight mark of " + gb(d.tightMark) +
 			": the runner clears what rebuilds itself and takes turns"

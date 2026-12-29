@@ -59,9 +59,9 @@ func TestCreateRefusesATurnBeyondItsAgentsMode(t *testing.T) {
 	if err := q.db.QueryRow(`SELECT COUNT(*) FROM jobs`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("%d jobs made (%v), want none", n, err)
 	}
-	j, _, err := q.Create(DefaultTeam, KindTurn, "k2", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Isolate: true, Prompt: "hi", AgentMode: ModeDirect}, Links{})
-	if err != nil || j.Spec.AgentMode != ModeDirect || TurnMode(j.Kind, j.Spec) != ModeCopy {
-		t.Fatalf("a Direct agent's turn in a copy: %v, mode %q, want made, in Copy", err, TurnMode(j.Kind, j.Spec))
+	j, _, err := q.Create(DefaultTeam, KindTurn, "k2", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi", AgentMode: ModeDirect}, Links{})
+	if err != nil || j.Spec.AgentMode != ModeDirect || TurnMode(j.Kind, j.Spec) != ModeDirect {
+		t.Fatalf("a Direct agent's turn in a folder: %v, mode %q, want made, in Direct", err, TurnMode(j.Kind, j.Spec))
 	}
 	if j.Spec.asked().AgentMode != "" {
 		t.Error("the agent's mode is part of the request's hash")
@@ -87,8 +87,7 @@ func TestDeliveryIsHeldToTheAgentsMode(t *testing.T) {
 	q, _ := open(t)
 	r := runner(t, q, 5)
 	parent := job(t, q, "") // a session in a folder used as it is
-	worker, _, err := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "claude", AgentID: "a_copy", AgentMode: ModeCopy,
-		Folder: "/x", Isolate: true, Prompt: "work"}, Links{})
+	worker, err := oldJob(q, Spec{Harness: "claude", AgentID: "a_copy", AgentMode: ModeCopy, Folder: "/x", Isolate: true, Prompt: "work"}, Links{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,8 +126,7 @@ func TestDeliveryAgentReaderSeesTheReceivingWorkspace(t *testing.T) {
 	q, _ := open(t)
 	r := runner(t, q, 5)
 	parent := job(t, q, "") // the receiving session: a folder used as it is
-	worker, _, err := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "claude", AgentID: "a_copy", AgentMode: ModeCopy,
-		Folder: "/x", Isolate: true, Prompt: "work"}, Links{})
+	worker, err := oldJob(q, Spec{Harness: "claude", AgentID: "a_copy", AgentMode: ModeCopy, Folder: "/x", Isolate: true, Prompt: "work"}, Links{})
 	if err != nil {
 		t.Fatal(err)
 	}

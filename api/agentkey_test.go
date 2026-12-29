@@ -25,7 +25,7 @@ func TestWorkspaceRetryIsAnsweredByItsKey(t *testing.T) {
 	ref, machine := e.folderRef(t, t.TempDir())
 	withAgents(t, e)
 	lead := saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Lead","harness":"claude","access":"subscription","mode":"direct","box":"none"}`)
-	worker := saveCopyAgent(t, e, `{"name":"Worker","harness":"claude","access":"subscription","mode":"copy"}`)
+	worker := saveWorker(t, e, `{"name":"Worker","harness":"claude","access":"subscription","mode":"direct"}`)
 	post := func(body string) (int, string) {
 		t.Helper()
 		resp, raw := do(t, e.req(t, "POST", "/api/v0/workspaces", strings.NewReader(body)))

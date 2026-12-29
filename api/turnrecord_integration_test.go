@@ -29,7 +29,7 @@ func TestTurnRecordBothHalves(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sess := e.newSession(t, folder, true)
+	sess := e.newSession(t, folder, false)
 	turn := startTurn(t, e, `{"session":"`+sess+`","agent":"claude","prompt":"edit1"}`)
 	waitEnded(t, e, turn.Turn)
 
@@ -63,21 +63,9 @@ func TestTurnRecordBothHalves(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &rec); err != nil {
 		t.Fatal(err)
 	}
-	// Machine half, files first: the turn's real changeset (3 files, isolated).
-	if len(rec.Files) != 3 {
+	// Machine half: a turn in the folder as it is records no files.
+	if len(rec.Files) != 0 {
 		t.Fatalf("files %+v", rec.Files)
-	}
-	paths := map[string]bool{}
-	for _, f := range rec.Files {
-		paths[f.Path] = true
-		if f.Diff != nil || f.Content != nil {
-			t.Errorf("record should not embed per-file diffs: %s", f.Path)
-		}
-	}
-	for _, p := range []string{"a.txt", "b.txt", "gone.txt"} {
-		if !paths[p] {
-			t.Errorf("changeset missing %s", p)
-		}
 	}
 	// Then the commands it ran, with their output.
 	if len(rec.Commands) != 2 || rec.Commands[0].Line != "echo hi" || rec.Commands[0].Output != "hi\n" ||
@@ -101,7 +89,7 @@ func TestTurnRecordRunningState(t *testing.T) {
 	t.Parallel()
 	perm := filepath.Join(t.TempDir(), settings.PolicyFile)
 	e, dir := diffEnv(t, perm)
-	sess := e.newSession(t, t.TempDir(), true)
+	sess := e.newSession(t, t.TempDir(), false)
 	turn := startTurn(t, e, `{"session":"`+sess+`","agent":"claude","prompt":"hold"}`)
 	tokenOf(t, dir, "hold") // the turn is running, paused in its copy
 	defer release(dir, "hold")

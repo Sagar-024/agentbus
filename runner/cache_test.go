@@ -39,12 +39,11 @@ func cacheRunner(t *testing.T, at time.Time, keys ...string) *Runner {
 func (r *Runner) built(key string) string { return filepath.Join(r.cfg.Caches, key, buildFile) }
 
 // Every boxed turn that acts with one key gets one cache, whatever its session
-// and wherever it works: in a copy, in a folder, in scratch, and a command the
+// and wherever it works: in a folder, in scratch, and a command the
 // agent hands over, which runs as no agent. Another key's turn gets another,
 // and a turn with no box none.
 func TestOneCacheForEachAgent(t *testing.T) {
 	r := cacheRunner(t, time.Now())
-	copied := &queue.Workspace{Kind: queue.WorkspaceCopy}
 	folder := &queue.Workspace{Kind: queue.WorkspaceFolder}
 	mine := filepath.Join(r.cfg.Caches, cacheKey)
 	for _, c := range []struct {
@@ -53,8 +52,6 @@ func TestOneCacheForEachAgent(t *testing.T) {
 		ws   *queue.Workspace
 		want string
 	}{
-		{"copy", queue.Spec{Session: "s_1", AgentID: "a_1", AgentKey: cacheKey, Workspace: "ws_1", Isolate: true}, copied, mine},
-		{"another copy", queue.Spec{Session: "s_2", AgentID: "a_1", AgentKey: cacheKey, Workspace: "ws_2", Isolate: true}, copied, mine},
 		{"folder", queue.Spec{Session: "s_3", AgentID: "a_1", AgentKey: cacheKey, FolderRef: "fld_1"}, folder, mine},
 		{"scratch", queue.Spec{Session: "s_4", AgentID: "a_1", AgentKey: cacheKey, Scratch: "s_4"}, nil, mine},
 		{"its command", queue.Spec{Session: "s_5", Harness: "shell", AgentID: "shell", AgentKey: cacheKey, Scratch: "s_4"}, nil, mine},
@@ -116,14 +113,12 @@ func TestAgentCacheUsedSinceItWasPicked(t *testing.T) {
 	}
 }
 
-// On a tight disk the caches go least recently used first, one an older runner
-// left with a copy among them, and the one a turn uses stays.
+// On a tight disk the caches go least recently used first, and the one a turn
+// uses stays.
 func TestMakeRoomClearsAgentCaches(t *testing.T) {
 	now := time.Now()
 	r := cacheRunner(t, now, cacheKey, otherKey, thirdKey)
 	ageAll(t, now.Add(-3*time.Hour), filepath.Join(r.cfg.Caches, cacheKey))
-	const ws = "ws_0123456789abcdef"
-	copyAt(t, r.cfg.Workdir, ws, now.Add(-2*time.Hour))
 	ageAll(t, now.Add(-time.Hour), filepath.Join(r.cfg.Caches, otherKey))
 	if !r.cacheUse.use(context.Background(), nil, thirdKey) {
 		t.Fatal("the turn could not use its cache")
@@ -136,7 +131,7 @@ func TestMakeRoomClearsAgentCaches(t *testing.T) {
 		}
 	}
 	r.makeRoom(context.Background(), r.readDisk())
-	if want := []string{"cache=" + cacheKey, "copy=" + ws, "cache=" + otherKey}; !slices.Equal(order, want) {
+	if want := []string{"cache=" + cacheKey, "cache=" + otherKey}; !slices.Equal(order, want) {
 		t.Errorf("cleared %v, want %v", order, want)
 	}
 	if !isThere(r.built(thirdKey)) {

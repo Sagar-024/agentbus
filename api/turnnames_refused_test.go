@@ -53,9 +53,9 @@ func leftNothingAs(t *testing.T, e *env, name string, before left, k queue.Asked
 	}
 }
 
-// turnTokens is a jobs env with saved agents, a folder held with a Copy
-// turn's token in a copy of it, and the Copier agent.
-func turnTokens(t *testing.T) (e *env, held, copySess string) {
+// turnTokens is a jobs env with saved agents, a folder held with the token of a
+// turn at work in it, and the Copier agent.
+func turnTokens(t *testing.T) (e *env, held, sess string) {
 	t.Helper()
 	e = newJobsEnv(t)
 	withAgents(t, e)
@@ -64,14 +64,14 @@ func turnTokens(t *testing.T) (e *env, held, copySess string) {
 	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"direct"}`)
 	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Other","harness":"claude","access":"subscription","mode":"direct"}`)
 	held, m := e.folderRef(t, namedDir(t, "held"))
-	copySess = e.makeSession(t, e.makeWorkspace(t, held, m, true))
-	grants["tok_copy"] = run.Grant{Session: copySess, Turn: "t_copy", Root: copySess}
-	return e, held, copySess
+	sess = e.makeSession(t, e.makeWorkspace(t, held, m, false))
+	grants["tok_direct"] = asTurnOn(t, e, run.Grant{Session: sess, Root: sess}, "Copier", folderRunner(t, e))
+	return e, held, sess
 }
 
-// tokenKey is key as tok_copy sends it, in its session's scope (turnScope).
-func tokenKey(copySess, key string) queue.Asked {
-	return queue.Asked{Key: key, Scope: "session/" + copySess}
+// tokenKey is key as tok_direct sends it, in its session's scope (turnScope).
+func tokenKey(sess, key string) queue.Asked {
+	return queue.Asked{Key: key, Scope: "session/" + sess}
 }
 
 // A turn token's shell line refused by its own checks (403) leaves nothing.
@@ -79,12 +79,12 @@ func TestOneCallFirstTurnShellRefusalLeavesNothing(t *testing.T) {
 	t.Parallel()
 	e, _, cs := turnTokens(t)
 	before := leftNow(t, e)
-	code, raw := callAs(t, e, "tok_copy", "POST", "/api/v0/turns", `{"agent":"shell","prompt":"echo hi","idempotency_key":"k-shell"}`)
+	code, raw := callAs(t, e, "tok_direct", "POST", "/api/v0/turns", `{"agent":"shell","prompt":"echo hi","idempotency_key":"k-shell"}`)
 	if code != http.StatusForbidden {
 		t.Fatalf("a shell line the turn may not send: %d %s", code, raw)
 	}
 	leftNothingAs(t, e, "shell", before, tokenKey(cs, "k-shell"))
-	code, raw = callAs(t, e, "tok_copy", "POST", "/api/v0/turns", `{"agent":"Copier","prompt":"hi","idempotency_key":"k-shell"}`)
+	code, raw = callAs(t, e, "tok_direct", "POST", "/api/v0/turns", `{"agent":"Copier","prompt":"hi","idempotency_key":"k-shell"}`)
 	if code != http.StatusAccepted {
 		t.Fatalf("the key again, with other fields: %d %s", code, raw)
 	}
@@ -124,7 +124,7 @@ func TestOneCallFirstTurnKeyUsedLeavesNothing(t *testing.T) {
 	withAgents(t, e)
 	ag := saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"direct"}`)
 	ref, m := e.folderRef(t, namedDir(t, "solo"))
-	s := e.makeSession(t, e.makeWorkspace(t, ref, m, true))
+	s := e.makeSession(t, e.makeWorkspace(t, ref, m, false))
 	first := fmt.Sprintf(`{"session":%q,"agent":%q,"prompt":"a","idempotency_key":"k-used"}`, s, ag.ID)
 	code, own, raw := postTurnBody(t, e, first)
 	if code != http.StatusAccepted {
@@ -210,11 +210,9 @@ func TestOneCallFirstTurnFaultLeavesAHarmlessSession(t *testing.T) {
 		}
 		return nil
 	}
-	// In the asker's copy, as an ask from a copy opens (no new copy: Copy is
-	// retired).
 	const body = `{"agent":"Copier","prompt":"hi","idempotency_key":"k-fault"}`
 	before := leftNow(t, e)
-	code, raw := callAs(t, e, "tok_copy", "POST", "/api/v0/turns", body)
+	code, raw := callAs(t, e, "tok_direct", "POST", "/api/v0/turns", body)
 	if code != http.StatusInternalServerError {
 		t.Fatalf("a failed job write: %d %s, want 500", code, raw)
 	}
@@ -233,13 +231,13 @@ func TestOneCallFirstTurnFaultLeavesAHarmlessSession(t *testing.T) {
 	}
 
 	fail.Store(false)
-	code, raw = callAs(t, e, "tok_copy", "POST", "/api/v0/turns", body)
+	code, raw = callAs(t, e, "tok_direct", "POST", "/api/v0/turns", body)
 	var st Started
 	if code != http.StatusAccepted || decodeInto(raw, &st) != nil || st.Session != session || st.Existing {
 		t.Fatalf("the request again: %d %s, want its turn in session %s", code, raw, session)
 	}
 	if now := leftNow(t, e); now.sessions != before.sessions+1 || now.workspaces != before.workspaces || now.ons != before.ons+1 {
-		t.Fatalf("after the retry: %+v from %+v, want one session in the asker's workspace and one on", now, before)
+		t.Fatalf("after the retry: %+v from %+v, want one session and one on", now, before)
 	}
 }
 

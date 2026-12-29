@@ -37,11 +37,8 @@ import (
 	"testing"
 
 	"github.com/staysup/agentbus/event"
-	"github.com/staysup/agentbus/folders"
 	"github.com/staysup/agentbus/testchild"
 	"github.com/staysup/agentbus/testwait"
-
-	"github.com/staysup/agentbus/isolation"
 )
 
 // agentbusBinary builds the real agentbus binary once per test run and returns
@@ -544,22 +541,6 @@ type xFolder struct {
 	Method string `json:"method"`
 }
 
-// needsCopy skips t at once when a new copy of f, made as its runner reports
-// (Method), does not offer what t needs: asked of the backend that makes it
-// (isolation.OffersOf), never found by a wait that does not end. On Linux, a
-// runner in its own namespace makes overlay copies, which offer no Update
-// and are not made file by file.
-func needsCopy(t *testing.T, f xFolder, what string, offered func(isolation.Offered) bool) {
-	t.Helper()
-	o, ok := isolation.OffersOf(f.Method)
-	if !ok {
-		t.Fatalf("the runner reports copy method %q for its folder, which no backend makes", f.Method)
-	}
-	if !offered(o) {
-		t.Skipf("a new copy here is made by %s, which does not offer %s", f.Method, what)
-	}
-}
-
 func (x *xproc) folders() []xFolder {
 	x.t.Helper()
 	code, b := x.get("/api/v0/folders")
@@ -601,9 +582,7 @@ type turnStart struct {
 func (x *xproc) startTurnX(body map[string]any) (int, turnStart) {
 	x.t.Helper()
 	if body["session"] == nil && (body["folder_ref"] != nil || body["folder"] != nil) {
-		// Copy is retired (0.7.7): a first turn works in the folder itself,
-		// and one that asks for a copy works in one that exists already
-		// (existingCopy).
+		// A first turn works in the folder itself.
 		wsBody := map[string]any{"mode": "direct"}
 		if v, ok := body["isolate"].(bool); ok {
 			wsBody["mode"] = modeWord(v)
@@ -613,53 +592,15 @@ func (x *xproc) startTurnX(body map[string]any) (int, turnStart) {
 				wsBody[to] = v
 			}
 		}
-		copied := wsBody["mode"] == "copy"
-		wsBody["mode"] = "direct"
 		var ws struct {
 			Workspace string `json:"workspace"`
 		}
-		if copied {
-			// The copy is left by the test's own hand, as an earlier release
-			// left it: nothing is asked of control with the caller's key.
-			ref, _ := wsBody["folder_ref"].(string)
-			if p, ok := wsBody["folder"].(string); ok && ref == "" {
-				ref = folders.Ref(p)
-			}
-			machine, _ := wsBody["machine"].(string)
-			if machine == "" {
-				for _, f := range x.folders() {
-					if f.Ref == ref {
-						machine = f.Machine
-					}
-				}
-			}
-			if machine == "" {
-				// A path control resolves its own way: its direct
-				// workspace names the folder.
-				code, wb := x.postWorkspace(wsBody)
-				if code/100 != 2 {
-					return code, turnStart{}
-				}
-				json.Unmarshal(wb, &ws)
-				ws.Workspace = x.existingCopy(ws.Workspace)
-			} else {
-				ws.Workspace = x.copyWorkspaceOf(ref, machine)
-			}
-		} else {
-			code, wb := x.postWorkspace(wsBody)
-			if code/100 != 2 {
-				return code, turnStart{}
-			}
-			json.Unmarshal(wb, &ws)
+		code, wb := x.postWorkspace(wsBody)
+		if code/100 != 2 {
+			return code, turnStart{}
 		}
-		// A session in a copy left by the test's hand is opened by the
-		// person, as the copy was made: the caller's key asks the turn.
-		opener := x.tok
-		if copied {
-			x.tok = readToken(x.t, x.serverHome)
-		}
+		json.Unmarshal(wb, &ws)
 		code, sb := x.post("/api/v0/sessions", map[string]any{"workspace": ws.Workspace})
-		x.tok = opener
 		if code/100 != 2 {
 			return code, turnStart{}
 		}

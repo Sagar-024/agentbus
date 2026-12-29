@@ -20,7 +20,7 @@ func copyTurn(t *testing.T, q *Queue, r Runner, ws, ref string, isolate bool) Jo
 // copyTurnAt is copyTurn, with its attempt.
 func copyTurnAt(t *testing.T, q *Queue, r Runner, ws, ref string, isolate bool) (Job, Attempt) {
 	t.Helper()
-	j, _, err := q.Create(DefaultTeam, KindTurn, "k-"+ws, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: ref,
+	j, err := oldJob(q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: ref,
 		Isolate: isolate, Workspace: ids.WorkspaceID(ws), Prompt: "hi"}, Links{})
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestFolderMovedNotesOtherCopies(t *testing.T) {
 // severalTurn is a running turn in workspace ws's copy of several folders.
 func severalTurn(t *testing.T, q *Queue, r Runner, ws string, places ...workspace.Place) Job {
 	t.Helper()
-	j, _, err := q.Create(DefaultTeam, KindTurn, "k-"+ws, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folders: places,
+	j, err := oldJob(q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folders: places,
 		Isolate: true, Workspace: ids.WorkspaceID(ws), Prompt: "hi"}, Links{})
 	if err != nil {
 		t.Fatal(err)

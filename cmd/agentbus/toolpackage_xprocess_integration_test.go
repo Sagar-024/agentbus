@@ -23,9 +23,9 @@ func TestXProcAskAgentIsAPackage(t *testing.T) {
 	x.setAgentEnv("ABTEST_FAKE_OUT="+report, "ABTEST_FAKE_WAIT="+gate, "ABTEST_FAKE_WAIT_PROMPT=root",
 		`ABTEST_FAKE_STDOUT={"type":"result","subtype":"success","result":"done","session_id":"fake-resume-1"}`)
 	x.addRunner("far", t.TempDir())
-	lead := saveAgentOf(t, x, "Lead", "copy")
-	saveAgentOf(t, x, "Helper", "copy")
-	session, _ := sessionIn(t, x, x.folders()[0], "copy")
+	lead := saveAgentOf(t, x, "Lead", "direct")
+	saveAgentOf(t, x, "Helper", "direct")
+	session, _ := sessionIn(t, x, x.folders()[0], "direct")
 	startAs(t, x, x.tok, session, lead, "root")
 	var rep fakeReport
 	waitFor(t, "the asking turn's token", func() bool {

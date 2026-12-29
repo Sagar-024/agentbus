@@ -26,7 +26,7 @@ func onFor(t *testing.T, q *Queue, child Job, l Links) {
 }
 
 func askTurn(q *Queue, l Links, key string) (Job, error) {
-	j, _, err := q.CreateTurnLinked(DefaultTeam, key, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Isolate: true, Prompt: "hi"}, l, nil)
+	j, _, err := q.CreateTurnLinked(DefaultTeam, key, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi"}, l, nil)
 	return j, err
 }
 
@@ -379,7 +379,7 @@ func TestSessionFolderOfARepo(t *testing.T) {
 func TestDeliverToALostSession(t *testing.T) {
 	q, c := open(t)
 	r := runner(t, q, 5)
-	parent, _, err := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi", Isolate: true}, Links{})
+	parent, _, err := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi"}, Links{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -156,7 +156,7 @@ func tokenTree(t *testing.T) (e *env, grants map[string]run.Grant, childSess str
 	e.api.cfg.RunnerTokens = fakeTurns(e.store, grants)
 	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"direct"}`)
 	held, m := e.folderRef(t, namedDir(t, "held"))
-	p := e.makeSession(t, e.makeWorkspace(t, held, m, true))
+	p := e.makeSession(t, e.makeWorkspace(t, held, m, false))
 	grants["tok_p"] = asTurn(t, e, run.Grant{Session: p, Root: p, Policy: policy.Of(policy.Direct)}, "Copier")
 	code, raw := callAs(t, e, "tok_p", "POST", "/api/v0/turns", `{"agent":"Copier","folder":"held","prompt":"open","idempotency_key":"k-open"}`)
 	var st Started

@@ -33,8 +33,8 @@ func TestXProcPolicyDecidesKeysAndTurns(t *testing.T) {
 	x.setAgentEnv("ABTEST_FAKE_STEPS="+string(steps), `ABTEST_FAKE_STDOUT={"type":"result","session_id":"keys","result":"done"}`)
 	x.addRunner("far", t.TempDir())
 	f := x.folders()[0]
-	session, _ := sessionIn(t, x, f, "copy")
-	agent := saveAgentOf(t, x, "Builder", "copy")
+	session, _ := sessionIn(t, x, f, "direct")
+	agent := saveAgentOf(t, x, "Builder", "direct")
 	key := keyOfAgent(t, x, agent) // made with the lines of a copy agent
 
 	code, raw := x.post("/api/v0/keys", map[string]any{"name": "reader", "policy": map[string]any{"allow": []any{map[string]any{"action": "read"}}}})

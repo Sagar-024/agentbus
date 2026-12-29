@@ -90,7 +90,7 @@ func TestXProcModeReachesTheRemoteTurn(t *testing.T) {
 		})
 	}
 
-	copier, lead := saveAgentOf(t, x, "Copier", "copy"), saveAgentOf(t, x, "Lead", "direct")
+	copier, lead := saveAgentOf(t, x, "Copier", "direct"), saveAgentOf(t, x, "Lead", "direct")
 	copySession, copyWS, copyTok := turn(copier, true)
 	line := keyOfAgent(t, x, copier) + " forbid applyWorkspace"
 	if code, out := as(copyTok, "POST", "/api/v0/workspaces/"+copyWS+"/apply"); code != 403 || !strings.Contains(out, line) {

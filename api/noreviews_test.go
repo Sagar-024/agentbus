@@ -21,7 +21,7 @@ func TestASessionThatSendsReviewsIsRefused(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	ref, machine := e.folderRef(t, t.TempDir())
-	ws := e.makeWorkspace(t, ref, machine, true)
+	ws := e.makeWorkspace(t, ref, machine, false)
 	before := sessionsCreated(t, e.store)
 	for _, body := range []string{
 		`{"workspace":"` + ws + `","reviews":"t_0000000000000001"}`,

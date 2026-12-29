@@ -27,7 +27,7 @@ func newTimerEnv(t *testing.T) *timerEnv {
 	x.env = newJobsEnvAt(t, func() time.Time { return x.at })
 	withAgents(t, x.env)
 	jobTurnTokens(x.env)
-	saveCopyAgent(t, x.env, `{"name":"Writer","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveWorker(t, x.env, `{"name":"Writer","harness":"claude","access":"subscription","mode":"direct"}`)
 	saveAgent(t, x.env, "POST", "/api/v0/agents", `{"name":"Open","harness":"claude","access":"subscription","mode":"direct","box":"none"}`)
 	return x
 }
@@ -343,106 +343,6 @@ func TestATimerWhoseAgentIsGone(t *testing.T) {
 	}
 }
 
-// A timer a turn in a copy makes reaches no further than the turn's own asks:
-// no session but its key's, no folder but its own, no agent that works in
-// a folder as it is or without a box. What it may make starts as the key's own
-// turn, not as that turn's ask: the turn hears nothing.
-func TestATimerOfACopyTurnStaysInItsReach(t *testing.T) {
-	t.Parallel()
-	x := newTimerEnv(t)
-	own, m := x.folderRef(t, namedDir(t, "own"))
-	other, _ := x.folderRef(t, namedDir(t, "other"))
-	person := x.makeSession(t, x.makeWorkspace(t, other, m, true))
-	inCopy := x.makeSession(t, x.makeWorkspace(t, own, m, true))
-	code, st, raw := postTurnBody(t, x.env, fmt.Sprintf(`{"session":%q,"agent":"Writer","prompt":"hi"}`, inCopy))
-	if code != http.StatusAccepted {
-		t.Fatalf("%d %s", code, raw)
-	}
-	tok := "tok_" + st.Turn
-	key := turnJob(t, x.env, st.Turn).Spec.AgentKey
-	timer := func(turn string) string { return `{"every":"1h","key":"` + key + `","turn":{` + turn + `}}` }
-	for _, turn := range []string{
-		fmt.Sprintf(`"prompt":"hi","agent":"Writer","session":%q`, person),
-		fmt.Sprintf(`"prompt":"hi","agent":"Open","folder_ref":%q`, own),
-		fmt.Sprintf(`"prompt":"hi","agent":"Writer","folder_ref":%q`, other),
-		`"prompt":"hi","agent":"Open"`,
-	} {
-		if code, _, raw := x.register(t, tok, timer(turn)); code != 403 && code != 400 {
-			t.Errorf("%s: %d %s", turn, code, raw)
-		}
-	}
-	if code, _, raw := x.register(t, tok, `{"every":"1h","key":"test","turn":{"agent":"Writer","prompt":"hi"}}`); code != 400 {
-		t.Errorf("with the person's key: %d %s", code, raw)
-	}
-	v := x.made(t, tok, timer(fmt.Sprintf(`"prompt":"hi","agent":"Writer","folder_ref":%q`, own)))
-	if v.By == nil || v.By.Turn != st.Turn {
-		t.Errorf("made by %+v", v.By)
-	}
-	// Copy is retired (0.7.7): when it is due, its agent, saved in Copy mode,
-	// on a folder would need a new copy. It starts nothing and says why, and the
-	// agent is not made direct for it.
-	if n := x.after(t, time.Hour); n != 0 {
-		t.Fatalf("started %d: a Copy agent on a folder", n)
-	}
-	if s := x.skips(t); len(s) != 1 || s[0].On.Reason != queue.SkipRefused || !strings.Contains(s[0].Error, queue.CopyAgentRetired(`"Writer"`)) {
-		t.Errorf("told %+v", s)
-	}
-
-	// The same reach holds when it is due: an agent changed to work in the
-	// folder as it is starts nothing there.
-	id, _ := x.api.cfg.Agents.Named("Writer")
-	b := `{"name":"Writer","harness":"claude","access":"subscription","mode":"direct"}`
-	if code, raw := with(t, x.env, token, "PUT", "/api/v0/agents/"+string(id.ID), b); code >= 300 {
-		t.Fatalf("change the agent: %d %s", code, raw)
-	}
-	if n := x.after(t, time.Hour); n != 0 {
-		t.Error("a timer of a turn in a copy started work in the folder itself")
-	}
-	if s := x.skips(t); len(s) != 2 || s[1].On.Reason != queue.SkipRefused || s[1].Error != turnSendRefused {
-		t.Errorf("told %+v", s)
-	}
-}
-
-// Codex review t_4ff7740102c6737b, P1: what a copy turn's timer starts in
-// scratch is still under that copy, a timer of a timer too, so none of it asks
-// an agent that runs with no box. The same timer of a key's is under none.
-func TestATimerInScratchKeepsTheCopysPromise(t *testing.T) {
-	t.Parallel()
-	x := newTimerEnv(t)
-	own, m := x.folderRef(t, namedDir(t, "own"))
-	code, st, raw := postTurnBody(t, x.env, fmt.Sprintf(`{"session":%q,"agent":"Writer","prompt":"hi"}`, x.makeSession(t, x.makeWorkspace(t, own, m, true))))
-	if code != http.StatusAccepted {
-		t.Fatalf("%d %s", code, raw)
-	}
-	// In the asker's scratch, as an ask with no place opened it before scratch
-	// own became the default; scratch own is held so too
-	// (TestScratchOwnKeepsTheCopysPromise).
-	openAsk := func(turn string) (int, string) {
-		return with(t, x.env, "tok_"+turn, "POST", "/api/v0/turns", `{"agent":"Open","prompt":"hi","scratch":"asker"}`)
-	}
-	body := func(turn string) string {
-		return `{"every":"1h","key":"` + turnJob(t, x.env, turn).Spec.AgentKey + `","turn":{"agent":"Writer","prompt":"hi"}}`
-	}
-	turn := st.Turn
-	for depth := range 2 {
-		v := x.made(t, "tok_"+turn, body(turn))
-		if x.after(t, time.Hour) == 0 {
-			t.Fatalf("depth %d: skipped %+v", depth, x.skips(t))
-		}
-		turn = x.turns(t, v.ID)[0].Turn
-		if code, raw := openAsk(turn); code != http.StatusForbidden || !strings.Contains(raw, turnUnboxedRefused) {
-			t.Errorf("depth %d: asked an agent with no box: %d %s", depth, code, raw)
-		}
-	}
-	v := x.made(t, token, `{"every":"1h","key":"test","turn":{"agent":"Writer","prompt":"hi"}}`)
-	if x.after(t, time.Hour) == 0 {
-		t.Fatalf("skipped %+v", x.skips(t))
-	}
-	if code, raw := openAsk(x.turns(t, v.ID)[0].Turn); code != http.StatusAccepted {
-		t.Errorf("under a key's timer: %d %s", code, raw)
-	}
-}
-
 // Codex review t_4ff7740102c6737b, P2: a timer takes any prompt a turn takes.
 func TestATimerTakesALongPrompt(t *testing.T) {
 	t.Parallel()
@@ -504,7 +404,7 @@ func TestATurnSetsOneTimeTimerForOwnSession(t *testing.T) {
 	t.Parallel()
 	x := newTimerEnv(t)
 	own, m := x.folderRef(t, namedDir(t, "own"))
-	sess := x.makeSession(t, x.makeWorkspace(t, own, m, true))
+	sess := x.makeSession(t, x.makeWorkspace(t, own, m, false))
 	code, st, raw := postTurnBody(t, x.env, fmt.Sprintf(`{"session":%q,"agent":"Writer","prompt":"start"}`, sess))
 	if code != http.StatusAccepted {
 		t.Fatalf("%d %s", code, raw)

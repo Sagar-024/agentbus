@@ -652,7 +652,6 @@ type service struct {
 	sdb      *settings.DB      // control's settings database (up, server)
 	folders  *folders.Registry // the folders this machine owns (up, runner)
 	blobs    *blobs.Store      // the control plane's blob store (up, server)
-	blobSwp  *jobs.Sweeper     // cleans it
 	jobsSrv  *jobs.Server      // the runner protocol; its finisher ends jobs (up, server)
 	log      *logfile.Log      // logs/service.log
 	done     chan error
@@ -832,8 +831,7 @@ func start(c config) (*service, error) {
 	// knows each machine's folders from that machine's report
 	// (DESIGN_0_6_11 3.1a).
 	var fr *folders.Registry
-	var bs *blobs.Store         // the control plane's blob store (up, server)
-	var blobSweep *jobs.Sweeper // and what cleans it
+	var bs *blobs.Store // the control plane's blob store (up, server)
 	// Control's secret store (credentials.Files): plain 0600 files in its
 	// data folder. The relay sends model calls with its keys; the API sets
 	// and removes them, each change recorded before it answers. Nil
@@ -939,7 +937,6 @@ func start(c config) (*service, error) {
 			return nil, err
 		}
 		bs.Clean(time.Hour)
-		blobSweep = jobs.NewSweeper(q, bs, nil) // logs once the log is open
 		clk.step("blobs")
 		// Runners' model calls get their key here: the secret
 		// model/<name> of control's secret store, which sends each call
@@ -994,7 +991,7 @@ func start(c config) (*service, error) {
 		}
 		js, err := jobs.New(jobs.Config{Queue: q, TurnKeys: turnKeys, EnrollToken: enrollToken, Version: build(debug.ReadBuildInfo()).Version,
 			Heartbeat: c.heartbeat, ProbeEvery: c.probeEvery, Agents: saved, Packages: pkgs, Settings: cfgStore,
-			Blobs: bs, Sweeper: blobSweep, Record: st, History: st, Relay: relay, Secrets: secrets})
+			Blobs: bs, Record: st, History: st, Relay: relay, Secrets: secrets})
 		if err != nil {
 			closeQ()
 			st.Close()
@@ -1025,9 +1022,6 @@ func start(c config) (*service, error) {
 	}
 	clk.step("logs")
 	clk.to(svcLog.Printf)
-	if blobSweep != nil {
-		blobSweep.Logf = svcLog.Printf
-	}
 	if sdb != nil {
 		// Each settings change waits in settings.db until the record has
 		// its event; those from before this start go now.
@@ -1441,7 +1435,7 @@ func start(c config) (*service, error) {
 		orChat.SetRewriter(chatReplay)
 	}
 	host, _, _ := net.SplitHostPort(c.listen)
-	s := &service{userHome: c.userHome, hist: hist, replays: []*replay.Replayer{claudeReplay, codexReplay, chatReplay}, addr: addr, shown: net.JoinHostPort(host, port), loopback: loopback, gws: append(gws, relayGws...), api: a, eng: eng, store: st, blobs: bs, blobSwp: blobSweep, jobsSrv: runnerJobs,
+	s := &service{userHome: c.userHome, hist: hist, replays: []*replay.Replayer{claudeReplay, codexReplay, chatReplay}, addr: addr, shown: net.JoinHostPort(host, port), loopback: loopback, gws: append(gws, relayGws...), api: a, eng: eng, store: st, blobs: bs, jobsSrv: runnerJobs,
 		queue: q, saved: saved, remote: remote, settings: cfgStore, sdb: sdb, folders: fr, log: svcLog, notes: notes, gate: gate, versions: versions, done: make(chan error, 1),
 		newKey: newKey}
 	sdbHanded = true
@@ -1468,7 +1462,7 @@ func start(c config) (*service, error) {
 	clk.step("gateways")
 	svcLog.Printf("service.start mode=%s listen=%s pid=%d", c.modeName(), addr, os.Getpid())
 	if q != nil && saved != nil {
-		sayCopiesLeft(st, q, saved.List(), c.logf, svcLog.Printf)
+		sayCopiesLeft(q, saved.List(), c.logf, svcLog.Printf)
 	}
 	// While control was not running no runner could heartbeat: every attempt
 	// gets a lease from now (control alone decides an attempt's end,
@@ -1549,8 +1543,6 @@ func (s *service) sweep(svcLog *logfile.Log, name func(string) string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.stopSweep = sync.OnceFunc(func() { close(stop); cancel() })
 	s.sweepDone = make(chan struct{})
-	// The blob store: blobs no snapshot or changeset of an open session
-	// reaches (jobs.Sweeper).
 	// The sweeps that run beside the queue's, each on its own clock.
 	var beside sync.WaitGroup
 	// Control's one finisher: it alone writes each saved finish's outcome
@@ -1571,22 +1563,6 @@ func (s *service) sweep(svcLog *logfile.Log, name func(string) string) {
 			defer beside.Done()
 			jobs.RunDue(stop, s.queue, s.store, svcLog.Printf)
 		}()
-	}
-	if s.blobSwp != nil {
-		beside.Add(1)
-		go func() { defer beside.Done(); s.blobSwp.Run(ctx) }()
-	}
-	// The built-in ons: a Copy workspace whose work was applied or discarded
-	// gets a put-away, queued to run once it has been quiet ([workspaces]
-	// put_away_after_minutes). Registered once by key; a new one reads the
-	// record from now on, so an upgrade does not queue one for every apply ever
-	// recorded.
-	if s.store != nil {
-		for _, kind := range queue.RecordEvents {
-			if _, err := s.queue.RegisterRecordOn(queue.DefaultTeam, kind, queue.Action{Queue: queue.KindPutAway}, "builtin/put_away/"+kind, s.store.Last()); err != nil {
-				svcLog.Printf("queue.builtin_on_failed event=%s", kind)
-			}
-		}
 	}
 	// The life of sessions' and agents' files: archives and removed agents
 	// queue their removals (jobs/lifecycle.go).
@@ -1693,14 +1669,6 @@ func (s *service) sweep(svcLog *logfile.Log, name func(string) string) {
 				} else if n > 0 {
 					svcLog.Printf("queue.results_delivered n=%d", n)
 				}
-				// An on over the record: an event of its kind recorded since
-				// its cursor queues its job (queue/recordon.go), such as the
-				// put-away of a workspace whose work is settled.
-				if n, err := s.queue.FireRecordOns(queue.DefaultTeam, s.recordEvents, s.workspacePlace, s.jobDelay); err != nil {
-					svcLog.Printf("queue.fire_record_ons_failed")
-				} else if n > 0 {
-					svcLog.Printf("queue.put_aways_queued n=%d", n)
-				}
 				// A timer that is due starts its turn, or is skipped
 				// (queue/timer.go).
 				if n, err := s.queue.FireTimers(queue.DefaultTeam, s.api.StartTimer); err != nil {
@@ -1778,8 +1746,8 @@ func (s *service) startRunner(c config, self, enrollToken string, svcLog *logfil
 		giveUp := make(chan struct{})
 		cfg.GiveUp, s.giveUp = giveUp, giveUp
 	}
-	// The runner's own store, which its folder side shares: one handle, so
-	// its sweep and the folder side's touches share one lock.
+	// The runner's own store, which its folder side shares. Nothing sweeps it: it
+	// holds what old changes were made of.
 	store, err := blobs.Open(filepath.Join(c.home, cacheDir))
 	if err != nil {
 		return fail(err)
@@ -1789,11 +1757,8 @@ func (s *service) startRunner(c config, self, enrollToken string, svcLog *logfil
 		cfg.Storage = &runner.Storage{State: c.home, Work: c.work, Store: c.storePath(),
 			BlobCache: filepath.Join(c.home, cacheDir), Logs: filepath.Join(c.home, "logs")}
 		cfg.Storage.TestFree = c.diskFree
-		// A tight disk sweeps the blob cache at once, as its hourly sweep
-		// does (sweepCache).
-		cfg.Storage.SweepBlobCache = func(ctx context.Context) error {
-			_, _, err := store.Sweep(ctx, func(string) bool { return false }, jobs.SweepGrace)
-			return err
+		if builtinProc {
+			cfg.Storage.OldBlobs = []string{filepath.Join(c.builtin.upHome, "blobs")}
 		}
 	}
 	fs := folderSide(c.home, copiesIn(c.work), s.folders, store)
@@ -1823,7 +1788,6 @@ func (s *service) startRunner(c config, self, enrollToken string, svcLog *logfil
 	client := blobClient(self, rn.Token())
 	fs.Remote = client
 	rn.UseBlobs(blobs.Local{Store: store, From: client}, client)
-	go sweepCache(ctx, store, svcLog.Printf)
 	if s.remote != nil {
 		s.remote.Enrolled(rn.ID(), rn.Token())
 	}
@@ -1858,30 +1822,6 @@ func (s *service) recordEvents(kind string, after int64, limit int) ([]queue.Rec
 		out[i] = queue.RecordEvent{ID: e.ID, Seq: e.Seq, Time: e.Time, Workspace: e.Workspace, Turn: e.Turn, Session: e.Session}
 	}
 	return out, nil
-}
-
-// workspacePlace is where workspace ws is, from the record: its machine and
-// whether it has a copy of its own, for the job an on over the record queues.
-func (s *service) workspacePlace(ws string) (queue.DeliverTo, bool, error) {
-	w, ok, err := s.store.Workspace(ids.WorkspaceID(ws))
-	if err != nil || !ok {
-		return queue.DeliverTo{}, false, err
-	}
-	return queue.DeliverTo{Workspace: w.ID, FolderRef: w.FolderRef, Folders: api.Places(w), Machine: w.Machine, Isolate: w.Sandbox, Fork: api.ForkOf(w), Asked: w.Asked}, true, nil
-}
-
-// jobDelay is how long a job an on over the record queues waits before a
-// runner may take it: for a put-away, the quiet time of the settings. false is
-// off. A policy that cannot be read is off, so nothing is put away on a guess.
-func (s *service) jobDelay(kind string) (time.Duration, bool) {
-	if kind != queue.KindPutAway || s.settings == nil {
-		return 0, false
-	}
-	p, _, err := s.settings.Policy()
-	if err != nil {
-		return 0, false
-	}
-	return p.PutAwayAfter()
 }
 
 // deliverTo is where a delivery into session runs: its workspace, from the

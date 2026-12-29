@@ -373,9 +373,6 @@ func newEdgeFixture(t *testing.T, agentEnv ...string) *edgeFixture {
 func (f *edgeFixture) agent(t *testing.T, name, mode string, spec map[string]any) string {
 	t.Helper()
 	agentBody := map[string]any{"name": name, "mode": mode, "harness": "claude", "access": "subscription", "policy": spec}
-	if agentBody["mode"] == "copy" {
-		return f.x.saveCopyAgent(agentBody) // saved before Copy was retired
-	}
 	code, raw := f.x.post("/api/v0/agents", agentBody)
 	var a struct{ ID string }
 	if code != 201 || json.Unmarshal(raw, &a) != nil || a.ID == "" {
@@ -453,7 +450,7 @@ func hasName(list []string, n string) bool {
 func TestXProcAnIntegrationAddedThenConfigured(t *testing.T) {
 	t.Parallel()
 	f := addedEdgeFixture(t)
-	st, rep := f.turnOf(t, saveAgentOf(t, f.x, "Copier", "copy"), "copy")
+	st, rep := f.turnOf(t, saveAgentOf(t, f.x, "Copier", "direct"), "direct")
 	call := func() (string, bool) {
 		return callText(mcpCall(t, rep.ToolsBase, rep.ToolsToken, "tools/call", map[string]any{"name": "github_get_me", "arguments": map[string]any{}}))
 	}
@@ -501,8 +498,8 @@ func TestXProcGitHubThroughTheEdge(t *testing.T) {
 	added := struct{ Remote string }{f.remote}
 	release := f.release
 
-	copier := saveAgentOf(t, x, "Copier", "copy")
-	turn := func() (turnStart, fakeReport) { return f.turnOf(t, copier, "copy") }
+	copier := saveAgentOf(t, x, "Copier", "direct")
+	turn := func() (turnStart, fakeReport) { return f.turnOf(t, copier, "direct") }
 	has := hasName
 	st, rep := turn()
 	tok := rep.ToolsToken
@@ -633,8 +630,8 @@ func TestXProcGitHubThroughTheEdge(t *testing.T) {
 
 	// Set again, a turn whose agent's key may not use it lists none of its tools.
 	x.saveSecret(t, "integration/github", ghMarked)
-	no := f.agent(t, "Nothing there", "copy", forbids([2]string{"use", "Integration::github"}))
-	st2, rep2 := f.turnOf(t, no, "copy")
+	no := f.agent(t, "Nothing there", "direct", forbids([2]string{"use", "Integration::github"}))
+	st2, rep2 := f.turnOf(t, no, "direct")
 	if listed := listedTools(t, rep2.ToolsBase, rep2.ToolsToken); has(listed, "github_create_pull_request") || has(listed, "github_get_me") {
 		t.Fatalf("a turn whose key forbids it lists %v", listed)
 	}
@@ -690,8 +687,8 @@ func TestXProcAnAgentsKeyDecidesItsIntegrations(t *testing.T) {
 		spec        map[string]any
 		read, write string // the line that refuses it; "" when it goes
 	}{
-		{"Packaged", "copy", packaged, "", ""},
-		{"Reads there", "copy", forbids([2]string{"write", gh}), "", "forbid write on " + gh},
+		{"Packaged", "direct", packaged, "", ""},
+		{"Reads there", "direct", forbids([2]string{"write", gh}), "", "forbid write on " + gh},
 		{"Direct reader", "direct", forbids([2]string{"write", gh}), "", "forbid write on " + gh},
 		{"Not there", "direct", forbids([2]string{"use", gh}), "forbid use on " + gh, "forbid use on " + gh},
 	} {
@@ -766,7 +763,7 @@ func TestXProcTurnPushesByItsURL(t *testing.T) {
 	if f.remote != remote {
 		t.Fatalf("the add's remote: %q, want the path %q", f.remote, remote)
 	}
-	st, rep := f.turnOf(t, saveAgentOf(t, f.x, "Copier", "copy"), "copy")
+	st, rep := f.turnOf(t, saveAgentOf(t, f.x, "Copier", "direct"), "direct")
 	var url string
 	for _, kv := range rep.Env {
 		if k, v, _ := strings.Cut(kv, "="); k == "AGENTBUS_URL" {

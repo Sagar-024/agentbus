@@ -727,7 +727,7 @@ func TestOpenAPICreateSessionResponse(t *testing.T) {
 	doc := loadSpec(t)
 	e := newJobsEnv(t)
 	ref, machine := e.folderRef(t, t.TempDir())
-	ws := e.makeWorkspace(t, ref, machine, true)
+	ws := e.makeWorkspace(t, ref, machine, false)
 	check(t, doc, e, http.MethodPost, path, `{"workspace":"`+ws+`","title":"hello"}`, true, http.StatusCreated)
 	check(t, doc, e, http.MethodPost, path, `{"workspace":"`+ws+`"}`, true, http.StatusCreated)
 

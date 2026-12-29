@@ -65,7 +65,7 @@ func TestAgentFromPackageGetsItsLines(t *testing.T) {
 	if len(role.Warnings) != 1 || !strings.Contains(role.Warnings[0], `no agent is named "Nobody" yet`) {
 		t.Errorf("warnings %q", role.Warnings)
 	}
-	turn := startTurnOf(t, e, e.newSession(t, t.TempDir(), true), role.ID)
+	turn := startTurnOf(t, e, e.newSession(t, t.TempDir(), false), role.ID)
 	if code, raw := with(t, e, "tok_"+turn, "GET", "/api/v0/agents", ""); code != http.StatusOK {
 		t.Errorf("its turn reads: %d %s", code, raw)
 	}

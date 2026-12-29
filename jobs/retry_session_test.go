@@ -33,7 +33,7 @@ func TestStoppedUnreachedTurnIsNotContinued(t *testing.T) {
 		t.Fatalf("stop: %+v %v", c, err)
 	}
 	f := agentFailed
-	f.Session, f.Workspace = j.Session, &queue.Workspace{Kind: queue.WorkspaceCopy}
+	f.Session, f.Workspace = j.Session, &queue.Workspace{Kind: queue.WorkspaceFolder, FolderRef: "fld_0123456789abcdef"}
 	if _, _, err := e.q.Accept(e.r.ID, a.ID, a.Number, f); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestNoContinueWhenTheSessionHasATurnWaiting(t *testing.T) {
 	}
 	e.call(t, j, 1, 502, gateway.Unreached)
 	f := agentFailed
-	f.Session, f.Workspace = j.Session, &queue.Workspace{Kind: queue.WorkspaceCopy}
+	f.Session, f.Workspace = j.Session, &queue.Workspace{Kind: queue.WorkspaceFolder, FolderRef: "fld_0123456789abcdef"}
 	if _, _, err := e.q.Accept(e.r.ID, a.ID, a.Number, f); err != nil {
 		t.Fatal(err)
 	}

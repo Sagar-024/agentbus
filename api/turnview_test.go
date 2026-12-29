@@ -31,7 +31,7 @@ func getJSON(t *testing.T, e *env, path string, v any) int {
 func TestQueuedTurnIsKnownAndStops(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
-	sess := e.newSession(t, "/tmp", true)
+	sess := e.newSession(t, "/tmp", false)
 	resp, raw := do(t, e.req(t, "POST", "/api/v0/turns", strings.NewReader(`{"session":"`+sess+`","agent":"claude","prompt":"wait for a runner"}`)))
 	var st Started
 	if resp.StatusCode != 202 || json.Unmarshal([]byte(raw), &st) != nil || st.State != "submitted" || st.Turn == "" || st.Session == "" || st.BaseURL != "" {
@@ -81,7 +81,7 @@ func TestQueuedTurnIsKnownAndStops(t *testing.T) {
 func TestStoppedQueuedTurnIsListed(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
-	sess := e.newSession(t, "/tmp", true)
+	sess := e.newSession(t, "/tmp", false)
 	resp, raw := do(t, e.req(t, "POST", "/api/v0/turns", strings.NewReader(`{"session":"`+sess+`","agent":"claude","prompt":"stop me"}`)))
 	var st Started
 	if resp.StatusCode != 202 || json.Unmarshal([]byte(raw), &st) != nil || st.State != "submitted" {
@@ -89,14 +89,6 @@ func TestStoppedQueuedTurnIsListed(t *testing.T) {
 	}
 	if resp, raw := do(t, e.req(t, "POST", "/api/v0/turns/"+st.Turn+"/stop", nil)); resp.StatusCode != 202 {
 		t.Fatalf("stop: %d %s", resp.StatusCode, raw)
-	}
-	// It has no changes to apply, and the refusal says it never started.
-	j, err := e.q.JobByTurn(queue.DefaultTeam, st.Turn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp, raw := do(t, e.req(t, "POST", "/api/v0/workspaces/"+string(j.Spec.Workspace)+"/apply", strings.NewReader(`{"turn":"`+st.Turn+`"}`))); resp.StatusCode != 400 || !strings.Contains(raw, applyNeverStarted) {
-		t.Errorf("apply of a turn that never started: %d %s", resp.StatusCode, raw)
 	}
 	now := time.Now().UTC()
 	appendAll(t, e.store,
@@ -143,7 +135,7 @@ func TestStoppedQueuedTurnIsListed(t *testing.T) {
 func TestNeverStartedOnOnePageAcrossClocks(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
-	sess := e.newSession(t, "/tmp", true)
+	sess := e.newSession(t, "/tmp", false)
 	resp, raw := do(t, e.req(t, "POST", "/api/v0/turns", strings.NewReader(`{"session":"`+sess+`","agent":"claude","prompt":"stop me"}`)))
 	var st Started
 	if resp.StatusCode != 202 || json.Unmarshal([]byte(raw), &st) != nil {

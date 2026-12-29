@@ -66,7 +66,7 @@ func jobMode(t *testing.T, e *env, turn string) (agent, turnMode string) {
 func TestDirectAskOfACopyAgentGetsAScratchOfItsOwn(t *testing.T) {
 	t.Parallel()
 	e, dir, lead, worker := askModeEnv(t)
-	root := e.firstTurn(t, t.TempDir(), string(lead.ID), "root", false)
+	root := e.firstTurn(t, t.TempDir(), string(lead.ID), "root")
 	tok := tokenOf(t, dir, "root")
 	before := len(kindEvents(t, e, event.WorkspaceCreated))
 
@@ -103,35 +103,31 @@ func TestDirectAskOfACopyAgentGetsAScratchOfItsOwn(t *testing.T) {
 	}
 }
 
-// An ask whose agent's mode is not narrower than the asker's workspace opens
-// in the asker's workspace, as before 0.6.15: a Copy turn asking a Copy
-// agent shares its copy, and a Copy turn asking a Direct agent too, where
-// the Direct agent runs in Copy mode, never wider.
-func TestAskOpensInTheAskersWorkspaceUnlessTheAgentIsNarrower(t *testing.T) {
+// A turn in a scratch that asks beside itself shares its scratch, whatever the
+// asked agent's mode, and no workspace is made. A Direct agent has no more room
+// there than its asker, never what its own mode would give it.
+func TestAskBesideAScratchIsNeverWider(t *testing.T) {
 	t.Parallel()
 	e, dir, lead, worker := askModeEnv(t)
-	root := e.firstTurn(t, gitRepo(t), string(worker.ID), "root", true)
+	root := startTurn(t, e, fmt.Sprintf(`{"agent":%q,"prompt":"root"}`, worker.ID)) // in a scratch of its own
 	tok := tokenOf(t, dir, "root")
-	home := workspaceOf(t, e, root.Session)
-
-	turn, session := callAskAgent(t, e, tok, askModeCall(1, worker.ID))
-	if w := workspaceOf(t, e, session); w.ID != home.ID {
-		t.Fatalf("copy asks copy: workspace %s, want the asker's %s", w.ID, home.ID)
+	before := workspacesMade(t, e)
+	for _, c := range []struct {
+		agent ids.AgentID
+		mode  string
+	}{{worker.ID, settings.ModeCopy}, {lead.ID, settings.ModeDirect}} {
+		code, raw := as(t, e, tok, "POST", "/api/v0/turns", fmt.Sprintf(`{"agent":%q,"prompt":"quick","scratch":"asker"}`, c.agent))
+		st := startedOf(t, code, raw)
+		j, err := e.q.JobByTurn(queue.DefaultTeam, st.Turn)
+		if err != nil || string(j.Spec.Scratch) != root.Session {
+			t.Fatalf("a %s agent asked beside a scratch works in %q, %v, want %s", c.mode, j.Spec.Scratch, err, root.Session)
+		}
+		if agent, mode := jobMode(t, e, st.Turn); agent != c.mode || mode != queue.ModeCopy {
+			t.Fatalf("a %s agent asked beside a scratch: %q in %q", c.mode, agent, mode)
+		}
 	}
-	if agent, mode := jobMode(t, e, turn); agent != settings.ModeCopy || mode != queue.ModeCopy {
-		t.Fatalf("copy asks copy: %q in %q", agent, mode)
-	}
-	turn, session = callAskAgent(t, e, tok, askModeCall(2, lead.ID))
-	if w := workspaceOf(t, e, session); w.ID != home.ID {
-		t.Fatalf("copy asks direct: workspace %s, want the asker's %s", w.ID, home.ID)
-	}
-	// Copy asks direct: no refusal; the direct agent runs in the asker's copy
-	// with less room than its mode, never more.
-	if agent, mode := jobMode(t, e, turn); agent != settings.ModeDirect || mode != queue.ModeCopy {
-		t.Fatalf("copy asks direct: %q in %q, want direct agent in a copy turn", agent, mode)
-	}
-	if w := workspaceOf(t, e, session); w.Asked {
-		t.Fatal("copy asks direct: a workspace was made")
+	if after := workspacesMade(t, e); after != before {
+		t.Fatalf("the asks made %d workspaces", after-before)
 	}
 }
 
@@ -151,7 +147,7 @@ func TestAskOfAnAgentWithAnUnknownModeMakesNothing(t *testing.T) {
 	if e.api.cfg.Agents, err = agents.Open(e.q, event.Owner{Kind: event.OwnerPerson, ID: ids.OwnerID(e.store.Owner())}, nil); err != nil {
 		t.Fatal(err)
 	}
-	e.firstTurn(t, t.TempDir(), "a_1123456789abcdef", "root", false)
+	e.firstTurn(t, t.TempDir(), "a_1123456789abcdef", "root")
 	tok := tokenOf(t, dir, "root")
 	before, _ := e.store.EventsOfKind("workspace.created", 0, 100)
 	code, out := as(t, e, tok, "POST", "/api/v0/mcp", askModeCall(1, "a_0123456789abcdef"))
@@ -168,20 +164,20 @@ func TestAskOfAnAgentWithAnUnknownModeMakesNothing(t *testing.T) {
 // One idempotency key, sent first with the asker's workspace named and then
 // with it left out, is two requests: only the second may get a narrower
 // workspace, so it is refused with 409, never handed the first's session
-// (CodeRabbit, 2026-12-09). The asker works in a copy, so the first request
-// is a valid one: a Copy agent may be named in a Copy workspace (naming a
-// wider one is refused, TestSessionMadeWithAgentHeldToItsMode).
+// (CodeRabbit, 2026-12-09). The named agent is a Direct one, so the first
+// request is a valid one (a Copy agent named in a wider workspace is refused,
+// TestSessionMadeWithAgentHeldToItsMode).
 func TestANamedWorkspaceAndANarrowedOneAreTwoRequests(t *testing.T) {
 	t.Parallel()
-	e, dir, lead, worker := askModeEnv(t)
-	root := e.firstTurn(t, t.TempDir(), string(lead.ID), "root", true)
+	e, dir, lead, _ := askModeEnv(t)
+	root := e.firstTurn(t, t.TempDir(), string(lead.ID), "root")
 	tok := tokenOf(t, dir, "root")
 	home := workspaceOf(t, e, root.Session)
-	code, out := as(t, e, tok, "POST", "/api/v0/sessions", fmt.Sprintf(`{"workspace":%q,"agent":%q,"idempotency_key":"k1"}`, home.ID, worker.ID))
+	code, out := as(t, e, tok, "POST", "/api/v0/sessions", fmt.Sprintf(`{"workspace":%q,"agent":%q,"idempotency_key":"k1"}`, home.ID, lead.ID))
 	if code != http.StatusCreated {
 		t.Fatalf("named: %d %s", code, out)
 	}
-	if code, out = as(t, e, tok, "POST", "/api/v0/sessions", fmt.Sprintf(`{"agent":%q,"idempotency_key":"k1"}`, worker.ID)); code != http.StatusConflict || !strings.Contains(out, "idempotency_key") {
+	if code, out = as(t, e, tok, "POST", "/api/v0/sessions", fmt.Sprintf(`{"agent":%q,"idempotency_key":"k1"}`, lead.ID)); code != http.StatusConflict || !strings.Contains(out, "idempotency_key") {
 		t.Fatalf("left out, same key: %d %s, want 409 for the key", code, out)
 	}
 }

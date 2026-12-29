@@ -129,7 +129,7 @@ func TestXProcMessageAfterADiscard(t *testing.T) {
 	x.addRunner("far", t.TempDir())
 	// The copy is left while control is stopped (sessionIn): the stream is
 	// followed once control is back.
-	session, ws := sessionIn(t, x, x.folders()[0], "copy")
+	session, ws := sessionIn(t, x, x.folders()[0], "direct")
 	heard := x.follow()
 	one := startAs(t, x, x.tok, session, c.harness, "one")
 	waitFor(t, "turn 1's first call", func() bool { return len(seen()) >= 1 })

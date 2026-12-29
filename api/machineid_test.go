@@ -30,7 +30,7 @@ func TestNoReplyNamesARunnersSignInID(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	const machine = "con_0123456789abcdef"
-	register := e.req(t, "POST", "/api/v0/runner/register", strings.NewReader(`{"name":"mac","protocol":25,"capabilities":{"machine":"`+machine+`"}}`))
+	register := e.req(t, "POST", "/api/v0/runner/register", strings.NewReader(`{"name":"mac","protocol":26,"capabilities":{"machine":"`+machine+`"}}`))
 	register.Header.Set("Authorization", "Bearer "+enrollTok)
 	resp, raw := do(t, register)
 	var run jobs.Enrolled
@@ -50,7 +50,7 @@ func TestNoReplyNamesARunnersSignInID(t *testing.T) {
 	}
 	// A session whose copy this runner holds.
 	if _, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Prompt: "p",
-		FolderRef: "fld_0123456789abcdef", Machine: machine, Isolate: true}, queue.Links{}); err != nil {
+		FolderRef: "fld_0123456789abcdef", Machine: machine}, queue.Links{}); err != nil {
 		t.Fatal(err)
 	}
 	j, a, ok, _, err := e.q.Take(run.Runner.ID, time.Minute, queue.LaneInteractive)
@@ -61,10 +61,10 @@ func TestNoReplyNamesARunnersSignInID(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := e.q.End(run.Runner.ID, a.ID, 1, queue.Finish{Status: queue.Finished, Session: j.Session,
-		Result: []byte(`{"changeset":"` + strings.Repeat("1", 64) + `"}`), Workspace: &queue.Workspace{Kind: queue.WorkspaceCopy, Space: j.ID}}); err != nil {
+		Result: []byte(`{"changeset":"` + strings.Repeat("1", 64) + `"}`), Workspace: &queue.Workspace{Kind: queue.WorkspaceFolder}}); err != nil {
 		t.Fatal(err)
 	}
-	seedWorkspaceOn(t, e.store, j.Session, "", "fld_0123456789abcdef", machine, true)
+	seedWorkspaceOn(t, e.store, j.Session, "", "fld_0123456789abcdef", machine, false)
 
 	// By its machine id it answers; by its sign-in id, 404 on every route.
 	resp, raw = do(t, e.req(t, "GET", "/api/v0/runners/"+machine, nil))
@@ -142,7 +142,7 @@ func TestMachineSignedInAgainKeepsItsRow(t *testing.T) {
 	}
 	join := func() (jobs.LoginStarted, string) {
 		t.Helper()
-		r := e.req(t, "POST", "/api/v0/runner/login", strings.NewReader(`{"name":"vm","protocol":25,"capabilities":{"os":"linux","machine":"`+machine+`"}}`))
+		r := e.req(t, "POST", "/api/v0/runner/login", strings.NewReader(`{"name":"vm","protocol":26,"capabilities":{"os":"linux","machine":"`+machine+`"}}`))
 		r.Header.Del("Authorization")
 		r.Header.Set("Content-Type", "application/json") // as agentbus join sends it
 		resp, raw := do(t, r)
@@ -177,7 +177,7 @@ func TestMachineSignedInAgainKeepsItsRow(t *testing.T) {
 	}
 	// A session on the machine, its copy held by the first sign-in.
 	if _, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Prompt: "p",
-		FolderRef: "fld_00000000000000dd", Machine: machine, Isolate: true}, queue.Links{}); err != nil {
+		FolderRef: "fld_00000000000000dd", Machine: machine}, queue.Links{}); err != nil {
 		t.Fatal(err)
 	}
 	j, a, ok, _, err := e.q.Take(firstID, time.Minute, queue.LaneInteractive)
@@ -188,13 +188,13 @@ func TestMachineSignedInAgainKeepsItsRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := e.q.End(firstID, a.ID, 1, queue.Finish{Status: queue.Finished, Session: j.Session,
-		Result: []byte(`{"changeset":"` + strings.Repeat("1", 64) + `"}`), Workspace: &queue.Workspace{Kind: queue.WorkspaceCopy, Space: j.ID}}); err != nil {
+		Result: []byte(`{"changeset":"` + strings.Repeat("1", 64) + `"}`), Workspace: &queue.Workspace{Kind: queue.WorkspaceFolder}}); err != nil {
 		t.Fatal(err)
 	}
 
 	second, secondID := join()
 	// Approved, the machine is the new sign-in's at once.
-	r := e.req(t, "POST", "/api/v0/runner/heartbeat", strings.NewReader(`{"protocol":25,"generation":2}`))
+	r := e.req(t, "POST", "/api/v0/runner/heartbeat", strings.NewReader(`{"protocol":26,"generation":2}`))
 	r.Header.Set("Authorization", "Bearer "+first.Token)
 	if resp, raw := do(t, r); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("the old sign-in beats: %d %s, want 401", resp.StatusCode, raw)

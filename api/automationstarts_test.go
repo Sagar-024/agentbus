@@ -254,7 +254,7 @@ func startedBy(file, when string) string {
 func TestTheThreeAutomationsRunOnASchedule(t *testing.T) {
 	t.Parallel()
 	x, _ := newSideEnv(t)
-	saveCopyAgent(t, x.env, `{"name":"Reviewer","harness":"claude","access":"subscription","mode":"copy"}`)
+	saveWorker(t, x.env, `{"name":"Reviewer","harness":"claude","access":"subscription","mode":"direct"}`)
 	to := x.adder(t)
 	bearer := "tok_" + to.Turn
 	scout, writer, steward := x.opened(t, bearer, "Scout"), x.opened(t, bearer, "Writer"), x.opened(t, bearer, "Steward")

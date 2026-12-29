@@ -123,41 +123,6 @@ func TestSessionNamingWiderWorkspaceRefused(t *testing.T) {
 	}
 }
 
-// A session in a copy that exists keeps working there after Copy is retired:
-// a new session of an agent saved in Copy mode named in that workspace opens in
-// it, and its turn runs there, isolated, on the Copy agent. No copy is made.
-func TestSessionInAnExistingCopyKeepsItsWorkspace(t *testing.T) {
-	t.Parallel()
-	e := newJobsEnv(t)
-	withAgents(t, e)
-	copier := saveCopyAgent(t, e, `{"name":"Copier","harness":"claude","access":"subscription","mode":"copy"}`)
-	ref, machine := e.folderRef(t, t.TempDir())
-	ws := e.makeWorkspace(t, ref, machine, true) // made before Copy was retired
-	code, first, raw := folderSession(t, e, fmt.Sprintf(`{"workspace":%q,"agent":%q}`, ws, copier.ID))
-	if code != http.StatusCreated || first.Workspace != ws {
-		t.Fatalf("a session in the existing copy: %d %s", code, raw)
-	}
-	workspaces := countKindAPI(t, e, event.WorkspaceCreated)
-	resp, out := do(t, e.req(t, "POST", "/api/v0/turns", strings.NewReader(fmt.Sprintf(`{"session":%q,"prompt":"hi"}`, first.Session))))
-	if resp.StatusCode != http.StatusAccepted {
-		t.Fatalf("its turn: %d %s", resp.StatusCode, out)
-	}
-	var st Started
-	if err := json.Unmarshal([]byte(out), &st); err != nil {
-		t.Fatal(err)
-	}
-	j, err := e.q.JobByTurn(queue.DefaultTeam, st.Turn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(j.Spec.Workspace) != ws || !j.Spec.Isolate || j.Spec.AgentID != copier.ID {
-		t.Fatalf("its turn's spec %+v, want workspace %s, isolated, on the copy agent", j.Spec, ws)
-	}
-	if w := countKindAPI(t, e, event.WorkspaceCreated); w != workspaces {
-		t.Fatalf("the turn made %d workspaces", w-workspaces)
-	}
-}
-
 // An agent saved in Copy mode asked for a session on a folder is refused
 // before the key is used: sent again with the same key once the agent is set
 // to direct, the request makes the session, one of it.

@@ -2,11 +2,11 @@ package runner
 
 import (
 	"context"
-	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/queue"
@@ -43,17 +43,18 @@ func tried(r *Runner, job queue.Job) *attempt {
 	return &attempt{r: r, job: job, cancel: make(chan struct{}), stale: make(chan struct{})}
 }
 
-// removalRig is a runner that holds the session's home and copy, which a turn
-// made at place 5 ran in.
-func removalRig(t *testing.T) (r *Runner, home, copy string) {
+// removalRig is a runner that holds the session's home, which a turn made at
+// place 5 ran in, and the copy an older release left of its workspace. The
+// removals name the copy as an older control queued them (archiveJob).
+func removalRig(t *testing.T) (r *Runner, home string) {
 	t.Helper()
 	r, root := storageRunner(t)
 	copies := filepath.Join(root, "work", "copies")
-	realCopy(t, copies, rmWS, rmWS)
+	copyAt(t, copies, rmWS, time.Now().Add(-48*time.Hour))
 	if err := r.markRan(turnAt(5)); err != nil {
 		t.Fatal(err)
 	}
-	return r, homeOf(t, root, rmSession), filepath.Join(copies, rmWS)
+	return r, homeOf(t, root, rmSession)
 }
 
 func resultOf(t *testing.T, f queue.Finish) queue.Result {
@@ -67,42 +68,35 @@ func resultOf(t *testing.T, f queue.Finish) queue.Result {
 
 func isThere(p string) bool { _, err := os.Lstat(p); return err == nil }
 
-// An archive removes the session's home and its workspace's copy, and says
-// both with their bytes. Done again it finds nothing, and is no failure.
-func TestArchiveRemovesHomeAndCopy(t *testing.T) {
-	r, home, copy := removalRig(t)
+// An archive removes the session's home, and says so with its bytes. The copy its
+// workspace had stays whole, though the job, as an older control queued it, names
+// it, and the answer does not say it went. Done again it finds nothing, and is no
+// failure.
+func TestArchiveRemovesTheHomeAndLeavesTheCopy(t *testing.T) {
+	r, home := removalRig(t)
+	was := treeOf(t, r.cfg.Workdir)
 	f, ok := r.removeWork(context.Background(), tried(r, archiveJob(9)))
-	got := resultOf(t, f).Removed
-	if !ok || f.Status != queue.Finished || got == nil || !got.Home || !got.Copy || got.HomeBytes == 0 || got.CopyBytes == 0 || got.Kept != "" {
+	res := resultOf(t, f)
+	got := res.Removed
+	if !ok || f.Status != queue.Finished || got == nil || !got.Home || got.HomeBytes == 0 || got.Copy || got.CopyBytes != 0 || res.CopyGone {
 		t.Fatalf("the removal ended %+v %+v", f, got)
 	}
-	if isThere(home) || isThere(copy) || r.copyExists(keyOf(t, rmWS)) {
-		t.Error("the home or the copy is still there")
+	if isThere(home) {
+		t.Error("the home is still there")
 	}
 	f, _ = r.removeWork(context.Background(), tried(r, archiveJob(9)))
 	if got := resultOf(t, f).Removed; f.Status != queue.Finished || got.Home || got.Copy {
 		t.Errorf("the removal again: %+v %+v", f, got)
 	}
-}
-
-// An archive whose copy another open session uses takes the home only.
-func TestSharedCopyStaysOnTheRunner(t *testing.T) {
-	r, home, copy := removalRig(t)
-	job := archiveJob(9)
-	job.Spec.Remove.Copy, job.Spec.Remove.Shared = false, true
-	f, _ := r.removeWork(context.Background(), tried(r, job))
-	if got := resultOf(t, f).Removed; f.Status != queue.Finished || !got.Home || got.Copy {
-		t.Errorf("the removal ended %+v %+v", f, got)
-	}
-	if isThere(home) || !isThere(copy) {
-		t.Errorf("home there %v, copy there %v; want the copy only", isThere(home), isThere(copy))
+	if now := treeOf(t, r.cfg.Workdir); now != was {
+		t.Errorf("the copies changed:\n%s\nwas:\n%s", now, was)
 	}
 }
 
 // An attempt that comes after the session was brought back and ran again
 // removes nothing: the turn's place in the record is after the decision.
 func TestLateRemovalLeavesASessionThatRanAgain(t *testing.T) {
-	r, home, copy := removalRig(t)
+	r, home := removalRig(t)
 	if err := r.markRan(turnAt(12)); err != nil {
 		t.Fatal(err)
 	}
@@ -113,37 +107,35 @@ func TestLateRemovalLeavesASessionThatRanAgain(t *testing.T) {
 	}
 	f, _ := r.removeWork(context.Background(), tried(r, archiveJob(11)))
 	res := resultOf(t, f)
-	if f.Status != queue.Finished || res.Removed.Home || res.Removed.Copy || res.Removed.Kept != copyUsedSince+"; "+homeUsedSince || res.CopyGone {
+	if f.Status != queue.Finished || res.Removed.Home || res.Removed.Kept != homeUsedSince {
 		t.Errorf("the late removal ended %+v %+v", f, res.Removed)
 	}
-	if !isThere(home) || !isThere(copy) {
-		t.Fatal("a late removal took the home or the copy of a session that ran again")
+	if !isThere(home) {
+		t.Fatal("a late removal took the home of a session that ran again")
 	}
-	// The next archive, decided after that turn, takes both.
-	if f, _ := r.removeWork(context.Background(), tried(r, archiveJob(13))); f.Status != queue.Finished || isThere(home) || isThere(copy) {
-		t.Errorf("the next archive ended %+v, home there %v, copy there %v", f, isThere(home), isThere(copy))
+	// The next archive, decided after that turn, takes it.
+	if f, _ := r.removeWork(context.Background(), tried(r, archiveJob(13))); f.Status != queue.Finished || isThere(home) {
+		t.Errorf("the next archive ended %+v, home there %v", f, isThere(home))
 	}
 }
 
 // A place that cannot be read removes nothing, and says so.
 func TestRemovalWithNoReadableOrderRemovesNothing(t *testing.T) {
-	r, home, copy := removalRig(t)
-	for _, n := range []string{homeOrder(rmSession), copyOrder(keyOf(t, rmWS))} {
-		write(t, r.orderPath(n), "not a number")
-	}
+	r, home := removalRig(t)
+	write(t, r.orderPath(homeOrder(rmSession)), "not a number")
 	f, _ := r.removeWork(context.Background(), tried(r, archiveJob(9)))
-	if res := resultOf(t, f); f.Status != queue.Failed || res.Refused != copyOrderUnread+"; "+homeOrderUnread {
+	if res := resultOf(t, f); f.Status != queue.Failed || res.Refused != homeOrderUnread {
 		t.Errorf("the removal ended %+v", f)
 	}
-	if !isThere(home) || !isThere(copy) {
-		t.Error("something was removed")
+	if !isThere(home) {
+		t.Error("the home was removed")
 	}
 }
 
-// A turn that runs in the copy keeps its home and copy until it ends; then the
-// removal that waited takes them. One let go while it waits takes nothing.
+// A turn that runs in the session's line keeps its home until it ends; then the
+// removal that waited takes it. One let go while it waits takes nothing.
 func TestRemovalWaitsForTheRunningTurn(t *testing.T) {
-	r, home, copy := removalRig(t)
+	r, home := removalRig(t)
 	turn := tried(r, turnAt(5))
 	release, ok := r.holdCopy(context.Background(), turn)
 	if !ok {
@@ -162,15 +154,15 @@ func TestRemovalWaitsForTheRunningTurn(t *testing.T) {
 		defer r.copiesMu.Unlock()
 		return len(r.copies[keyOf(t, rmWS)]) == 2
 	})
-	if !isThere(home) || !isThere(copy) || len(done) != 0 {
+	if !isThere(home) || len(done) != 0 {
 		t.Fatal("the removal did not wait for the turn")
 	}
 	release()
 	if f := testwait.Recv(t, "the removal to end", done); f.Status != queue.Finished {
 		t.Fatalf("the removal ended %+v", f)
 	}
-	if isThere(home) || isThere(copy) {
-		t.Error("the home or the copy is still there")
+	if isThere(home) {
+		t.Error("the home is still there")
 	}
 }
 
@@ -221,7 +213,7 @@ func TestAgentHomeRemoval(t *testing.T) {
 
 // A remove job that names no decision of the record removes nothing.
 func TestRemovalNeedsADecision(t *testing.T) {
-	r, home, copy := removalRig(t)
+	r, home := removalRig(t)
 	for name, change := range map[string]func(*queue.Job){
 		"no removal":       func(j *queue.Job) { j.Spec.Remove = nil },
 		"no event":         func(j *queue.Job) { j.Spec.Remove.Event = "" },
@@ -235,23 +227,8 @@ func TestRemovalNeedsADecision(t *testing.T) {
 		}
 	}
 	r.reclaimDisk(context.Background(), candidate{kind: kindRecorded, recorded: &recorded{key: keyOf(t, rmWS), removal: queue.Removal{Session: rmSession, Workspace: rmWS, Copy: true}, done: &removalDone{}}})
-	if !isThere(home) || !isThere(copy) {
+	if !isThere(home) {
 		t.Error("something was removed without a decision")
-	}
-}
-
-// A home that cannot be read for its order after the copy went leaves the copy
-// told as gone, and each reason said (Agy review, P1).
-func TestCopyGoneThoughTheHomeStays(t *testing.T) {
-	r, home, copy := removalRig(t)
-	write(t, r.orderPath(homeOrder(rmSession)), "not a number")
-	f, _ := r.removeWork(context.Background(), tried(r, archiveJob(9)))
-	res := resultOf(t, f)
-	if f.Status != queue.Failed || !res.CopyGone || !res.Removed.Copy || res.Removed.Home || res.Removed.HomeGone || res.Refused != homeOrderUnread {
-		t.Errorf("the removal ended %+v %+v", f, res.Removed)
-	}
-	if !isThere(home) || isThere(copy) {
-		t.Errorf("home there %v, copy there %v; want the home only", isThere(home), isThere(copy))
 	}
 }
 
@@ -260,35 +237,11 @@ func TestCopyGoneThoughTheHomeStays(t *testing.T) {
 func TestRemovalHoldsItsSessionsLine(t *testing.T) {
 	job := archiveJob(9)
 	job.Spec.Workspace = ""
-	if got, want := copyKeyOf(job), copyKeyOf(turnAt(5)); got != want || touchOf(job).copy != want {
+	if got, want := copyKeyOf(job), copyKeyOf(turnAt(5)); got != want {
 		t.Errorf("the removal's line is %q, want the turn's %q", got, want)
 	}
 	if k := copyKeyOf(removeJob(9, queue.Removal{Agent: rmAgent})); !k.IsZero() {
 		t.Errorf("an agent's removal holds the line %q, want none", k)
-	}
-}
-
-// The bytes of a copy that is a mount, as an overlay is, are its layers', which
-// its record holds: what the mount shows is on another filesystem and is not
-// counted (Agy review, P2).
-func TestCopyBytesLeaveOutAMount(t *testing.T) {
-	r, _, copy := removalRig(t)
-	writeN(t, filepath.Join(copy, "lower.bin"), 1<<20)
-	mount, err := os.Lstat(copy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	real := devOf
-	devOf = func(fi fs.FileInfo) uint64 {
-		if os.SameFile(fi, mount) {
-			return 1<<63 + 7
-		}
-		return real(fi)
-	}
-	t.Cleanup(func() { devOf = real })
-	f, _ := r.removeWork(context.Background(), tried(r, archiveJob(9)))
-	if got := resultOf(t, f).Removed; !got.Copy || got.CopyBytes == 0 || got.CopyBytes >= 1<<20 {
-		t.Errorf("the removal said %+v, want the record's bytes without what the mount shows", got)
 	}
 }
 

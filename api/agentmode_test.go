@@ -1,23 +1,19 @@
 package api
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/staysup/agentbus/ids"
-	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/settings"
 )
 
 // 0.6.15 step 0: the mode is the agent's, and a session's turns are held to
 // it. A Copy agent's turn in a workspace that works in the folder as it is is
 // refused with 409 before the agent
-// becomes the session's, so the session can still take another agent. A
-// Direct agent works where it is pointed, in that workspace's mode. The
-// agent's mode is on its job, where every later rule reads it.
+// becomes the session's, so the session can still take another agent.
 func TestSessionTurnsAreHeldToTheAgentsMode(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
@@ -51,23 +47,6 @@ func TestSessionTurnsAreHeldToTheAgentsMode(t *testing.T) {
 	}
 	if code, raw := post(direct, lead.ID); code != http.StatusAccepted {
 		t.Fatalf("a Direct agent's turn after the refusal: %d %s, want 202", code, raw)
-	}
-
-	copied := e.newSession(t, t.TempDir(), true)
-	code, raw = post(copied, lead.ID)
-	if code != http.StatusAccepted {
-		t.Fatalf("a Direct agent's turn in a copy: %d %s, want 202", code, raw)
-	}
-	var st Started
-	if err := json.Unmarshal([]byte(raw), &st); err != nil {
-		t.Fatal(err)
-	}
-	j, err := e.q.JobByTurn(queue.DefaultTeam, st.Turn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if j.Spec.AgentMode != settings.ModeDirect || queue.TurnMode(j.Kind, j.Spec) != queue.ModeCopy {
-		t.Fatalf("the job: agent mode %q, turn mode %q, want direct, in a copy", j.Spec.AgentMode, queue.TurnMode(j.Kind, j.Spec))
 	}
 }
 

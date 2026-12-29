@@ -177,7 +177,7 @@ func TestContinueMadeWhenTheWaitingMessageWasGivenAsANote(t *testing.T) {
 	}
 	f := agentFailed
 	f.Unreached, f.Notes = true, []int64{notes[0].ID}
-	f.Session, f.Workspace = j.Session, &queue.Workspace{Kind: queue.WorkspaceCopy}
+	f.Session, f.Workspace = j.Session, &queue.Workspace{Kind: queue.WorkspaceFolder, FolderRef: "fld_0123456789abcdef"}
 	got, err := e.q.End(e.r.ID, a.ID, a.Number, f)
 	if err != nil || got.Reason != queue.ReasonContinued {
 		t.Fatalf("ended %s (%s) %v, want continued", got.State, got.Reason, err)

@@ -156,7 +156,7 @@ func TestTurnRefusalsComeFromTheJob(t *testing.T) {
 			t.Fatalf("turn %d engine refusal: %+v", i, got)
 		}
 	}
-	s1 := e.newSession(t, t.TempDir(), true)
+	s1 := e.newSession(t, t.TempDir(), false)
 	jobs, _ := e.q.List(queue.DefaultTeam, queue.Filter{Kind: queue.KindTurn}, 10)
 	if len(jobs) != 2 || jobs[0].Reason != queue.ReasonSetup {
 		t.Fatalf("jobs %+v", jobs)
@@ -184,7 +184,7 @@ func TestTurnRefusalsComeFromTheJob(t *testing.T) {
 func TestAFailedTurnThatNeverStartedHasEmptyLists(t *testing.T) {
 	t.Parallel()
 	e := turnsEnv(t, func(agent, baseURL string, _ run.Access) (run.Launch, error) { return run.Launch{}, run.ErrNotFound })
-	s := e.newSession(t, t.TempDir(), true)
+	s := e.newSession(t, t.TempDir(), false)
 	resp, out := do(t, e.req(t, "POST", "/api/v0/turns", strings.NewReader(`{"session":"`+s+`","agent":"claude","prompt":"x"}`)))
 	var st Started
 	if resp.StatusCode != 202 || json.Unmarshal([]byte(out), &st) != nil || st.Turn == "" {

@@ -256,7 +256,7 @@ func TestATurnNamesTheSignInItWasAskedThrough(t *testing.T) {
 	browser := signInWith(t, e, held.Key)
 	signIn := me(t, e, browser).SignIn.ID
 	ref, machine := e.folderRef(t, t.TempDir())
-	sess := e.makeSession(t, e.makeWorkspace(t, ref, machine, true))
+	sess := e.makeSession(t, e.makeWorkspace(t, ref, machine, false))
 	code, raw := with(t, e, browser, "POST", "/api/v0/turns", `{"session":"`+sess+`","agent":"claude","prompt":"hi"}`)
 	var st Started
 	if code/100 != 2 || json.Unmarshal([]byte(raw), &st) != nil || st.Turn == "" {
@@ -286,7 +286,7 @@ func TestAnOnNamesTheSignInItWasRegisteredThrough(t *testing.T) {
 	browser := signInWith(t, e, held.Key)
 	signIn := me(t, e, browser).SignIn.ID
 	ref, machine := e.folderRef(t, t.TempDir())
-	from, to := e.makeSession(t, e.makeWorkspace(t, ref, machine, true)), e.makeSession(t, e.makeWorkspace(t, ref, machine, true))
+	from, to := e.makeSession(t, e.makeWorkspace(t, ref, machine, false)), e.makeSession(t, e.makeWorkspace(t, ref, machine, false))
 	body := `{"event":"turn.completed","filter":{"session":"` + from + `"},"session":"` + to + `"}`
 	if code, raw := with(t, e, browser, "POST", "/api/v0/ons", body); code != http.StatusCreated {
 		t.Fatalf("register an on: %d %s", code, raw)

@@ -216,7 +216,7 @@ func TestTurnFolderNameHeldToTurnReach(t *testing.T) {
 	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"direct"}`)
 	held, m := e.folderRef(t, namedDir(t, "held"))
 	other, _ := e.folderRef(t, namedDir(t, "other"))
-	copySess := e.makeSession(t, e.makeWorkspace(t, held, m, true))
+	copySess := e.makeSession(t, e.copyWorkspace(t, held, m))
 	directSess := e.makeSession(t, e.makeWorkspace(t, held, m, false))
 	grants["tok_copy"] = run.Grant{Session: copySess, Turn: "t_copy", Root: copySess}
 	grants["tok_direct"] = run.Grant{Session: directSess, Turn: "t_direct", Root: directSess}

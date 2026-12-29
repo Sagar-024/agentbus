@@ -545,7 +545,7 @@ func TestEventsAfterLeaseNotCurrent(t *testing.T) {
 func TestSessionAffinityAndClose(t *testing.T) {
 	q, _ := open(t)
 	a, b := runner(t, q, 2), runner(t, q, 2)
-	first, _, err := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Repo: "/r", Base: "main", Prompt: "one"}, Links{})
+	first, _, err := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/w/job_1", Prompt: "one"}, Links{})
 	s1 := first.Session // the session the queue named for the first job
 	if err != nil {
 		t.Fatal(err)
@@ -557,7 +557,7 @@ func TestSessionAffinityAndClose(t *testing.T) {
 	if _, _, err := q.Start(a.ID, att.ID, 1, lease); err != nil {
 		t.Fatal(err)
 	}
-	ws := &Workspace{Kind: WorkspaceWorktree, Folder: "/w/job_1", Repo: "/r", Base: "main"}
+	ws := &Workspace{Kind: WorkspaceFolder, Folder: "/w/job_1"}
 	done, err := q.End(a.ID, att.ID, 1, Finish{Status: Finished, Session: s1, Workspace: ws})
 	if err != nil || done.Workspace == nil || done.Workspace.Machine != a.MachineID() || done.Workspace.Folder != "/w/job_1" {
 		t.Fatalf("first: %+v %v", done.Workspace, err)
@@ -588,18 +588,16 @@ func TestSessionAffinityAndClose(t *testing.T) {
 	if _, _, err := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Session: ids.SessionID(s1), Prompt: "three"}, Links{}); !errors.Is(err, ErrSessionClosed) {
 		t.Fatalf("a job for a closed session: %v", err)
 	}
-	// Delete-on-close is retired: Take hands no cleanup, to this runner or any
-	// other, so the closed session's copy is kept, not removed.
+	// Take hands no cleanup, to this runner or any other.
 	if _, _, _, c, err := q.Take(b.ID, lease, LaneInteractive); err != nil || c != nil {
 		t.Fatalf("another runner got a cleanup: %+v %v", c, err)
 	}
 	if _, _, _, c, err := q.Take(a.ID, lease, LaneInteractive); err != nil || c != nil {
 		t.Fatalf("the session's runner got a cleanup: %+v %v", c, err)
 	}
-	// The row stays closed with its copy present: nothing was removed.
 	list, _ := q.Sessions(DefaultTeam, 10)
 	if len(list) != 1 || list[0].Closed == nil || list[0].Removed != nil {
-		t.Fatalf("the closed session keeps its copy: %+v", list)
+		t.Fatalf("the closed session: %+v", list)
 	}
 	if _, err := q.CloseSession("team_other", ids.WorkspaceID(s1)); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another team's close: %v", err)
@@ -735,7 +733,7 @@ func TestTurnsAhead(t *testing.T) {
 	if _, _, err := q.Start(r.ID, fa.ID, fa.Number, lease); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.End(r.ID, fa.ID, fa.Number, Finish{Status: Finished, Session: fj.Session, Workspace: &Workspace{Kind: WorkspaceCopy, Space: fj.ID}}); err != nil {
+	if _, err := q.End(r.ID, fa.ID, fa.Number, Finish{Status: Finished, Session: fj.Session, Workspace: ranIn(fj)}); err != nil {
 		t.Fatal(err)
 	}
 	if got := ids(third); len(got) != 0 {

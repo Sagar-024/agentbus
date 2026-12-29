@@ -884,9 +884,14 @@ func ModeRefusal(kind string, spec Spec) string {
 		". Or ask it in a session of a " + agent + " workspace."
 }
 
-// ModeRefused is a turn job create would not make: its workspace gives it
-// more room than its agent's mode (ModeRefusal says why).
-type ModeRefused struct{ Why string }
+// ModeRefused is a turn job create would not make: its workspace is a copy, or
+// gives it more room than its agent's mode (turnRefusal says why).
+type ModeRefused struct {
+	Why string
+	// Gone: its workspace is a copy, which is retired for good
+	// (CopySessionRetired): a 410, not a 409.
+	Gone bool
+}
 
 func (e *ModeRefused) Error() string { return e.Why }
 
@@ -2096,13 +2101,20 @@ func (q *Queue) createAt(team, kind, key string, spec Spec, links Links, session
 				return err
 			}
 		}
-		// A new turn is held to its agent's mode: its workspace never gives it
-		// more room (ModeRefusal). A retry of a key that made a job gets that
-		// job above, whatever the agent's mode is now, as the key promises.
-		// Every job is made here but a retry's go-on turn, which retry.go
-		// holds to the same rule.
-		if why := ModeRefusal(kind, spec); why != "" {
-			return &ModeRefused{Why: why}
+		// A new turn never works in a copy, and is held to its agent's mode
+		// (turnRefusal). A retry of a key that made a job gets that job above,
+		// whatever was retired or edited since, as the key promises. It comes
+		// before the archive is asked about below, so a refused turn brings no
+		// session back. Every job is made here but a retry's go-on turn, which
+		// retry.go holds to the same rule.
+		known := ids.SessionID(session)
+		if opensSession {
+			known = ""
+		}
+		if no, err := turnRefusal(tx, team, kind, spec, known); err != nil {
+			return err
+		} else if no != nil {
+			return no
 		}
 		if guard != nil {
 			if err := guard(tx); err != nil {

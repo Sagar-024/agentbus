@@ -16,16 +16,15 @@ import (
 )
 
 // An agent's turn token makes a workspace within its own authority (0.6.6, his
-// call 2026-11-24): on its own machine; a Direct agent of any folder there, a
-// Copy agent none it may not. Copy is retired (0.7.7): no token makes a copy,
-// a Copy agent's of its own folders by folder_ref included, and a Copy agent
-// in a copy that exists still makes no direct one. A Direct agent's direct
+// call 2026-11-24): on its own machine, an agent in a folder one of any folder
+// there, and an agent in a scratch none. Copy is retired (0.7.7): no token makes
+// a copy. A Direct agent's direct
 // workspace is recorded with its maker, and its session runs turns there.
 func TestAgentMakesWorkspaceWithinAuthority(t *testing.T) {
 	t.Parallel()
 	e, dir := askEnv(t)
 	defer func() {
-		for _, p := range []string{"direct", "copy", "builder"} {
+		for _, p := range []string{"direct", "scratch", "builder"} {
 			release(dir, p)
 		}
 	}()
@@ -67,7 +66,7 @@ func TestAgentMakesWorkspaceWithinAuthority(t *testing.T) {
 	// A Direct agent: no copy, by default or named; a Direct workspace of any
 	// folder of its machine, which records its maker; another machine passes
 	// its door, and what follows is the route's (that machine is offline).
-	parent := e.firstTurn(t, f1, "claude", "direct", false)
+	parent := e.firstTurn(t, f1, "claude", "direct")
 	dtok := tokenOf(t, dir, "direct")
 	gone(dtok, `{"folder":"`+f2+`"}`)
 	gone(dtok, `{"folder_ref":"`+ref2+`","mode":"copy"}`)
@@ -93,21 +92,21 @@ func TestAgentMakesWorkspaceWithinAuthority(t *testing.T) {
 		t.Fatalf("the maker reads its own session: %d %s", code, out)
 	}
 
-	// A Copy agent, in a copy that exists: no copy of its own folders, and
-	// none of another's; no direct workspace; no session in another's.
-	e.firstTurn(t, f1, "claude", "copy", true)
-	ctok := tokenOf(t, dir, "copy")
+	// An agent in a scratch: no copy of a folder; no direct workspace; no
+	// session in another's.
+	startTurn(t, e, `{"agent":"claude","prompt":"scratch"}`)
+	ctok := tokenOf(t, dir, "scratch")
 	gone(ctok, `{"folder_ref":"`+ref1+`"}`)
 	gone(ctok, `{"folder_ref":"`+ref2+`"}`)
 	gone(ctok, `{"folders":[{"folder_ref":"`+ref1+`"},{"folder_ref":"`+ref2+`"}]}`)
 	gone(ctok, `{"folder":"`+f1+`"}`)
-	refused(ctok, "POST", "/api/v0/workspaces", `{"folder_ref":"`+ref1+`","mode":"direct"}`, agentDirectRefused)
+	refused(ctok, "POST", "/api/v0/workspaces", `{"folder_ref":"`+ref1+`","mode":"direct"}`, agentNoWorkspace)
 	refused(ctok, "POST", "/api/v0/sessions", `{"workspace":"`+w.ID+`"}`, turnWorkspaceRefused)
 	for _, op := range []string{"update", "discard", "close"} {
 		refused(ctok, "POST", "/api/v0/workspaces/"+w.ID+"/"+op, "", turnEditsRefused)
 	}
 	if code, out := as(t, e, ctok, "GET", "/api/v0/workspaces/"+w.ID, ""); code != 200 {
-		t.Fatalf("a Copy agent reads another's workspace: %d %s", code, out)
+		t.Fatalf("an agent in a scratch reads another's workspace: %d %s", code, out)
 	}
 	// The same idempotency_key and body from another maker is another
 	// request, never the first maker's workspace handed back; the first maker's

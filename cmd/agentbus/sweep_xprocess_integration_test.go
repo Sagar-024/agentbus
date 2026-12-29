@@ -230,7 +230,7 @@ func TestXProcProcessSweep(t *testing.T) {
 		}
 		if sandbox {
 			// A copy left by a release before 0.7.7: Copy is retired.
-			w.Workspace = x.copyWorkspaceOf(f.Ref, f.Machine)
+			w.Workspace = x.directWorkspace(f)
 		} else if code, raw := x.post("/api/v0/workspaces", map[string]any{"machine": f.Machine, "folder_ref": f.Ref, "mode": modeWord(sandbox)}); code != 201 || json.Unmarshal(raw, &w) != nil {
 			t.Fatalf("workspace: %d %s", code, raw)
 		}

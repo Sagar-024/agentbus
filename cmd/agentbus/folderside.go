@@ -9,11 +9,9 @@ package main
 // it.
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"path/filepath"
-	"time"
 
 	"github.com/staysup/agentbus/blobs"
 	"github.com/staysup/agentbus/connector"
@@ -36,27 +34,6 @@ func blobClient(server, token string) blobs.Client {
 // open sessions need, so a cache's sweep never reaches control's blobs even
 // where the two share a data folder.
 const cacheDir = "blob-cache"
-
-// sweepCache cleans a runner's own blob store, at start and
-// every jobs.SweepEvery, until ctx ends. That store is a cache of the control
-// plane's: a blob it lacks is fetched again from there (blobs.Local), and the
-// control plane keeps every blob an open session needs (jobs.Sweeper). So
-// every blob older than the grace may go; one fetched or sent within it, or
-// said to be held, stays.
-func sweepCache(ctx context.Context, st *blobs.Store, logf func(string, ...any)) {
-	t := time.NewTicker(jobs.SweepEvery)
-	defer t.Stop()
-	for {
-		if _, n, err := st.Sweep(ctx, func(string) bool { return false }, jobs.SweepGrace); err == nil && n > 0 {
-			logf("blobs.cache_sweep removed=%d", n)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
-}
 
 // folderSide is this machine's folder side, for its runner to do its folder
 // jobs and lend from (runner.Config.FolderSide, Lender). store is the

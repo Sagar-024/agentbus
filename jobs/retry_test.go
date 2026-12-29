@@ -100,7 +100,7 @@ func (e *retryEnv) run(t *testing.T, f queue.Finish, calls func(j queue.Job)) qu
 		calls(j)
 	}
 	// As a runner's finish says where the turn's session runs.
-	f.Session, f.Workspace = j.Session, &queue.Workspace{Kind: queue.WorkspaceCopy}
+	f.Session, f.Workspace = j.Session, &queue.Workspace{Kind: queue.WorkspaceFolder, FolderRef: "fld_0123456789abcdef"}
 	if _, _, err := e.q.Accept(e.r.ID, a.ID, a.Number, f); err != nil {
 		t.Fatal(err)
 	}

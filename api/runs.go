@@ -278,6 +278,10 @@ func (a *API) run(w http.ResponseWriter, r *http.Request) {
 	if !who.decideTurn(a, w, body.Session, ag) {
 		return
 	}
+	// Before the ask's on is made, as nothing is to come back.
+	if !a.turnMayRun(w, spec, ids.SessionID(body.Session)) {
+		return
+	}
 	if !a.mayAskUnboxed(w, who, scratch, ag) {
 		return
 	}
@@ -359,6 +363,31 @@ func jobPlace(j queue.Job) ids.WorkspaceID {
 	return j.Spec.Workspace
 }
 
+// writeTurnRefused answers a turn its workspace may not run (queue.TurnRefusal):
+// 410 for a copy's, which never comes back, and 409 for one that gives its agent
+// more room than its mode.
+func writeTurnRefused(w http.ResponseWriter, no *queue.ModeRefused) {
+	code := http.StatusConflict
+	if no.Gone {
+		code = http.StatusGone
+	}
+	writeError(w, code, no.Why)
+}
+
+// turnMayRun asks queue.TurnRefusal of a turn of spec in session, before
+// anything is made for it, "" for one that opens a session. false once it has
+// answered why not. The job's own write asks again.
+func (a *API) turnMayRun(w http.ResponseWriter, spec queue.Spec, session ids.SessionID) bool {
+	no, err := a.cfg.Queue.TurnRefusal(queue.DefaultTeam, spec, session)
+	switch {
+	case err != nil:
+		a.internal(w)
+	case no != nil:
+		writeTurnRefused(w, no)
+	}
+	return err == nil && no == nil
+}
+
 // answerQueued answers a turn's job write: its refusal, or the turn.
 func (a *API) answerQueued(w http.ResponseWriter, r *http.Request, job queue.Job, created bool, err error) {
 	var removed *queue.RunnerRemovedError
@@ -368,7 +397,7 @@ func (a *API) answerQueued(w http.ResponseWriter, r *http.Request, job queue.Job
 		writeError(w, http.StatusConflict, removed.Error())
 		return
 	case errors.As(err, &refused):
-		writeError(w, http.StatusConflict, refused.Why)
+		writeTurnRefused(w, refused)
 		return
 	case errors.Is(err, queue.ErrKeyConflict):
 		writeError(w, http.StatusConflict, "idempotency_key already started a turn with other fields; send a new key for a new turn")
@@ -466,8 +495,7 @@ func (a *API) sessionTurnAgent(w http.ResponseWriter, r *http.Request, session i
 			return agents.Agent{}, false
 		}
 		where.AgentID, where.AgentMode = named.ID, named.Mode
-		if why := queue.ModeRefusal(queue.KindTurn, where); why != "" {
-			writeError(w, http.StatusConflict, why)
+		if !a.turnMayRun(w, where, session) {
 			return agents.Agent{}, false
 		}
 		// The one step of a session's first turn that holds the queue's

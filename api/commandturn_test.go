@@ -61,7 +61,7 @@ func TestAHarnessNameNeedsAnAgent(t *testing.T) {
 func TestWhatABareHarnessNameLeft(t *testing.T) {
 	t.Parallel()
 	x := newTimerEnv(t)
-	old := x.newSession(t, t.TempDir(), true)
+	old := x.newSession(t, t.TempDir(), false)
 	made := x.made(t, token, `{"every":"1h","key":"test","turn":{"agent":"Writer","prompt":"look"}}`)
 	inOld := x.made(t, token, `{"every":"1h","key":"test","turn":{"agent":"Writer","session":"`+old+`","prompt":"look"}}`)
 	// As an older release left them.
@@ -128,28 +128,18 @@ func TestAShellIsNoAgent(t *testing.T) {
 	}
 }
 
-// commandCaller is a turn that works in place (copy, direct or scratch) on a new
+// commandCaller is a turn that works in place (direct or scratch) on a new
 // agent whose key has policy, with its start on the record saying limit of its
 // commands ("" for none). It answers the turn's job; its token is tok_<turn>.
 func commandCaller(t *testing.T, e *env, place, policy, limit string) queue.Job {
 	t.Helper()
-	mode := place
-	if place == "scratch" {
-		mode = "copy"
-	}
-	body := `{"name":"` + fmt.Sprint(place, len(limit), len(policy)) + `","harness":"claude","access":"subscription","mode":"` + mode + `"` + policy + `}`
-	var ag ids.AgentID
-	if mode == "copy" {
-		ag = saveCopyAgent(t, e, body).ID // saved before Copy was retired
-	} else {
-		ag = saveAgentBody(t, e, body)
-	}
+	ag := saveAgentBody(t, e, `{"name":"`+fmt.Sprint(place, len(limit), len(policy))+`","harness":"claude","access":"subscription","mode":"direct"`+policy+`}`)
 	var turn string
 	if place == "scratch" {
 		code, _, raw := postTurnBody(t, e, `{"agent":"`+string(ag)+`","prompt":"hi"}`)
 		turn = startedOf(t, code, raw).Turn
 	} else {
-		turn = startTurnOf(t, e, e.newSession(t, t.TempDir(), place == "copy"), ag)
+		turn = startTurnOf(t, e, e.newSession(t, t.TempDir(), false), ag)
 	}
 	j := turnJob(t, e, turn)
 	if _, _, err := e.store.Append(event.Event{ID: "ts_" + turn, Kind: event.TurnStarted, Session: j.Session, Turn: turn, Time: time.Now().UTC(),
@@ -168,7 +158,7 @@ func TestACommandRunsWhereItsCallerWorks(t *testing.T) {
 	e := newJobsEnv(t)
 	withAgents(t, e)
 	jobTurnTokens(e)
-	for _, place := range []string{"copy", "direct", "scratch"} {
+	for _, place := range []string{"direct", "scratch"} {
 		asker := commandCaller(t, e, place, "", "")
 		tok, before := "tok_"+asker.Turn, leftNow(t, e)
 		const body = `{"command":"make gate","idempotency_key":"k-1"}`
@@ -188,7 +178,7 @@ func TestACommandRunsWhereItsCallerWorks(t *testing.T) {
 			t.Errorf("%s: left %+v, was %+v: want one session, no workspace and one on more", place, now, before)
 		}
 		j := turnJob(t, e, st.Turn)
-		if s := j.Spec; s.Workspace != asker.Spec.Workspace || s.Scratch != asker.Spec.Scratch || s.Isolate != asker.Spec.Isolate || s.Fork != nil ||
+		if s := j.Spec; s.Workspace != asker.Spec.Workspace || s.Scratch != asker.Spec.Scratch || s.Fork != nil ||
 			s.Harness != harness.Shell || s.AgentID != "" || s.Prompt != "make gate" || s.AgentKey == "" || s.AgentKey != asker.Spec.AgentKey || s.TimeLimit != DefaultCommandMinutes*60 {
 			t.Errorf("%s: the job %+v\nits asker's %+v", place, s, asker.Spec)
 		}
@@ -242,7 +232,7 @@ func TestACommandRefused(t *testing.T) {
 	withAgents(t, e)
 	jobTurnTokens(e)
 	const line = `{"command":"ls","idempotency_key":"k"}`
-	held := commandCaller(t, e, "copy", `,"policy":{"forbid":[{"action":"runCommand"}]}`, "")
+	held := commandCaller(t, e, "direct", `,"policy":{"forbid":[{"action":"runCommand"}]}`, "")
 	narrow := commandCaller(t, e, "direct", "", "your turn runs read-only")
 	for name, c := range map[string]struct {
 		who, body string

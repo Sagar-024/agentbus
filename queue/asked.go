@@ -308,6 +308,13 @@ func (q *Queue) deliver(team, toSession string, maker Maker, d delivery, to func
 	}
 	spec := Spec{Session: ids.SessionID(toSession), Workspace: ids.WorkspaceID(dt.Workspace), FolderRef: dt.FolderRef, Folders: dt.Folders, Machine: dt.Machine,
 		Isolate: dt.Isolate, Fork: dt.Fork, Scratch: dt.Scratch, ScratchOwn: dt.ScratchOwn, Prompt: d.prompt}
+	// A session that worked in a copy hears nothing more: said before its agent
+	// is read, so none is made the session's for it.
+	if no, err := turnRefusal(q.db, team, KindTurn, Spec{Workspace: spec.Workspace, Isolate: spec.Isolate, Scratch: spec.Scratch}, ids.SessionID(toSession)); err != nil {
+		return "", "", err
+	} else if no != nil {
+		return "", no.Why, nil
+	}
 	// The reply runs on the asking turn's agent. An on registered by the main
 	// token names no asking turn (askingTurn ""); then it runs on the agent
 	// that did the work (the subject's own), so the delivery still has one.

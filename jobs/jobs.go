@@ -279,14 +279,17 @@ const (
 // inScratch), so control took no runner before 24. 25: a runner makes no new copy
 // of a person's folder (Copy is retired, runner's isolate). One of 24 still makes
 // one, such as for the turn after a close, which control hands over as any turn of
-// a workspace, so control takes no runner before 25 (MinProtocol). No release
-// spoke 23 or 24.
-const ProtocolVersion = 25
+// a workspace, so control takes no runner before 25. 26: a runner starts nothing
+// in a copy, and changes and removes none (runner's refuseCopy). One of 25 runs a
+// turn an older control queued for a copy, and at its start, on a tight disk and
+// at a session's archive removes of a copy what it takes for finished, so control
+// takes no runner before 26 (MinProtocol). No release spoke 23 to 25.
+const ProtocolVersion = 26
 
 // MinProtocol is the oldest runner protocol control gives work. An older runner is
 // refused at its take and its sign-in, and its row says to update AgentBus there
 // (refuseProtocol). What it took before control was updated it may still end.
-const MinProtocol = 25
+const MinProtocol = 26
 
 // speaks says control takes a runner of protocol p.
 func speaks(p int) bool { return p >= MinProtocol && p <= ProtocolVersion }

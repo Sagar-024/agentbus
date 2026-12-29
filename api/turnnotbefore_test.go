@@ -78,7 +78,7 @@ func TestQueuedTurnSaysItsStartTime(t *testing.T) {
 		appendAll(t, e.store, event.Event{ID: "evt_start_" + j.Turn, Kind: event.TurnStarted, Time: j.Created, Session: j.Session, Turn: j.Turn, Harness: "claude"})
 		check("running", j.Turn, nil)
 		failed, err = e.q.End(r.ID, a.ID, a.Number, queue.Finish{Status: queue.Failed, Reason: queue.ReasonAgent, Unreached: true,
-			Session: j.Session, Workspace: &queue.Workspace{Kind: queue.WorkspaceCopy}})
+			Session: j.Session, Workspace: &queue.Workspace{Kind: queue.WorkspaceFolder}})
 		if err != nil || failed.Reason != queue.ReasonContinued {
 			t.Fatalf("ended %s (%s) %v, want continued", failed.State, failed.Reason, err)
 		}

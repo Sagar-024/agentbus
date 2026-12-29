@@ -183,13 +183,13 @@ func (u *uses[K]) tryRemove(k K) bool {
 	return ok
 }
 
-// recorded is a removal control recorded, for reclaimDisk: the decision, the
-// workspace's copy as control knows it, and the attempt's own stop. done is
-// what reclaimDisk did of it.
+// recorded is a removal control recorded, for reclaimDisk: the decision and the
+// attempt's own stop. done is what reclaimDisk did of it. A copy is no part of
+// one: a removal an older control queued may say so (Removal.Copy), and the copy
+// stays.
 type recorded struct {
 	removal queue.Removal
-	copy    queue.Workspace
-	key     workspace.CopyKey // the copy's line, empty for an agent's
+	key     workspace.CopyKey // the workspace's line, empty for an agent's
 	stale   <-chan struct{}
 	done    *removalDone
 }
@@ -198,14 +198,12 @@ type recorded struct {
 // something could not (fixed wording). left: it was let go before it began,
 // since the attempt is no longer current or the runner stops.
 type removalDone struct {
-	files queue.RemovedFiles
-	// copyGone: the workspace has no copy here any more (Result.CopyGone).
-	copyGone bool
-	failed   string
-	left     bool
+	files  queue.RemovedFiles
+	failed string
+	left   bool
 }
 
-// fail and keep add why the copy or the home could not go, or stays: each is
+// fail and keep add why the scratch or the home could not go, or stays: each is
 // said, and neither hides the other's.
 func (d *removalDone) fail(why string) { d.failed = joinWhy(d.failed, why) }
 func (d *removalDone) keep(why string) { d.files.Kept = joinWhy(d.files.Kept, why) }
@@ -225,12 +223,8 @@ func (r *Runner) removeWork(ctx context.Context, at *attempt) (f queue.Finish, o
 		return queue.Finish{Status: queue.Failed, Reason: queue.ReasonSetup,
 			Result: mustJSON(queue.Result{Refused: "the job names no decision of the record, so nothing was removed", Status: http.StatusBadRequest})}, true
 	}
-	w := queue.Workspace{Kind: queue.WorkspaceCopy, Space: string(d.Workspace)}
-	if at.job.Workspace != nil {
-		w = *at.job.Workspace
-	}
 	var done removalDone
-	r.reclaimDisk(ctx, candidate{kind: kindRecorded, why: d.Why, recorded: &recorded{removal: *d, copy: w, key: copyKeyOf(at.job), stale: at.stale, done: &done}})
+	r.reclaimDisk(ctx, candidate{kind: kindRecorded, why: d.Why, recorded: &recorded{removal: *d, key: copyKeyOf(at.job), stale: at.stale, done: &done}})
 	if done.left {
 		return queue.Finish{}, false
 	}
@@ -241,7 +235,7 @@ func (r *Runner) removeWork(ctx context.Context, at *attempt) (f queue.Finish, o
 		default:
 		}
 	}
-	res := queue.Result{Removed: &done.files, CopyGone: done.copyGone}
+	res := queue.Result{Removed: &done.files}
 	if done.failed == "" {
 		return queue.Finish{Status: queue.Finished, Result: mustJSON(res)}, true
 	}

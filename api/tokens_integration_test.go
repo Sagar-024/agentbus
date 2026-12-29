@@ -213,22 +213,11 @@ func waitRunEnded(t *testing.T, st *store.Store, session string) {
 func TestTurnToken(t *testing.T) {
 	t.Parallel()
 	e, dir := childEnv(t)
-	folder := t.TempDir()
-	// The key its turn acts with: a copy agent's lines, and no other session.
-	rows, err := e.q.Agents()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, row := range rows {
-		if row.ID != "claude" {
-			continue
-		}
-		if code, raw := as(t, e, token, "PATCH", "/api/v0/keys/"+row.Key, `{"version":1,"policy":{"forbid":[{"action":"permissions"},{"action":"applyWorkspace"},{"action":"read","on":"Session::other"},{"action":"write","on":"Session::other"}]}}`); code != 200 {
-			t.Fatalf("narrow the agent's key: %d %s", code, raw)
-		}
-	}
-	sess := e.newSession(t, folder, true)
-	s := startTurn(t, e, `{"session":"`+sess+`","agent":"claude","prompt":"the first needle"}`)
+	withAgents(t, e)
+	// Its turn works in a scratch, in a box, and the key it acts with changes no
+	// permissions and reaches no session named other.
+	held := saveWorker(t, e, `{"name":"Held","harness":"claude","access":"subscription","mode":"direct","policy":{"forbid":[{"action":"permissions"},{"action":"applyWorkspace"},{"action":"read","on":"Session::other"},{"action":"write","on":"Session::other"}]}}`)
+	s := startTurn(t, e, fmt.Sprintf(`{"agent":%q,"prompt":"the first needle"}`, held.ID))
 	vars := childVars(t, dir, 0)
 	tok, url := toolsOf(t, filepath.Join(dir, "tools-0"))
 	if url != e.srv.URL+"/api/v0/mcp" || !strings.HasPrefix(tok, "abr_") {
@@ -296,9 +285,8 @@ func TestTurnToken(t *testing.T) {
 		// It archives no session, its own included (turnArchiveRefused).
 		{"PATCH", "/api/v0/sessions/" + own, `{"archived":true}`, 403},
 		{"PATCH", "/api/v0/sessions/" + other, `{"archived":true}`, 403},
-		// It lists the workspaces its key may read. It makes a workspace
-		// only of its own folders (workspace_grant_integration_test.go):
-		// this one runs in a copy, so a typed path is refused. It opens a session
+		// It lists the workspaces its key may read. It makes none: this one
+		// runs in a scratch (workspace_grant_integration_test.go). It opens a session
 		// in its own workspace (the default) or one its session made, never in
 		// another (0.6.6: it was silently its own before, which would have run a
 		// builder in the wrong place).
@@ -349,8 +337,7 @@ func TestTurnToken(t *testing.T) {
 		t.Fatalf("the token after run.ended: %d %s, want 401 that says it ended", code, out)
 	}
 	os.Remove(filepath.Join(dir, "release"))
-	sess2 := e.newSession(t, folder, true)
-	s2 := startTurn(t, e, `{"session":"`+sess2+`","agent":"claude","prompt":"second"}`)
+	s2 := startTurn(t, e, fmt.Sprintf(`{"agent":%q,"prompt":"second"}`, held.ID))
 	tok2 := childToken(t, dir, 1)
 	if tok2 == "" || tok2 == tok {
 		t.Fatal("the second turn did not get a new token")
@@ -381,7 +368,7 @@ func TestTurnTokenEndsAtRunEndedNotPipeClose(t *testing.T) {
 		return run.Launch{Path: "/bin/sh", Args: []string{"-c", script, "sh"}, Env: []string{"PATH=/usr/bin:/bin", "D=" + dir}}, nil
 	}})
 	releaseAllAtEnd(t, dir)
-	sess := e.newSession(t, t.TempDir(), true)
+	sess := e.newSession(t, t.TempDir(), false)
 	s := startTurn(t, e, `{"session":"`+sess+`","agent":"claude","prompt":"x"}`)
 	tok := childToken(t, dir, 0)
 	if !strings.HasPrefix(tok, "abr_") {

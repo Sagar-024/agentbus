@@ -117,64 +117,9 @@ func TestAnEditIntoACopyWritesItsForbids(t *testing.T) {
 	}
 }
 
-// What a turn may do is its key's lines', and its workspace's mode changes no
-// answer: the same agent gets the same one in a copy and in the folder as it is.
-func TestTheModeDecidesNoAction(t *testing.T) {
-	t.Parallel()
-	e := newJobsEnv(t)
-	withAgents(t, e)
-	jobTurnTokens(e)
-	direct := saveAgentBody(t, e, `{"name":"D","harness":"claude","access":"subscription","mode":"direct","box":"none"}`)
-	copier := saveCopyAgent(t, e, `{"name":"C","harness":"claude","access":"subscription","mode":"copy"}`).ID
-	opened := saveCopyAgent(t, e, `{"name":"O","harness":"claude","access":"subscription","mode":"copy","policy":{}}`).ID
-	bounded := saveCopyAgent(t, e, `{"name":"B","harness":"claude","access":"subscription","mode":"copy","policy":{"forbid":[{"action":"read","on":"Session::*"},{"action":"stopTurn"}]}}`).ID
-	other := e.newSession(t, t.TempDir(), true)
-	otherTurn := startTurnOf(t, e, other, direct)
-	turn := func(ag ids.AgentID, inCopy bool) string {
-		return "tok_" + startTurnOf(t, e, e.newSession(t, t.TempDir(), inCopy), ag)
-	}
-	type ask struct{ method, path, body string }
-	var (
-		makeKey = ask{"POST", "/api/v0/keys", `{"name":"k"}`}
-		secrets = ask{"GET", "/api/v0/secrets", ""}
-		apply   = ask{"POST", "/api/v0/workspaces/" + e.workspaceOf(t, other) + "/apply", "{}"}
-		read    = ask{"GET", "/api/v0/sessions/" + other, ""}
-		rename  = ask{"PATCH", "/api/v0/sessions/" + other, `{"title":"x"}`}
-		stop    = ask{"POST", "/api/v0/turns/" + otherTurn + "/stop", ""}
-	)
-	for _, c := range []struct {
-		name  string
-		tok   string
-		a     ask
-		allow bool
-		line  string
-	}{
-		{"a copy agent makes a key", turn(copier, true), makeKey, false, "forbid permissions"},
-		{"a copy agent lists the secrets", turn(copier, true), secrets, false, "forbid permissions"},
-		{"a copy agent applies", turn(copier, true), apply, false, "forbid applyWorkspace"},
-		{"a copy agent reads another session", turn(copier, true), read, true, ""},
-		{"a copy agent renames another session", turn(copier, true), rename, true, ""},
-		{"a copy agent whose key says nothing makes a key", turn(opened, true), makeKey, true, ""},
-		{"and applies", turn(opened, true), apply, true, ""},
-		{"a copy agent whose key says no reads another session", turn(bounded, true), read, false, "forbid read on Session::*"},
-		{"nor stops one", turn(bounded, true), stop, false, "forbid stopTurn"},
-		{"a direct agent makes a key in the folder", turn(direct, false), makeKey, true, ""},
-		{"and in a copy", turn(direct, true), makeKey, true, ""},
-		{"it applies from the folder", turn(direct, false), apply, true, ""},
-		{"and from a copy", turn(direct, true), apply, true, ""},
-		// The last, since it ends the turn.
-		{"a copy agent stops another session's turn", turn(copier, true), stop, true, ""},
-	} {
-		code, raw := with(t, e, c.tok, c.a.method, c.a.path, c.a.body)
-		if (code != http.StatusForbidden) != c.allow || !strings.Contains(raw, c.line) {
-			t.Errorf("%s: %d %s, want allowed %v %q", c.name, code, raw, c.allow, c.line)
-		}
-	}
-}
-
-// A turn in a copy reads the stream of no session as any caller does, each event
-// by the read that guards it: no key, no secret, and no folder but its own.
-func TestACopyTurnsEventsAreGuarded(t *testing.T) {
+// A turn with no folder reads the stream of no session as any caller does, each
+// event by the read that guards it: no key, no secret, and no folder.
+func TestAScratchTurnsEventsAreGuarded(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
 	withAgents(t, e)
@@ -182,8 +127,9 @@ func TestACopyTurnsEventsAreGuarded(t *testing.T) {
 	folder := t.TempDir()
 	readers := map[string]*eventReader{}
 	for name, policy := range map[string]string{"C": "", "O": `,"policy":{}`} {
-		ag := saveCopyAgent(t, e, `{"name":"`+name+`","harness":"claude","access":"subscription","mode":"copy"`+policy+`}`).ID
-		tok := "tok_" + startTurnOf(t, e, e.newSession(t, folder, true), ag)
+		ag := saveWorker(t, e, `{"name":"`+name+`","harness":"claude","access":"subscription","mode":"direct"`+policy+`}`).ID
+		code, _, raw := postTurnBody(t, e, `{"agent":"`+string(ag)+`","prompt":"hi"}`)
+		tok := "tok_" + startedOf(t, code, raw).Turn
 		r := httptest.NewRequest("GET", "/api/v0/events", nil)
 		r.Header.Set("Authorization", "Bearer "+tok)
 		g, ok := e.api.authorized(r)
@@ -192,7 +138,7 @@ func TestACopyTurnsEventsAreGuarded(t *testing.T) {
 		}
 		readers[name] = e.api.eventsFor(e.api.callerFor(g), "streamEvents")
 	}
-	ws, found, err := e.store.Workspace(ids.WorkspaceID(e.workspaceOf(t, e.newSession(t, folder, true))))
+	ws, found, err := e.store.Workspace(ids.WorkspaceID(e.workspaceOf(t, e.newSession(t, folder, false))))
 	if err != nil || !found {
 		t.Fatal(err)
 	}
@@ -204,7 +150,7 @@ func TestACopyTurnsEventsAreGuarded(t *testing.T) {
 		{"a secret", event.Event{Kind: event.SecretSet}, false, true},
 		{"a key", event.Event{Kind: event.KeyCreated, KeyID: "key_1", KeyName: "k"}, false, true},
 		{"another folder", event.Event{Kind: event.FolderRegistered, FolderRef: "fld_0000000000000000", Machine: ws.Machine}, false, false},
-		{"its own folder", event.Event{Kind: event.FolderRegistered, FolderRef: ws.FolderRef, Machine: ws.Machine}, true, true},
+		{"a folder a session has", event.Event{Kind: event.FolderRegistered, FolderRef: ws.FolderRef, Machine: ws.Machine}, false, false},
 		{"another session's", event.Event{Kind: event.TurnCompleted, Session: "s_other"}, true, true},
 	} {
 		data, err := json.Marshal(c.ev)
@@ -212,7 +158,7 @@ func TestACopyTurnsEventsAreGuarded(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, got := readers["C"].serves(data); got != c.c {
-			t.Errorf("%s: a copy agent reads it: %v, want %v", c.name, got, c.c)
+			t.Errorf("%s: one whose key forbids permissions reads it: %v, want %v", c.name, got, c.c)
 		}
 		if _, got := readers["O"].serves(data); got != c.o {
 			t.Errorf("%s: one whose key forbids nothing reads it: %v, want %v", c.name, got, c.o)
@@ -251,7 +197,7 @@ func TestControlsOwnOnStays(t *testing.T) {
 func TestFoldersOfIsARead(t *testing.T) {
 	t.Parallel()
 	e := newJobsEnv(t)
-	sess := e.newSession(t, t.TempDir(), true)
+	sess := e.newSession(t, t.TempDir(), false)
 	ws := e.workspaceOf(t, sess)
 	blind := keyWith(t, e, token, "blind", `"policy":{"forbid":[{"action":"read","on":"Session::`+sess+`"}]}`)
 	body := `{"folders_of":{"workspace":"` + ws + `"},"mode":"direct"}`
@@ -260,41 +206,5 @@ func TestFoldersOfIsARead(t *testing.T) {
 	}
 	if code, raw := with(t, e, token, "POST", "/api/v0/workspaces", body); code != http.StatusCreated {
 		t.Errorf("one that may: %d %s", code, raw)
-	}
-}
-
-// Where a turn in a copy may put work: it opens no session in another's
-// workspace, named or found from a folder, and takes no files from one, whatever
-// its key holds. One that works in the folder as it is may.
-func TestACopyTurnsWorkStaysInItsCopies(t *testing.T) {
-	t.Parallel()
-	e := newJobsEnv(t)
-	withAgents(t, e)
-	jobTurnTokens(e)
-	lead := saveAgentBody(t, e, `{"name":"Lead","harness":"claude","access":"subscription","mode":"direct","box":"none"}`)
-	folder := t.TempDir()
-	other, inPlace := e.newSession(t, t.TempDir(), true), e.newSession(t, folder, false)
-	mine := e.newSession(t, folder, true)
-	inCopy, inFolder := "tok_"+startTurnOf(t, e, mine, lead), "tok_"+startTurnOf(t, e, inPlace, lead)
-	ws, _, err := e.store.Workspace(ids.WorkspaceID(e.workspaceOf(t, mine)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct{ name, path, body, why string }{
-		{"a session in another's copy", "/api/v0/sessions", `{"workspace":"` + e.workspaceOf(t, other) + `"}`, turnWorkspaceRefused},
-		{"a session in the folder itself", "/api/v0/sessions", `{"agent":"` + string(lead) + `","folder_ref":"` + ws.FolderRef + `","machine":"` + ws.Machine + `"}`, turnWorkspaceRefused},
-	} {
-		if code, raw := with(t, e, inCopy, "POST", c.path, c.body); code != http.StatusForbidden || !strings.Contains(raw, c.why) {
-			t.Errorf("%s, from a copy: %d %s, want 403 %q", c.name, code, raw, c.why)
-		}
-		if code, raw := with(t, e, inFolder, "POST", c.path, c.body); code == http.StatusForbidden {
-			t.Errorf("%s, from the folder: %d %s, want it let through", c.name, code, raw)
-		}
-	}
-	// A copy of another's copy is made by no one: Copy is retired.
-	for _, tok := range []string{inCopy, inFolder} {
-		if code, raw := with(t, e, tok, "POST", "/api/v0/workspaces", `{"from":{"workspace":"`+e.workspaceOf(t, other)+`","checkpoint":"base"}}`); code != http.StatusGone {
-			t.Errorf("a copy of another's copy: %d %s, want 410", code, raw)
-		}
 	}
 }

@@ -167,7 +167,7 @@ func TestXProcNoCredentialWhereAnotherWallReads(t *testing.T) {
 	// it starts anywhere.
 	x.setModelKey("gemini", "AIzaFakeKeyForTheTest0123456789abcdef")
 	var agyKey struct{ ID string }
-	agyKey.ID = x.saveCopyAgent(map[string]any{"mode": "copy", "name": "agy on its key", "harness": "agy", "access": "api"}) // saved before Copy was retired
+	agyKey.ID = x.saveCopyAgent(map[string]any{"mode": "direct", "name": "agy on its key", "harness": "agy", "access": "api"}) // saved before Copy was retired
 	earlier := start("copy", "claude")
 	waitFor(t, "the first Copy turn's wall", func() bool { return len(walls()) == 1 })
 	later := start("copy", agyKey.ID)

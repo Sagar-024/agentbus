@@ -259,7 +259,7 @@ func TestOnsDoNotCountAsAskedWork(t *testing.T) {
 		DefaultTeam, p.Session, `{"session":"`+p.Session+`","turn":"`+p.Turn+`"}`); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := q.CreateTurnLinked(DefaultTeam, "", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Isolate: true, Prompt: "hi"},
+	if _, _, err := q.CreateTurnLinked(DefaultTeam, "", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi"},
 		asked(p.Session, p.Turn, p.Session, 1), nil); err != nil {
 		t.Fatalf("an ask by a turn with ons: %v, want it to start", err)
 	}

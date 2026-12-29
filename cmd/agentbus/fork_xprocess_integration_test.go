@@ -11,8 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/staysup/agentbus/queue"
 	"time"
+
+	"github.com/staysup/agentbus/queue"
 )
 
 // A workspace made from another workspace's copy, through control and a
@@ -128,7 +129,7 @@ func TestXProcWorkspaceFromACopy(t *testing.T) {
 	}
 
 	var src workspace
-	src.Workspace = x.copyWorkspaceOf(f.Ref, f.Machine) // a copy made before Copy was retired
+	src.Workspace = x.directWorkspace(f)
 	t1 := turnIn(src.Workspace)
 	srcCopy := reports()[0].Cwd
 	// The source's own work goes on after its checkpoint t1: a tracked file

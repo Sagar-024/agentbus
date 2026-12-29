@@ -40,7 +40,7 @@ func TestXProcGitOperations(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(f.bare, "hooks", "update"), []byte(hook), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	st, rep := f.turn(t, "copy")
+	st, rep := f.turn(t, "direct")
 	remote := f.x.base + f.remote + "o/r.git"
 	for _, proto := range []string{"0", "2"} {
 		git := func(dir string, args ...string) (string, bool) {
@@ -146,7 +146,7 @@ func TestXProcGitOperations(t *testing.T) {
 func TestXProcGitSilentServiceHoldsOneTurn(t *testing.T) {
 	t.Parallel()
 	f := newEdgeFixture(t)
-	st, rep := f.turn(t, "copy")
+	st, rep := f.turn(t, "direct")
 	url := f.x.base + f.remote + "o/r.git/"
 
 	arrived, release := make(chan struct{}, 2), make(chan struct{})

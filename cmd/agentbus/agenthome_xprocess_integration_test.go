@@ -24,9 +24,6 @@ func newAgent(t *testing.T, x *xproc, name, mode, home string) string {
 	if home != "" {
 		body["home"] = home
 	}
-	if body["mode"] == "copy" {
-		return x.saveCopyAgent(body) // saved before Copy was retired
-	}
 	code, raw := x.post("/api/v0/agents", body)
 	var ag struct {
 		ID   string `json:"id"`

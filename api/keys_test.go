@@ -89,7 +89,7 @@ func TestNewKeyWorksIsRecordedAndRevoked(t *testing.T) {
 		t.Fatalf("the new key reads sessions: %d %s", code, raw)
 	}
 	ref, machine := e.folderRef(t, t.TempDir())
-	sess := e.makeSession(t, e.makeWorkspace(t, ref, machine, true))
+	sess := e.makeSession(t, e.makeWorkspace(t, ref, machine, false))
 	code, raw := with(t, e, made.Key, "POST", "/api/v0/turns", fmt.Sprintf(`{"session":%q,"agent":"claude","prompt":"hi"}`, sess))
 	var st Started
 	if code/100 != 2 || json.Unmarshal([]byte(raw), &st) != nil || st.Turn == "" {
@@ -171,7 +171,7 @@ func TestTurnRetryThroughAnotherKeyFindsTheTurn(t *testing.T) {
 	defer start()
 	other := makeKeyAs(t, e, token, "deploy script")
 	ref, machine := e.folderRef(t, t.TempDir())
-	sess := e.makeSession(t, e.makeWorkspace(t, ref, machine, true))
+	sess := e.makeSession(t, e.makeWorkspace(t, ref, machine, false))
 	post := func(key, prompt string) (int, string, Started) {
 		t.Helper()
 		code, raw := with(t, e, key, "POST", "/api/v0/turns",
@@ -802,13 +802,6 @@ func TestARunningTurnOutlivesItsKeys(t *testing.T) {
 			t.Errorf("POST %s after its agent was removed: %d %s, want 403", path, code, raw)
 		}
 	}
-	// So is a folder job, here a close of a copy.
-	e.q.ReadAppliedWith(e.store.Applied)
-	ref, machine := e.folderRef(t, "/tmp")
-	ws := e.makeWorkspace(t, ref, machine, true)
-	if code, raw := with(t, e, "tok_turn", "POST", "/api/v0/workspaces/"+ws+"/close", ""); code != http.StatusForbidden || !strings.Contains(raw, k.ID) {
-		t.Errorf("a folder job it asks for after its agent was removed: %d %s, want 403 naming %s, which ended first", code, raw, k.ID)
-	}
 	// The person's own next turn on the removed agent says so, and names no key.
 	code, raw := with(t, e, token, "POST", "/api/v0/turns", `{"session":"`+sid+`","prompt":"again"}`)
 	if code != http.StatusForbidden || strings.Contains(raw, ag.KeyID) || !strings.Contains(raw, "To go on, start a new session and ask its agent to continue from session "+sid+".") || strings.Contains(raw, "pick another") {
@@ -1053,7 +1046,7 @@ func TestRevokeAtHandlerEntryRefusesWrites(t *testing.T) {
 
 	t.Run("POST and DELETE ons", func(t *testing.T) {
 		e := newJobsEnv(t)
-		sb := true
+		sb := false
 		wsID := queue.NewID("ws_")
 		if _, err := e.store.AppendOnce(event.Event{ID: "wc_" + wsID, Kind: event.WorkspaceCreated, Time: time.Now().UTC(), Workspace: wsID, Folder: "/x", Sandbox: &sb}); err != nil {
 			t.Fatal(err)
@@ -1136,7 +1129,7 @@ func TestRevokeAtHandlerEntryRefusesWrites(t *testing.T) {
 
 	t.Run("POST turns on unbound session does not persist session agent", func(t *testing.T) {
 		e := newJobsEnv(t)
-		sb := true
+		sb := false
 		wsID := queue.NewID("ws_")
 		if _, err := e.store.AppendOnce(event.Event{ID: "wc_" + wsID, Kind: event.WorkspaceCreated, Time: time.Now().UTC(), Workspace: wsID, Folder: "/x", Sandbox: &sb}); err != nil {
 			t.Fatal(err)
@@ -1166,7 +1159,7 @@ func TestRevokeAtHandlerEntryRefusesWrites(t *testing.T) {
 
 	t.Run("POST turns on already-bound session also returns 401", func(t *testing.T) {
 		e := newJobsEnv(t)
-		sb := true
+		sb := false
 		wsID := queue.NewID("ws_")
 		if _, err := e.store.AppendOnce(event.Event{ID: "wc_" + wsID, Kind: event.WorkspaceCreated, Time: time.Now().UTC(), Workspace: wsID, Folder: "/x", Sandbox: &sb}); err != nil {
 			t.Fatal(err)
@@ -1381,12 +1374,13 @@ func TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry(t *testing.T) {
 						t.Fatalf("RevokeKey: %v", err)
 					}
 				})
-				// A running turn's own call works until it ends.
-				if rec.Code < 200 || rec.Code >= 300 {
-					t.Fatalf("%s (a running turn whose key was revoked): %d %s, want 2xx", key, rec.Code, rec.Body.String())
+				// A running turn's own call is let in until it ends. No turn runs in a
+				// copy, so the answer is that there is nothing to update.
+				if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), updateNoCopy) {
+					t.Fatalf("%s (a running turn whose key was revoked): %d %s, want 409 %s", key, rec.Code, rec.Body.String(), updateNoCopy)
 				}
-				if code, raw := with(t, e, "tok_upd_live", rt.method, tc.path, tc.body); code < 200 || code >= 300 {
-					t.Fatalf("%s (live turn): %d %s, want 2xx", key, code, raw)
+				if code, raw := with(t, e, "tok_upd_live", rt.method, tc.path, tc.body); code != http.StatusConflict || !strings.Contains(raw, updateNoCopy) {
+					t.Fatalf("%s (live turn): %d %s, want 409 %s", key, code, raw, updateNoCopy)
 				}
 				return
 			}
@@ -1716,10 +1710,10 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 	}
 
 	// Seed base workspace & sessions (one for general writes, two for ons, one for stopTurn, one for withdrawMessage).
-	sb := true
+	sb := false
 	wsBase := queue.NewID("ws_")
 	if _, err := e.store.AppendOnce(event.Event{ID: "wc_" + wsBase, Kind: event.WorkspaceCreated, Time: time.Now().UTC(),
-		Workspace: wsBase, FolderRef: ref, Machine: machine, Sandbox: &sb, Mode: store.ModeCopy}); err != nil {
+		Workspace: wsBase, FolderRef: ref, Machine: machine, Sandbox: &sb, Mode: store.ModeDirect}); err != nil {
 		t.Fatal(err)
 	}
 	mkSess := func(name string) string {
@@ -1747,7 +1741,7 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 	// take+start turn 1 in sMsg, then queue turn 2 on the same agent so it is
 	// offered as a pending note.
 	msgFirst, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "",
-		queue.Spec{Session: ids.SessionID(sMsg), Workspace: ids.WorkspaceID(wsBase), FolderRef: ref, Machine: machine, Isolate: true, Harness: "claude", AgentID: agRun.ID, AgentMode: agRun.Mode, Prompt: "first"},
+		queue.Spec{Session: ids.SessionID(sMsg), Workspace: ids.WorkspaceID(wsBase), FolderRef: ref, Machine: machine, Harness: "claude", AgentID: agRun.ID, AgentMode: agRun.Mode, Prompt: "first"},
 		queue.Links{})
 	if err != nil {
 		t.Fatal(err)
@@ -1760,7 +1754,7 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 		t.Fatal(err)
 	}
 	msgPending, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "",
-		queue.Spec{Session: ids.SessionID(sMsg), Workspace: ids.WorkspaceID(wsBase), FolderRef: ref, Machine: machine, Isolate: true, Harness: "claude", AgentID: agRun.ID, AgentMode: agRun.Mode, Prompt: "steer note"},
+		queue.Spec{Session: ids.SessionID(sMsg), Workspace: ids.WorkspaceID(wsBase), FolderRef: ref, Machine: machine, Harness: "claude", AgentID: agRun.ID, AgentMode: agRun.Mode, Prompt: "steer note"},
 		queue.Links{})
 	if err != nil {
 		t.Fatal(err)
@@ -1778,19 +1772,20 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 		}
 		return applied.State{Mark: -1}, nil
 	})
+	copied := true // made as an older AgentBus left it
 	seedReadyWS := func(tag string) (wsID, turnID string) {
 		t.Helper()
 		wsID = queue.NewID("ws_")
 		sID := "s_" + tag
 		if _, err := e.store.AppendOnce(event.Event{ID: "wc_" + wsID, Kind: event.WorkspaceCreated, Time: time.Now().UTC(),
-			Workspace: wsID, FolderRef: ref, Machine: machine, Sandbox: &sb, Mode: store.ModeCopy}); err != nil {
+			Workspace: wsID, FolderRef: ref, Machine: machine, Sandbox: &copied, Mode: store.ModeCopy}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := e.store.AppendOnce(event.Event{ID: "sc_" + sID, Kind: event.SessionCreated, Time: time.Now().UTC(), Session: sID, Workspace: wsID}); err != nil {
 			t.Fatal(err)
 		}
 		j, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "",
-			queue.Spec{Session: ids.SessionID(sID), Workspace: ids.WorkspaceID(wsID), FolderRef: ref, Machine: machine, Isolate: true, Harness: "claude", AgentID: "claude", AgentBox: "asker", Prompt: "work"},
+			queue.Spec{Session: ids.SessionID(sID), Workspace: ids.WorkspaceID(wsID), FolderRef: ref, Machine: machine, Harness: "claude", AgentID: "claude", AgentBox: "asker", Prompt: "work"},
 			queue.Links{})
 		if err != nil {
 			t.Fatal(err)
@@ -1835,7 +1830,7 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 		wsID := queue.NewID("ws_")
 		sID := "s_upd_" + tag
 		j, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "",
-			queue.Spec{Session: ids.SessionID(sID), Workspace: ids.WorkspaceID(wsID), FolderRef: ref, Machine: machine, Isolate: true, Harness: "claude", AgentID: "claude", AgentBox: "asker", Prompt: "upd"},
+			queue.Spec{Session: ids.SessionID(sID), Workspace: ids.WorkspaceID(wsID), FolderRef: ref, Machine: machine, Harness: "claude", AgentID: "claude", AgentBox: "asker", Prompt: "upd"},
 			queue.Links{KeyID: k.ID, KeyName: k.Name})
 		if err != nil {
 			t.Fatal(err)
@@ -1861,11 +1856,11 @@ func newWriteRoutes(t *testing.T) writeRoutes {
 	// Now create stopJob (stays queued in its own workspace).
 	wsStop := queue.NewID("ws_")
 	if _, err := e.store.AppendOnce(event.Event{ID: "wc_" + wsStop, Kind: event.WorkspaceCreated, Time: time.Now().UTC(),
-		Workspace: wsStop, FolderRef: ref, Machine: machine, Sandbox: &sb, Mode: store.ModeCopy}); err != nil {
+		Workspace: wsStop, FolderRef: ref, Machine: machine, Sandbox: &sb, Mode: store.ModeDirect}); err != nil {
 		t.Fatal(err)
 	}
 	stopJob, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "",
-		queue.Spec{Session: ids.SessionID(sStop), Workspace: ids.WorkspaceID(wsStop), FolderRef: ref, Machine: machine, Isolate: true, Harness: "claude", AgentID: agRun.ID, AgentMode: agRun.Mode, Prompt: "stop me"},
+		queue.Spec{Session: ids.SessionID(sStop), Workspace: ids.WorkspaceID(wsStop), FolderRef: ref, Machine: machine, Harness: "claude", AgentID: agRun.ID, AgentMode: agRun.Mode, Prompt: "stop me"},
 		queue.Links{})
 	if err != nil {
 		t.Fatal(err)
@@ -2081,18 +2076,18 @@ func TestGETWorkRoutesRefuseRevokedKey(t *testing.T) {
 
 	// Seed a workspace with one finished copy turn so preview, home-files, and
 	// turn processes all reach their job-enqueuing paths.
-	sb := true
+	sb := false
 	wsID := queue.NewID("ws_")
 	sID := "s_getwork"
 	if _, err := e.store.AppendOnce(event.Event{ID: "wc_" + wsID, Kind: event.WorkspaceCreated, Time: base,
-		Workspace: wsID, FolderRef: ref, Machine: machine, Sandbox: &sb, Mode: store.ModeCopy}); err != nil {
+		Workspace: wsID, FolderRef: ref, Machine: machine, Sandbox: &sb, Mode: store.ModeDirect}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.store.AppendOnce(event.Event{ID: "sc_" + sID, Kind: event.SessionCreated, Time: base, Session: sID, Workspace: wsID}); err != nil {
 		t.Fatal(err)
 	}
 	j, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "",
-		queue.Spec{Session: ids.SessionID(sID), Workspace: ids.WorkspaceID(wsID), FolderRef: ref, Machine: machine, Isolate: true, Harness: "claude", AgentID: "claude", AgentBox: "asker", Prompt: "work"},
+		queue.Spec{Session: ids.SessionID(sID), Workspace: ids.WorkspaceID(wsID), FolderRef: ref, Machine: machine, Harness: "claude", AgentID: "claude", AgentBox: "asker", Prompt: "work"},
 		queue.Links{})
 	if err != nil {
 		t.Fatal(err)

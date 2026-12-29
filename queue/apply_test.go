@@ -101,7 +101,7 @@ func runKind(t *testing.T, q *Queue, r Runner, res Result, folders bool) Job {
 	b, _ := json.Marshal(res)
 	f := Finish{Status: Finished, Result: b}
 	if j.Spec.Session == "" && j.Kind == KindTurn {
-		f.Session, f.Workspace = j.Session, &Workspace{Kind: WorkspaceCopy, Space: j.ID}
+		f.Session, f.Workspace = j.Session, ranIn(j)
 	}
 	done, err := q.End(r.ID, a.ID, a.Number, f)
 	if err != nil {
@@ -460,7 +460,7 @@ func TestSessionFromBeforeKeepsItsRunner(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := q.End(far.ID, a.ID, 1, Finish{Status: Finished, Session: j.Session, Result: []byte(`{"changeset":"` + hexOf('1') + `"}`),
-		Workspace: &Workspace{Kind: WorkspaceCopy, Space: j.ID}}); err != nil {
+		Workspace: ranIn(j)}); err != nil {
 		t.Fatal(err)
 	}
 	next := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Session: ids.SessionID(first.Session)})
@@ -628,7 +628,7 @@ func TestApplyNeedsItsMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := q.End(rn.ID, a.ID, a.Number, Finish{Status: Finished, Session: j.Session,
-		Workspace: &Workspace{Kind: WorkspaceCopy, Space: j.ID}, Result: []byte(`{"changeset":"` + hexOf('1') + `"}`)}); err != nil {
+		Workspace: ranIn(j), Result: []byte(`{"changeset":"` + hexOf('1') + `"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	c.add(RunnerFresh + time.Second)
@@ -697,7 +697,7 @@ func TestSessionEndsWithItsFirstTurn(t *testing.T) {
 			}
 			c.add(lease + time.Second)
 			if _, err := q.End(rn.ID, a.ID, a.Number, Finish{Status: Finished, Session: first.Session,
-				Workspace: &Workspace{Kind: WorkspaceCopy, Space: first.ID}}); err == nil {
+				Workspace: ranIn(first)}); err == nil {
 				t.Fatal("a finish after the lease was taken")
 			}
 		}},
@@ -711,7 +711,7 @@ func TestSessionEndsWithItsFirstTurn(t *testing.T) {
 			q, clk := open(t)
 			rn := capsRunner(t, q, nil, &Capabilities{Wall: testWall()})
 			c.spec.Prompt = "hi"
-			first, _, err := q.Create(DefaultTeam, KindTurn, "", c.spec, Links{})
+			first, err := oldJob(q, c.spec, Links{})
 			if err != nil {
 				t.Fatal(err)
 			}

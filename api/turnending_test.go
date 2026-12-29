@@ -39,7 +39,7 @@ func TestAMessageSentAsATurnEndsIsTaken(t *testing.T) {
 			t.Parallel()
 			now := time.Now().UTC()
 			e := newJobsEnvAt(t, func() time.Time { return now })
-			sess, other := e.newSession(t, t.TempDir(), true), e.newSession(t, t.TempDir(), true)
+			sess, other := e.newSession(t, t.TempDir(), false), e.newSession(t, t.TempDir(), false)
 			r := e.signIn(t, &queue.Capabilities{Wall: &queue.WallReport{Engine: "srt", Levels: []string{queue.WallCopy}, InPlace: true}, Machine: e.fr.Machine()})
 			post := func(key string) (int, string) {
 				resp, raw := do(t, e.req(t, "POST", "/api/v0/turns", strings.NewReader(`{"session":"`+sess+`","agent":"claude","prompt":"hi","idempotency_key":"`+key+`"}`)))

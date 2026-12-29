@@ -370,7 +370,7 @@ func TestQueueWritesRefuseRevokedChain(t *testing.T) {
 	}
 	// Finish one isolated turn on wsPreview so PreviewBy reaches q.create.
 	const wsPreview = ids.WorkspaceID("ws_preview00000001")
-	prevTurn, _, err := q.Create(DefaultTeam, KindTurn, "",
+	prevTurn, err := oldJob(q,
 		Spec{Session: "s_prev", Workspace: wsPreview, FolderRef: ref, Machine: machine, Harness: "claude", AgentID: "claude", AgentBox: "asker", Prompt: "prev", Isolate: true},
 		Links{KeyID: beside.ID, KeyName: beside.Name})
 	if err != nil {
@@ -396,7 +396,7 @@ func TestQueueWritesRefuseRevokedChain(t *testing.T) {
 
 	// Start an isolated running turn under child so AskUpdate reaches its in-tx
 	// live(tx) check while the turn is running.
-	turnJob, _, err := q.Create(DefaultTeam, KindTurn, "", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: ref, Machine: machine, Prompt: "run", Isolate: true}, Links{KeyID: child.ID, KeyName: child.Name})
+	turnJob, err := oldJob(q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: ref, Machine: machine, Prompt: "run", Isolate: true}, Links{KeyID: child.ID, KeyName: child.Name})
 	if err != nil {
 		t.Fatal(err)
 	}

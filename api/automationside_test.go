@@ -540,7 +540,7 @@ func TestAnIntegrationsStepAsksWithTheRunsKey(t *testing.T) {
 	const lines = `{"version":1,"policy":{"forbid":[{"action":"use","on":"Integration::gh"}]}}`
 	narrow := makeKeyAs(t, x.env, token, "narrow")
 	own, m := x.folderRef(t, namedDir(t, "own"))
-	turn := x.copyTurn(t, own, m)
+	turn := x.folderTurn(t, own, m)
 	keys := map[string]string{narrow.Key: narrow.ID, "tok_" + turn.Turn: agentKeyID(t, x.env, agentIDOf(t, x.env, "Writer"))}
 	for bearer, id := range keys {
 		ok, late := x.run(t, bearer, "scan_open", `{}`), x.run(t, bearer, "scan_open", `{}`)

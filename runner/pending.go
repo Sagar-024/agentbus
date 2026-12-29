@@ -111,23 +111,24 @@ func (r *Runner) sendKept(ctx context.Context, wg *sync.WaitGroup) {
 	}
 }
 
+// copyNotRead is why a turn that ran in a copy as the runner was updated ends
+// failed. Fixed wording.
+const copyNotRead = "Copy is retired, so AgentBus did not read what this turn changed in its copy, and changed nothing there. Your folder is unchanged."
+
+// keptOfCopy makes a turn's kept end f say its changes were not kept, when it ran
+// in the copy space, before the runner was one that touches none: what it changed
+// is in the copy and stays there.
+func keptOfCopy(f *queue.Finish, kind, space string) {
+	if space != "" && kind == queue.KindTurn {
+		failNotKept(f, copyNotRead)
+	}
+}
+
 // sendOne sends one kept end, as the runner that kept it would have.
 func (r *Runner) sendOne(ctx context.Context, k kept) {
 	at := &attempt{r: r, job: k.Job, a: k.Attempt, next: k.Next, pending: k.Events, ws: k.Workspace, session: k.Session,
-		endChanges: k.Changes, endOK: k.ChangesOK,
 		cancel: make(chan struct{}), stale: make(chan struct{})}
-	if k.Space != "" {
-		s, err := r.loadSpace(queue.Workspace{Space: k.Space})
-		if err != nil {
-			r.cfg.Logf("job %s: the copy of its kept end is gone; its end goes without its changes", k.Job.ID)
-			at.spaceLost = k.Job.Kind == queue.KindTurn
-		} else {
-			at.space = s
-		}
-	}
-	if at.space != nil && at.endChanges == nil {
-		at.endChanges, at.endOK = &workspace.Changes{Kind: workspace.KindSnapshot, Files: []workspace.Change{}}, false
-	}
+	keptOfCopy(&k.Finish, k.Job.Kind, k.Space)
 	r.cfg.Logf("job %s attempt %d: sending the end a runner before kept", k.Job.ID, k.Attempt.Number)
 	done := make(chan struct{})
 	defer close(done)

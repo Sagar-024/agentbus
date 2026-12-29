@@ -2,12 +2,13 @@ package api
 
 import (
 	"encoding/json"
-	"github.com/staysup/agentbus/agents"
 	"net/http"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/staysup/agentbus/agents"
 
 	"github.com/getkin/kin-openapi/openapi3"
 )

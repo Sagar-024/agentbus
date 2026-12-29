@@ -66,7 +66,7 @@ func TestSteerDeliversToAnAskerOnlyAsATurn(t *testing.T) {
 				t.Helper()
 				f := queue.Finish{Status: queue.Finished, Notes: notes}
 				if j.ID == a.ID {
-					f.Session, f.Workspace = j.Session, &queue.Workspace{Kind: queue.WorkspaceCopy, Space: j.ID}
+					f.Session, f.Workspace = j.Session, &queue.Workspace{Kind: queue.WorkspaceFolder, FolderRef: "fld_0123456789abcdef"}
 				}
 				if _, err := q.End(r.ID, at.ID, at.Number, f); err != nil {
 					t.Fatal(err)

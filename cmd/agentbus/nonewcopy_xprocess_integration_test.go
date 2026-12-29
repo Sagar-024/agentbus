@@ -94,14 +94,12 @@ func (x *xproc) leaveAsEarlier(left *leftByEarlier) {
 	})
 }
 
-// TestXProcNoNewCopyAnExistingOneGoesOn: control and a runner of its own, as
+// TestXProcNoNewCopyAnExistingOneTakesNoTurns: control and a runner of its own, as
 // after an upgrade to 0.7.7 from a release that left a copy and an agent saved
-// in Copy mode. Control's start says both. No new copy is made: a workspace of
-// mode copy, a session of the Copy agent on the folder, a turn after the copy
-// was closed. The copy that exists takes turns, its changes are listed and
-// applied, a later turn's work is discarded, and the person's folder changes
-// only by the apply.
-func TestXProcNoNewCopyAnExistingOneGoesOn(t *testing.T) {
+// in Copy mode. Control's start names the agent. No new copy is made: a workspace of
+// mode copy, a session of the Copy agent on the folder. The copy that exists
+// takes no more turns, and it and the person's folder stay as they were.
+func TestXProcNoNewCopyAnExistingOneTakesNoTurns(t *testing.T) {
 	t.Parallel()
 	x := startServer(t, "claude")
 	x.setAgentEnv("ABTEST_FAKE_WRITE=b.txt=two\n", "ABTEST_FAKE_WRITE_PROMPT=write")
@@ -120,9 +118,8 @@ func TestXProcNoNewCopyAnExistingOneGoesOn(t *testing.T) {
 		copyAgents: []ids.AgentID{copier.ID}}
 	x.leaveAsEarlier(left)
 	ws := left.copies[0].ws
-	// A copy with no turn holds no work: only the agent is listed.
 	waitFor(t, "control to say what Copy left", func() bool { return strings.Contains(x.logText(), copiesLeftAgents) })
-	if log := x.logText(); !strings.Contains(log, copiesLeftHead) || !strings.Contains(log, `agent "Copier" (`+string(copier.ID)+`)`) {
+	if log := x.logText(); !strings.Contains(log, `agent "Copier" (`+string(copier.ID)+`)`) {
 		t.Fatalf("control's start did not say what Copy left:\n%s", log)
 	}
 
@@ -147,87 +144,23 @@ func TestXProcNoNewCopyAnExistingOneGoesOn(t *testing.T) {
 		t.Fatalf("a refusal made %d workspaces", n-before)
 	}
 
-	// The copy that exists takes turns, on a direct agent and on the Copy one.
+	// The copy that exists takes no more turns, on a direct agent or on the Copy
+	// one, and it and the folder stay as they were.
+	copied := filepath.Join(newCopies(x.runnerHomes["laptop"]), ws)
+	wasFolder, wasCopy := treeOf(t, folder), treeOf(t, copied)
 	code, raw = x.post("/api/v0/sessions", map[string]any{"workspace": ws})
 	var s struct{ Session string }
 	if code != http.StatusCreated || json.Unmarshal(raw, &s) != nil || s.Session == "" {
 		t.Fatalf("a session in the copy: %d %s", code, raw)
 	}
-	one := lifeTurn(t, x, s.Session, "claude", "write")
-	x.waitTurnEnd(one.Turn, "completed")
-	copied := filepath.Join(newCopies(x.runnerHomes["laptop"]), ws)
-	if b, err := os.ReadFile(filepath.Join(copied, "b.txt")); err != nil || string(b) != "two\n" {
-		t.Fatalf("the turn's file in the copy: %q %v", b, err)
+	for _, agent := range []string{"claude", string(copier.ID)} {
+		code, raw = x.post("/api/v0/turns", map[string]any{"session": s.Session, "agent": agent, "prompt": "write"})
+		if code != http.StatusGone || !strings.Contains(string(raw), retiredWords) {
+			t.Fatalf("a turn of %s in the copy: %d %s, want 410", agent, code, raw)
+		}
 	}
-	if _, err := os.Stat(filepath.Join(folder, "b.txt")); !os.IsNotExist(err) {
-		t.Fatalf("the turn wrote the person's folder: %v", err)
-	}
-	code, raw = x.post("/api/v0/sessions", map[string]any{"workspace": ws, "agent": string(copier.ID)})
-	var s2 struct{ Session string }
-	if code != http.StatusCreated || json.Unmarshal(raw, &s2) != nil {
-		t.Fatalf("a session of the Copy agent in the copy: %d %s", code, raw)
-	}
-	two := lifeTurn(t, x, s2.Session, string(copier.ID), "look")
-	x.waitTurnEnd(two.Turn, "completed")
-
-	// Its work is not applied yet: control's next start lists it, with its
-	// sessions, folder and machine, and nothing of what it holds.
-	x.whileStopped(func() {})
-	waitFor(t, "control to list the copy", func() bool { return strings.Contains(x.logText(), "  workspace "+ws+", session ") })
-	if log := x.logText(); !strings.Contains(log, copiesLeftCopies) || !strings.Contains(log, ", machine ") || strings.Contains(log, "two\n") {
-		t.Fatalf("the copy's line:\n%s", log)
-	}
-	if b, err := os.ReadFile(filepath.Join(x.serverHome, "logs", "service.log")); err != nil || !strings.Contains(string(b), "copies.left workspace "+ws) {
-		t.Fatalf("control's log does not list the copy (%v)", err)
-	}
-
-	// Its changes are listed and applied; the folder gets b.txt.
-	code, raw = x.get("/api/v0/workspaces/" + ws + "/changes")
-	if code != 200 || !strings.Contains(string(raw), `"unapplied":true`) || !strings.Contains(string(raw), "b.txt") {
-		t.Fatalf("the copy's changes: %d %s", code, raw)
-	}
-	if e := x.act(ws, "apply", map[string]any{}); e.Kind != event.WorkspaceApplied || e.Applied == nil || e.Applied.Result != "applied" {
-		t.Fatalf("apply: %+v", e)
-	}
-	if b, err := os.ReadFile(filepath.Join(folder, "b.txt")); err != nil || string(b) != "two\n" {
-		t.Fatalf("the folder after the apply: %q %v", b, err)
-	}
-
-	// A later turn's work is discarded: the copy is back at what was applied,
-	// and the folder is as the apply left it.
-	line := lifeTurn(t, x, s.Session, "shell", "echo three > c.txt")
-	x.waitTurnEnd(line.Turn, "completed")
-	three := lifeTurn(t, x, s.Session, "claude", "look") // records the copy's work as its own
-	x.waitTurnEnd(three.Turn, "completed")
-	if _, err := os.Stat(filepath.Join(copied, "c.txt")); err != nil {
-		t.Fatalf("the later turn's file in the copy: %v", err)
-	}
-	if e := x.act(ws, "discard", map[string]any{}); e.Kind != event.WorkspaceDiscarded {
-		t.Fatalf("discard: %+v", e)
-	}
-	if _, err := os.Stat(filepath.Join(copied, "c.txt")); !os.IsNotExist(err) {
-		t.Fatalf("the discarded file is still in the copy: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(folder, "c.txt")); !os.IsNotExist(err) {
-		t.Fatalf("the discard wrote the folder: %v", err)
-	}
-
-	// Closed, the copy is gone, and the session's next turn makes none: it
-	// ends failed with the words, and the folder is unchanged.
-	if e := x.act(ws, "close", map[string]any{}); e.Kind != event.WorkspaceClosed {
-		t.Fatalf("close: %+v", e)
-	}
-	after := lifeTurn(t, x, s.Session, "claude", "write")
-	x.waitTurnEnd(after.Turn, "failed")
-	if _, errText := x.turnOf(after.Turn); !strings.Contains(errText, queue.CopyRetired) {
-		t.Fatalf("the turn after the close: %q, want %q", errText, queue.CopyRetired)
-	}
-	if _, err := os.Stat(copied); !os.IsNotExist(err) {
-		t.Fatalf("a copy was made after the close: %v", err)
-	}
-	if b, _ := os.ReadFile(filepath.Join(folder, "a.txt")); string(b) != "one\n" {
-		t.Fatalf("the folder's a.txt: %q", b)
-	}
+	sameTree(t, "the person's folder", folder, wasFolder)
+	sameTree(t, "the copy", copied, wasCopy)
 }
 
 // copytestRequest is the copy request of c: its folder, in its runner's
@@ -237,23 +170,6 @@ func copytestRequest(c *leftCopy) isolation.Request {
 		return isolation.Request{Workdir: newCopies(c.runnerRoot), Places: c.places, Key: workspace.KeyOf(c.ws, "")}
 	}
 	return isolation.Request{Workdir: newCopies(c.runnerRoot), Folder: c.folder, Ref: c.ref, Key: workspace.KeyOf(c.ws, "")}
-}
-
-// severalCopyOf is a copy workspace of several folders on machine, each a
-// folder ref under its name, as POST /api/v0/workspaces with folders made one
-// before Copy was retired (0.7.7), left as that release left it.
-func (x *xproc) severalCopyOf(machine string, names, refs []string) string {
-	t := x.t
-	t.Helper()
-	c := leftCopy{machine: machine}
-	for i, ref := range refs {
-		root, folder := x.folderOn(machine, ref)
-		c.runnerRoot = root
-		c.places = append(c.places, isolation.Place{Name: names[i], Folder: folder, Ref: ref})
-	}
-	left := &leftByEarlier{copies: []leftCopy{c}}
-	x.leaveAsEarlier(left)
-	return left.copies[0].ws
 }
 
 // existingCopy is a copy workspace of the folder of the direct workspace
@@ -341,16 +257,6 @@ func (x *xproc) saveCopyAgent(body map[string]any) string {
 	}
 	x.leaveAsEarlier(&leftByEarlier{copyAgents: []ids.AgentID{ag.ID}})
 	return string(ag.ID)
-}
-
-// askedCopyOf is copyWorkspaceOf for an asked copy: one made for an asked
-// agent, which is put away when a turn of it ends with nothing to apply.
-func (x *xproc) askedCopyOf(ref, machine string) string {
-	x.t.Helper()
-	root, folder := x.folderOn(machine, ref)
-	left := &leftByEarlier{copies: []leftCopy{{ref: ref, machine: machine, folder: folder, runnerRoot: root, asked: true}}}
-	x.leaveAsEarlier(left)
-	return left.copies[0].ws
 }
 
 // copyWorkspaceOf is a copy workspace of the folder ref on machine that

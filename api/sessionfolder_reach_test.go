@@ -33,7 +33,7 @@ func TestSessionFromFolderHeldToTurnReach(t *testing.T) {
 	other, _ := e.folderRef(t, t.TempDir())
 	// A copy turn in a copy of held; a direct turn in held as it is (so
 	// held has a direct workspace to find).
-	copySess := e.makeSession(t, e.makeWorkspace(t, held, machine, true))
+	copySess := e.makeSession(t, e.copyWorkspace(t, held, machine))
 	directSess := e.makeSession(t, e.makeWorkspace(t, held, machine, false))
 	grants["tok_copy"] = run.Grant{Session: copySess, Turn: "t_copy", Root: copySess}
 	grants["tok_direct"] = run.Grant{Session: directSess, Turn: "t_direct", Root: directSess}

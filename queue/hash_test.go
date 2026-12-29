@@ -17,7 +17,7 @@ import (
 // alone, so a request 0.5 created is found again on 0.6 rather than refused as
 // a key conflict.
 func TestIdempotencyHashStableAcrossMachineKey(t *testing.T) {
-	spec := Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: "fld_0123456789abcdef", Machine: "con_a", Prompt: "hi", Isolate: true}
+	spec := Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: "fld_0123456789abcdef", Machine: "con_a", Prompt: "hi"}
 	b, err := spec.asked().hashBytes()
 	if err != nil {
 		t.Fatal(err)

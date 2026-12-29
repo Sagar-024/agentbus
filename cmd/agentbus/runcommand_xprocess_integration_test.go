@@ -51,7 +51,7 @@ func TestXProcRunCommandRunsInItsCallersCopy(t *testing.T) {
 	var ws struct {
 		Workspace string `json:"workspace"`
 	}
-	ws.Workspace = x.copyWorkspaceOf(f.Ref, f.Machine) // a copy made before Copy was retired
+	ws.Workspace = x.directWorkspace(f)
 	code, raw = x.post("/api/v0/sessions", map[string]any{"workspace": ws.Workspace})
 	var sess struct {
 		Session string `json:"session"`
@@ -330,8 +330,8 @@ func TestXProcACommandsWorkIsAppliedOnce(t *testing.T) {
 				"ABTEST_FAKE_WRITE_PROMPT=talk", "ABTEST_FAKE_WRITE=by-turn.txt=turn", "ABTEST_FAKE_WAIT_PROMPT=talk", "ABTEST_FAKE_WAIT="+hold,
 				`ABTEST_FAKE_STDOUT={"type":"result","subtype":"success","result":"done","session_id":"fake-resume-1"}`)
 			x.addRunner("far", folder)
-			session, ws := sessionIn(t, x, x.folders()[0], "copy")
-			lead := saveAgentOf(t, x, "Lead", "copy")
+			session, ws := sessionIn(t, x, x.folders()[0], "direct")
+			lead := saveAgentOf(t, x, "Lead", "direct")
 			open := func(path string) {
 				t.Helper()
 				if err := os.WriteFile(path, nil, 0o600); err != nil {

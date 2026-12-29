@@ -144,7 +144,7 @@ func wsTurn(t *testing.T, q *Queue, ws, session, root string, asker bool) Job {
 	if asker {
 		j, _, err = q.CreateTurnLinked(DefaultTeam, "", sp, asked(root, NewID("t_"), root, 1), nil)
 	} else {
-		j, _, err = q.Create(DefaultTeam, KindTurn, "", sp, Links{})
+		j, err = oldJob(q, sp, Links{})
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -449,7 +449,7 @@ func TestHousekeepingIsNotCountedAndAStoppedTurnFreesItsLane(t *testing.T) {
 func TestHeldTurnYieldsToLaterJobs(t *testing.T) {
 	q, _ := open(t)
 	a := capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conA})
-	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA, Isolate: true})
+	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
 	runJob(t, q, a, Result{Changeset: hexOf('1'), Checkpoint: "cp1"})
 	ws := ids.WorkspaceID(first.Session)
 	held := wsTurn(t, q, string(ws), first.Session, "", false)
@@ -485,7 +485,7 @@ func TestHeldFirstTurnYieldsToClose(t *testing.T) {
 		Storage: &StorageReport{State: DiskFull, Taking: &taking}}}); err != nil {
 		t.Fatal(err)
 	}
-	held := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA, Isolate: true})
+	held := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
 	ws := CopyKey(held.Spec.Workspace, held.Session)
 	cl, created, err := q.CloseWorkspace(DefaultTeam, ws, conA, nil)
 	if err != nil || !created {
@@ -522,7 +522,7 @@ func heldWorkspace(t *testing.T) (q *Queue, a Runner, ws ids.WorkspaceID, sessio
 	t.Helper()
 	q, _ = open(t)
 	a = capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conA})
-	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA, Isolate: true})
+	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
 	runJob(t, q, a, Result{Changeset: hexOf('1'), Checkpoint: "cp1"})
 	ws = CopyKey(first.Spec.Workspace, first.Session)
 	gen := int64(0)

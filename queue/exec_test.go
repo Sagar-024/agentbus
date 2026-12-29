@@ -11,7 +11,7 @@ import (
 // session, as POST /api/v0/commands does.
 func commandIn(t *testing.T, q *Queue, ws ids.WorkspaceID, session, asking, line string) Job {
 	t.Helper()
-	c, created, err := q.CreateCommand(DefaultTeam, "", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Session: ids.SessionID(session), Workspace: ws, Machine: conA, Isolate: true,
+	c, created, err := q.CreateCommand(DefaultTeam, "", Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Session: ids.SessionID(session), Workspace: ws, Machine: conA,
 		Command: line, CommandTimeout: 60},
 		Links{Chain: &Chain{Root: session, Depth: 1, By: asking}},
 		&Delivery{Session: session, Maker: Maker{Session: session, Turn: asking}})
@@ -37,7 +37,7 @@ func startTaken(t *testing.T, q *Queue, rn Runner) (Job, Attempt) {
 func TestCommandLane(t *testing.T) {
 	q, _ := open(t)
 	rn := capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conA})
-	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA, Isolate: true})
+	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
 	runJob(t, q, rn, Result{Changeset: hexOf('1'), Checkpoint: "cp1"})
 	ws, sess := ids.WorkspaceID(first.Session), first.Session
 
@@ -142,7 +142,7 @@ func TestCommandLane(t *testing.T) {
 func TestCommandsPastTheOldPerTurnCountRun(t *testing.T) {
 	q, _ := open(t)
 	rn := capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conA})
-	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA, Isolate: true})
+	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
 	runJob(t, q, rn, Result{Changeset: hexOf('1'), Checkpoint: "cp1"})
 	ws, sess := ids.WorkspaceID(first.Session), first.Session
 	mk := func() error {
@@ -165,7 +165,7 @@ func ptr[T any](v T) *T { return &v }
 func TestOwnerOnOverACommandDelivers(t *testing.T) {
 	q, _ := open(t)
 	rn := capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conA})
-	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "a_1", FolderRef: refX, Machine: conA, Isolate: true})
+	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "a_1", FolderRef: refX, Machine: conA})
 	runJob(t, q, rn, Result{Changeset: hexOf('1'), Checkpoint: "cp1"})
 	ws, sess := ids.WorkspaceID(first.Session), first.Session
 	c := commandIn(t, q, ws, sess, first.Turn, "make gate")
@@ -206,7 +206,7 @@ func TestOwnerOnOverACommandDelivers(t *testing.T) {
 func TestCommandIsDelegatedInTheLane(t *testing.T) {
 	q, _ := open(t)
 	rn := capsRunner(t, q, nil, &Capabilities{Wall: testWall(), Machine: conA})
-	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA, Isolate: true})
+	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
 	runJob(t, q, rn, Result{Changeset: hexOf('1'), Checkpoint: "cp1"})
 	ws, sess := ids.WorkspaceID(first.Session), first.Session
 

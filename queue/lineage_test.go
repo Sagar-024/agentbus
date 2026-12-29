@@ -185,7 +185,7 @@ func TestCloseWaitsForRunningTurnAcrossClockStep(t *testing.T) {
 		t.Fatalf("running blockers: %+v %v", ahead, err)
 	}
 	if _, err := q.End(rn.ID, a.ID, a.Number, Finish{Status: Finished, Session: j.Session,
-		Workspace: &Workspace{Kind: WorkspaceCopy, Space: j.ID}, Result: mustResult(Result{Changeset: hexOf('1'), Checkpoint: "cp1"})}); err != nil {
+		Workspace: ranIn(j), Result: mustResult(Result{Changeset: hexOf('1'), Checkpoint: "cp1"})}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := q.appliedState(ws); err != nil {

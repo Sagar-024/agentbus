@@ -64,7 +64,7 @@ func TestCreateOpeningTurnWritesOnlyWhenMade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA, Isolate: true})
+	first := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
 	j, a, ok, _, err := q.Take(r.ID, lease, LaneInteractive)
 	if err != nil || !ok || j.ID != first.ID {
 		t.Fatalf("take: %v %v", ok, err)
@@ -72,7 +72,7 @@ func TestCreateOpeningTurnWritesOnlyWhenMade(t *testing.T) {
 	if _, _, err := q.Start(r.ID, a.ID, 1, lease); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.End(r.ID, a.ID, 1, Finish{Status: Finished, Session: j.Session, Workspace: &Workspace{Kind: WorkspaceCopy, Space: j.ID}}); err != nil {
+	if _, err := q.End(r.ID, a.ID, 1, Finish{Status: Finished, Session: j.Session, Workspace: ranIn(j)}); err != nil {
 		t.Fatal(err)
 	}
 	c.add(2 * RunnerFresh)

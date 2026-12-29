@@ -85,7 +85,7 @@ func TestXProcTurnTempsOfARunner(t *testing.T) {
 	}
 
 	waitWallReport(t, x, "far")
-	code, st := x.startTurnX(map[string]any{"folder": folder, "agent": "claude", "prompt": "bind", "mode": "copy"})
+	code, st := x.startTurnX(map[string]any{"folder": folder, "agent": "claude", "prompt": "bind", "mode": "direct"})
 	if code/100 != 2 {
 		t.Fatalf("the turn: %d %+v", code, st)
 	}

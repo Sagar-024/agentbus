@@ -74,7 +74,7 @@ func newAutoEnv(t *testing.T) *autoEnv {
 	t.Helper()
 	x := &autoEnv{timerEnv: newTimerEnv(t), replies: map[string]string{}, held: map[string]heldTurn{}}
 	for _, name := range []string{"Scout", "Steward"} {
-		saveCopyAgent(t, x.env, `{"name":"`+name+`","harness":"claude","access":"subscription","mode":"copy"}`)
+		saveWorker(t, x.env, `{"name":"`+name+`","harness":"claude","access":"subscription","mode":"direct"}`)
 	}
 	x.q.ReadReplyWith(func(_, turn string) (string, error) { return x.replies[turn], nil })
 	x.restart(t, nil)
@@ -226,8 +226,8 @@ func (x *autoEnv) finish(t *testing.T, j queue.Job, reply, why string) {
 				f.Reason = queue.ReasonAgent
 			}
 		}
-		if got.Spec.Isolate {
-			f.Workspace = &queue.Workspace{Kind: queue.WorkspaceCopy, Space: got.ID}
+		if got.Spec.FolderRef != "" {
+			f.Workspace = &queue.Workspace{Kind: queue.WorkspaceFolder, FolderRef: got.Spec.FolderRef}
 		}
 		if _, err := x.q.End(x.runner, a.ID, a.Number, f); err != nil {
 			t.Fatal(err)
@@ -472,13 +472,14 @@ func TestAStepAsksWithTheRunsKey(t *testing.T) {
 	}
 }
 
-// copyTurn is a turn of Writer that works in a copy of the folder ref.
-func (x *autoEnv) copyTurn(t *testing.T, ref, m string) Started {
+// folderTurn is a turn of Writer at work in the folder ref, on its machine.
+func (x *autoEnv) folderTurn(t *testing.T, ref, m string) Started {
 	t.Helper()
-	code, st, raw := postTurnBody(t, x.env, fmt.Sprintf(`{"session":%q,"agent":"Writer","prompt":"hi"}`, x.makeSession(t, x.makeWorkspace(t, ref, m, true))))
+	code, st, raw := postTurnBody(t, x.env, fmt.Sprintf(`{"session":%q,"agent":"Writer","prompt":"hi"}`, x.makeSession(t, x.makeWorkspace(t, ref, m, false))))
 	if code != http.StatusAccepted {
 		t.Fatalf("%d %s", code, raw)
 	}
+	x.finish(t, turnJob(t, x.env, st.Turn), "", atWork)
 	return st
 }
 
@@ -504,104 +505,13 @@ steps:
       body: {agent: "{inputs.agent}", folder_ref: "{inputs.folder}", session: "{inputs.session}", prompt: hi, report: "done"}
 `
 
-// A run a turn in a copy starts reaches what that turn does and no more: no
-// folder as it is, no folder of another, no session not its key's, no
-// agent with no box, in scratch below it neither. What it may start is below
-// its session, reports to the run and not to the turn, and says so.
-func TestARunOfACopyTurnStaysInItsReach(t *testing.T) {
-	t.Parallel()
-	x := newAutoEnv(t)
-	x.add(t, askFile)
-	own, m := x.folderRef(t, namedDir(t, "own"))
-	other, _ := x.folderRef(t, namedDir(t, "other"))
-	person := x.makeSession(t, x.makeWorkspace(t, other, m, true))
-	st := x.copyTurn(t, own, m)
-	tok := "tok_" + st.Turn
-	for _, in := range []string{
-		`{"agent":"Open","folder":"` + own + `"}`,
-		`{"agent":"Writer","folder":"` + other + `"}`,
-		`{"agent":"Writer","session":"` + person + `"}`,
-	} {
-		run := x.run(t, tok, "ask", `{"inputs":`+in+`}`)
-		v := x.want(t, run, "failed", "failed")
-		if len(x.stepJobs(t, run, "ask")) != 0 || !strings.Contains(v.Error, "HTTP 40") {
-			t.Errorf("%s: %+v", in, v)
-		}
-	}
-	// The same is so once the turn has ended, which a run outlives.
-	x.r.stopAt = func(point, _ string) bool { return point == pointStarted }
-	late := x.run(t, tok, "ask", `{"inputs":{"agent":"Open","folder":"`+own+`"}}`)
-	if _, err := x.q.Cancel(queue.DefaultTeam, turnJob(t, x.env, st.Turn).ID); err != nil {
-		t.Fatal(err)
-	}
-	x.restart(t, nil)
-	x.want(t, late, "failed", "failed")
-
-	// Asked beside the turn, an agent that has no box works in the turn's own
-	// copy, in the box, as when the turn asks it by hand.
-	st = x.copyTurn(t, own, m)
-	run := x.run(t, "tok_"+st.Turn, "ask", `{"inputs":{"agent":"Open"}}`)
-	if j := x.theTurn(t, run, "ask"); !j.Spec.Isolate || queue.NoBox(j.Kind, j.Spec) || j.Spec.Workspace != turnJob(t, x.env, st.Turn).Spec.Workspace {
-		t.Errorf("out of the copy, or with no box: %+v", j.Spec)
-	}
-
-	ons := len(x.list(t))
-	run = x.run(t, token, "ask", `{"inputs":{"agent":"Open"}}`)
-	x.want(t, run, "working", "working") // the person's own key may
-
-	st = x.copyTurn(t, own, m)
-	run = x.run(t, "tok_"+st.Turn, "ask", `{"inputs":{"agent":"Writer"}}`)
-	x.want(t, run, "working", "working")
-	j := x.theTurn(t, run, "ask")
-	if by, _, err := x.store.SessionOpening(j.Session); err != nil || by.Session != "" || by.MadeIn != st.Session {
-		t.Errorf("opened below %q, made in %q, want below none, made in %q", by.Session, by.MadeIn, st.Session)
-	}
-	if !j.Spec.Isolate || j.Links.Chain == nil || j.Links.Chain.By != st.Turn {
-		t.Errorf("the turn: %+v %+v", j.Spec, j.Links)
-	}
-	if now := len(x.list(t)); now != ons {
-		t.Errorf("%d ons, was %d: the step's turn reports to the caller", now, ons)
-	}
-	// What the step's turn asks is held as the caller's own asks are.
-	if code, raw := with(t, x.env, "tok_"+j.Turn, "POST", "/api/v0/turns", `{"agent":"Open","prompt":"hi","folder_ref":"`+own+`"}`); code != http.StatusForbidden {
-		t.Errorf("from the step's turn: %d %s", code, raw)
-	}
-}
-
-// In scratch, under a copy: the shape the timer's fault had.
-func TestARunInScratchKeepsTheCopysPromise(t *testing.T) {
-	t.Parallel()
-	x := newAutoEnv(t)
-	x.add(t, askFile)
-	own, m := x.folderRef(t, namedDir(t, "own"))
-	st := x.copyTurn(t, own, m)
-	key := turnJob(t, x.env, st.Turn).Spec.AgentKey
-	v := x.made(t, "tok_"+st.Turn, `{"every":"1h","key":"`+key+`","turn":{"agent":"Writer","prompt":"hi"}}`)
-	if x.after(t, time.Hour) == 0 {
-		t.Fatal("no scratch turn")
-	}
-	inScratch := x.turns(t, v.ID)[0]
-	if inScratch.Spec.Scratch == "" {
-		t.Fatalf("not in scratch: %+v", inScratch.Spec)
-	}
-	run := x.run(t, "tok_"+inScratch.Turn, "ask", `{"inputs":{"agent":"Open"}}`)
-	if v := x.want(t, run, "failed", "failed"); !strings.Contains(v.Error, turnUnboxedRefused) {
-		t.Errorf("%+v", v)
-	}
-	run = x.run(t, "tok_"+inScratch.Turn, "ask", `{"inputs":{"agent":"Writer"}}`)
-	below := x.theTurn(t, run, "ask")
-	if under, err := x.store.UnderCopy(below.Session); err != nil || !under {
-		t.Errorf("the step's session is not under the copy: %v %v", under, err)
-	}
-}
-
 // The result goes to the session whose turn started the run, once, as a notice.
 func TestARunsResultIsDeliveredOnce(t *testing.T) {
 	t.Parallel()
 	x := newAutoEnv(t)
 	x.add(t, gapScan)
 	own, m := x.folderRef(t, namedDir(t, "own"))
-	st := x.copyTurn(t, own, m)
+	st := x.folderTurn(t, own, m)
 	run := x.run(t, "tok_"+st.Turn, "gap_scan", `{}`)
 	delivered := func() (out []queue.Job) {
 		for _, j := range x.jobs(t) {
@@ -818,7 +728,7 @@ func TestAStepGoesOnInAnEarlierSession(t *testing.T) {
 	x := newAutoEnv(t)
 	x.add(t, strings.Replace(gapScan, "      agent: Steward\n", "      agent: Scout\n      session: \"{steps.scan.session}\"\n", 1))
 	own, m := x.folderRef(t, namedDir(t, "own"))
-	st := x.copyTurn(t, own, m)
+	st := x.folderTurn(t, own, m)
 	ons := len(x.list(t))
 	run := x.run(t, "tok_"+st.Turn, "gap_scan", `{}`)
 	scan := x.theTurn(t, run, "scan")
@@ -1066,7 +976,7 @@ func TestAStoppedRunLeavesNoTurnBelowIt(t *testing.T) {
 		x := newAutoEnv(t)
 		x.add(t, gapScan)
 		own, m := x.folderRef(t, namedDir(t, "own"))
-		caller := x.copyTurn(t, own, m)
+		caller := x.folderTurn(t, own, m)
 		run := x.run(t, "tok_"+caller.Turn, "gap_scan", `{}`)
 		scan := x.theTurn(t, run, "scan")
 		x.finish(t, scan, "a reply", "")
@@ -1074,6 +984,7 @@ func TestAStoppedRunLeavesNoTurnBelowIt(t *testing.T) {
 		grandchild := x.asks(t, child.Turn, "Writer")
 		beside := x.asks(t, caller.Turn, "Writer")
 		file := x.theTurn(t, run, "file")
+		x.finish(t, file, "", atWork)
 		of := x.asks(t, file.Turn, "Writer")
 		before := x.openTurns(t)
 		for _, j := range []queue.Job{child, grandchild, file, of, beside} {
@@ -1149,7 +1060,7 @@ func TestAWaitingDeliveryHoldsBackNothing(t *testing.T) {
 	x := newAutoEnv(t)
 	x.add(t, gapScan)
 	own, m := x.folderRef(t, namedDir(t, "own"))
-	caller := x.copyTurn(t, own, m)
+	caller := x.folderTurn(t, own, m)
 	one := func() string { return x.run(t, "tok_"+caller.Turn, "gap_scan", `{}`) }
 	first, stopped, last := one(), one(), one()
 	full := true
@@ -1201,7 +1112,7 @@ func TestARefusedDeliveryStaysRefused(t *testing.T) {
 	x := newAutoEnv(t)
 	x.add(t, gapScan)
 	own, m := x.folderRef(t, namedDir(t, "own"))
-	caller := x.copyTurn(t, own, m)
+	caller := x.folderTurn(t, own, m)
 	waits, refused := x.run(t, "tok_"+caller.Turn, "gap_scan", `{}`), x.run(t, "tok_"+caller.Turn, "gap_scan", `{}`)
 	asked := 0
 	x.r.deliver = func(r queue.RunResult) (string, error) {
@@ -1478,7 +1389,7 @@ func TestDeliveredResultsAreReadOnce(t *testing.T) {
 	x := newAutoEnv(t)
 	x.add(t, gapScan)
 	own, m := x.folderRef(t, namedDir(t, "own"))
-	caller := x.copyTurn(t, own, m)
+	caller := x.folderTurn(t, own, m)
 	full, tried := map[string]bool{}, map[string]int{}
 	x.r.deliver = func(r queue.RunResult) (string, error) {
 		tried[r.Run]++
@@ -1613,6 +1524,8 @@ func TestAStepMakesNothingOnceItsKeyEnded(t *testing.T) {
 			}
 			switch rt.op {
 			case "mcp": // a way to the other routes
+				continue
+			case "askUpdate": // refused to every turn before this is asked: none works in a copy
 				continue
 			case "integrationPost", "integrationGitPost": // sends, and makes nothing: the edge's (TestAStopFindsEveryStepAtWork)
 				continue

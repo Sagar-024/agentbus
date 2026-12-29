@@ -55,7 +55,7 @@ func TestXProcSessionStartedWithALineTakesTheNextTurn(t *testing.T) {
 	var w struct {
 		Workspace string `json:"workspace"`
 	}
-	w.Workspace = x.copyWorkspaceOf(f.Ref, f.Machine) // a copy made before Copy was retired
+	w.Workspace = x.directWorkspace(f)
 	code, raw = x.post("/api/v0/sessions", map[string]any{"workspace": w.Workspace})
 	var s struct {
 		Session string `json:"session"`

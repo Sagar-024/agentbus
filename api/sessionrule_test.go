@@ -150,8 +150,8 @@ func newSessionRuleEnv(t *testing.T) sessionRuleEnv {
 	t.Helper()
 	e := newJobsEnv(t)
 	x := sessionRuleEnv{env: e}
-	x.s1 = e.newSession(t, t.TempDir(), true)
-	x.s2 = e.newSession(t, t.TempDir(), true)
+	x.s1 = e.newSession(t, t.TempDir(), false)
+	x.s2 = e.newSession(t, t.TempDir(), false)
 	for _, p := range []struct{ s, t *string }{{&x.s1, &x.t1}, {&x.s2, &x.t2}} {
 		code, raw := with(t, e, token, "POST", "/api/v0/turns", `{"session":"`+*p.s+`","agent":"claude","prompt":"hi"}`)
 		var st Started

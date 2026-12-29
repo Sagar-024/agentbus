@@ -37,7 +37,7 @@ func upWithRunnerFolder(t *testing.T, bin, home, root, addr string) (*xproc, *up
 // turn and its session.
 func copyTurn(t *testing.T, x *xproc, folder string, machine ...string) turnStart {
 	t.Helper()
-	body := map[string]any{"folder": folder, "agent": "claude", "prompt": "hi", "mode": "copy"}
+	body := map[string]any{"folder": folder, "agent": "claude", "prompt": "hi", "mode": "direct"}
 	if len(machine) > 0 {
 		body["machine"] = machine[0]
 	}
