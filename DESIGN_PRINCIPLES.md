@@ -24,18 +24,19 @@ leaves the box: model calls, tools, delivery.
    binds depends on the box the agent runs in, and the record says which box it
    was.
 5. **Keys say who, credentials say how, work belongs to keys.** A key is an
-   identity with permissions: a person's, one made below it, or an agent's
-   own, all under the same rules. Keys form a tree: a key holds its parent's
-   permissions, or fewer when narrowed on purpose, changes and ends only
-   what is its own or below it, and ends with its parent. A credential is a
-   way to act as a key: a cockpit sign-in, a key's secret, a turn's token.
-   It owns nothing and can end or be replaced while its key lives. A tool's
-   sign-in (Claude, Codex) is an outside service's credential, kept in an
-   agent's home. Sessions, automations and runs are work. Work records its
-   keys once, as it is made: the key that made it, any key it acts with, and
-   the keys of the work it was made in. Once one of them has ended, it
-   starts and sends nothing more; a running turn may finish and hand in its
-   result. A key is made to narrow, never one for each session or automation.
+   identity with permissions: a person's, an agent's own, or one made below
+   another key, all under the same rules. Keys form a tree: a key holds its
+   parent's permissions, or fewer when narrowed on purpose, changes and ends
+   only what is its own or below it, and ends with its parent. An agent acts
+   with its own key; the asker's key decides only whom it may ask. A
+   credential is a way to act as a key: a cockpit sign-in, a key's secret, a
+   turn's token. It owns nothing and can end or be replaced while its key
+   lives. A tool's sign-in (Claude, Codex) is an outside service's credential,
+   kept in an agent's home. Sessions, turns, automations and runs are work,
+   and work gives no authority. It records its keys once, as it is made: the
+   key that made it, any key it acts with, and the keys of the work it was
+   made in. Ending any of them stops the work. A key is made to narrow, never
+   one for each session or automation.
 6. **People and their agents manage work, never machinery.** Where an agent runs
    (the box) and how its work is delivered are adapters the person chooses;
    AgentBus records which ones each run used.
