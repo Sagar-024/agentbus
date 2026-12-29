@@ -23,7 +23,12 @@ import (
 //
 // It uses the person's real HOME and login Keychain, so it needs a Keychain
 // that is unlocked, and skips where srt cannot build a wall (needRealWall).
+// It runs in CI only (CI is set there), whose machine holds nobody's logins:
+// no test writes a person's own login Keychain.
 func TestRealSrtWalledHomeReachesTheLoginKeychain(t *testing.T) {
+	if os.Getenv("CI") == "" {
+		t.Skip("CI only: it writes the login Keychain")
+	}
 	needRealWall(t)
 	realHome := os.Getenv("HOME")
 	keychains := filepath.Join(realHome, "Library", "Keychains")
