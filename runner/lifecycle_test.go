@@ -118,7 +118,9 @@ func TestOldCopiesAndBlobsAreLeftWhole(t *testing.T) {
 	rep := r.measureStorage(time.Now())
 	r.disk.fill(rep, r.readDisk(), t.Logf)
 	for _, k := range rep.Kinds {
-		if k.Freed != 0 || k.Kind != queue.StorageStore && k.Bytes != 0 {
+		// An empty folder takes a block of its own on Linux: each old file is
+		// larger than what is allowed here.
+		if k.Freed != 0 || k.Kind != queue.StorageStore && k.Bytes >= 10000 {
 			t.Errorf("%+v, want nothing of the copies or the blobs, and nothing cleared", k)
 		}
 	}

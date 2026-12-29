@@ -216,7 +216,8 @@ func TestRetiringRunnerHearsOfControlFromItsJobs(t *testing.T) {
 		}()
 		answers <- noAnswer
 		again <- time.Time{} // the wait after it is under way
-		if got := r.Away() > 0; got != c.want {
+		// Read a second on: the clock can give both readings the same time.
+		if got := r.down.away(time.Now().Add(time.Second)) > 0; got != c.want {
 			t.Errorf("%s, a call with no answer: away %v, want %v", c.name, got, c.want)
 		}
 		answers <- heard
