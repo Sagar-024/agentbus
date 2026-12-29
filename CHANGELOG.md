@@ -9,6 +9,228 @@ Versions 0.2.0, 0.5.3, 0.6.8, 0.6.9 and 0.6.13 were never released. 0.2.0 was
 tagged but shipped as 0.3.0. 0.7.2 was tagged but never published: its work
 ships in 0.7.3.
 
+## 0.7.6 (2026-12-29)
+
+[Release notes](https://github.com/StaysUp/agentbus/releases/tag/v0.7.6)
+
+### Security
+
+- **A command acts with its caller's key.** `run_command` and a "!" line
+  have no key of their own now, so a command can do nothing its caller could not.
+  It stays in its caller's box. Lines on `Agent::shell` match nothing: use
+  `runCommand` and `runShell`.
+- **A turn whose key has ended sends nothing more out through AgentBus**: no call
+  of an integration, no git, and no model call that control relays. It belongs to
+  its agent's key and to every key of whoever asked for it, all the way up: when
+  A asks B and B asks C, the end of A's key reaches B's turn and C's. It starts
+  nothing new either, its timers and other ons end, and one that waits does not
+  start. A turn that runs is not stopped: it
+  may finish and hand in its work.
+- **A cockpit sign-in's end cancels no waiting folder job**, such as an apply:
+  what is asked through a sign-in belongs to the key it holds.
+- **An event of an on or an automation tells who did it only to who may read
+  that.** `by` is left out for a reader who may not read the session, turn,
+  agent or key it names, and the event is sent all the same. The list of ons
+  leaves out its maker alike. So it is with the key an automation belongs to
+  (`key`, and `key_id` on its events), the key a run acts with, and the key an
+  on asks with, a timer's too: each is named to whoever acts with it and to who
+  may read it. A refusal because a key has ended names
+  that key alike; one that is kept, as a turn's error, names none.
+- **Why a run, a step or a start failed is told whole or not at all.** What
+  AgentBus wrote of it may name keys, agents and sessions. It is for who may
+  read the automation and the key it acted with, and for that key itself; any
+  other reader gets a fixed sentence. What an agent, a service or a model's
+  vendor said is content, as a step's result is. The event says which of the two
+  it is (`error_of`). A request AgentBus's gateway refused is AgentBus's own
+  reason, though the agent repeats it, when it is the last thing the turn tried.
+- **A key changes and ends only what is its own or below it.** Before, one that
+  could revoke keys could revoke any, those above it too, and one that could
+  remove agents, automations or ons could remove those of any key.
+- **A message joins a running turn only when each key it was asked with reaches
+  that turn.** Any other message is a turn of its own, so it stops with its key.
+- **Once a key ends, work that belongs to it makes, changes and ends nothing
+  through AgentBus.** A step of an automation could still make a key or an agent,
+  stop a turn or remove a machine after its automation's key had ended, or after
+  its run was stopped. A turn whose asking key had ended could still stop a turn,
+  rename a session or remove a tool. Each is now refused.
+- **A session an agent opens is made whole or not at all.** A key that ended at
+  that moment could leave a session that told nobody of its results.
+- **A stopped turn sends nothing more out through AgentBus**, from the moment of
+  the stop and not only once its agent has ended: no call of an integration, no
+  git, and no model call that control relays.
+
+### Breaking
+
+- **A tool's name alone is no agent.** A turn that names `claude` needs an agent
+  of that name; without one it is refused, and the refusal names the package that
+  makes one.
+- **Run `upgrade076` once** on a data folder of 0.7.4 or 0.7.5, with agentbus
+  stopped. It makes no agents: it says which names you used, and which package
+  to add. Old sessions on such a name take no more turns, and keys and agents
+  they made stop. `upgrade074` is no longer in the release.
+- It stops, changing nothing, when the shell's own key had ended or held lines,
+  since commands could then do more than before. It says what to do.
+- It also stops while a turn or a command runs or waits. Let it end or stop it
+  first. It names the workspaces made for a command whose copy was never made,
+  and goes on.
+- **Every runner must be on 0.7.6.** An older one gets no new work, and its row
+  says "older AgentBus". It may still end what it holds. What keeps a copy's work
+  safe beside commands and updates is in the runner now, so an older one would
+  work without it.
+
+### Added
+
+- **A turn asks an agent with one call.** `POST /api/v0/turns` with an agent and
+  a prompt, sent by a turn, now does what `POST /api/v0/sessions` and then
+  `POST /api/v0/turns` did: the new session opens where the asking turn works,
+  or in a copy of its own for an agent that may do less, and the asker hears the
+  result once. `report` (done, every or none) on the same call says when. The
+  asking turn's key must allow `createSession` as well as `startTurn`, unless
+  the call names a folder.
+- **The list of automations holds what a page of them shows.** Each has its last
+  run, when it is next due, the last start it skipped, and what no longer
+  starts it and why (`ended_starts`); the answer for one has the last
+  three too. A run in a list says what started it. A turn that a step or a
+  run's result started, and the session it opened, say its automation's title.
+  Where your key may not read the runs, `runs_hidden` says so, so that it is
+  not taken for none.
+- **Automations.** An automation is a file of steps, each one call of one tool,
+  run in the order written: `POST /api/v0/automations` adds one, with `dry_run`
+  to see its plan first, and `POST /api/v0/automations/{name}/runs` runs it. A
+  step reads what an earlier one ended with. Each step's call is made with the
+  key of whoever started the run, a run goes on where it was after a restart,
+  and its result comes back once to the session whose turn started it. Stopping
+  a run stops everything made below its steps, at any depth: turns, waiting jobs,
+  timers and other ons, and runs.
+- **Automations: steps side by side, and integration tools.**
+  A step's `needs` names the steps that must have ended before it starts; with
+  `needs: []` it starts at once, beside the others. When a step fails, those at
+  work finish, and nothing more starts. A step may use an integration's tool,
+  such as `github/list_pull_requests`: the call is made with the run's key,
+  recorded as any integration call, and never sent twice.
+- **Automations start on a schedule or an event.** `on.schedule` takes `every`,
+  or `cron` with `timezone`; `on.event` starts a run when a turn ends, filtered
+  by agent, session or the automation that asked. `with` gives the inputs as you
+  add it. An automation belongs to the key that added it, and such a run acts with
+  that key: the dry run shows what it asks of it, and an add your key does not
+  allow is refused. Its result comes back to the session it was added from. A
+  start while the last run works is skipped, and an automation never starts for
+  work it is on the way to: `on.skipped` says why.
+- **Ending a key ends its automations**, and those of the keys below it: nothing
+  starts them again, and their open runs end and start no further step. So does a
+  run started with such a key. A turn of it that runs may finish. `GET /api/v0/keys/{id}/made` lists them first
+  (`ends.automations`).
+- **Automations: a step may run another automation.** The step ends when that
+  run does, with its outputs, and a stop reaches it.
+- **Agents find and run automations.** `GET /api/v0/automations?q=` lists those
+  your key may run, and the tool `run_automation`, there on
+  every install, runs one.
+- **A step that failed by itself says so in a run stopped after it**, with its
+  reason.
+- **An automation that starts by itself may run a command.** A `run_command`
+  step on a schedule or an event was refused as it was added. The dry run now
+  shows the line it asks of your key, `runShell` for an API key's and
+  `runCommand` for a turn's, as when you call it.
+- **The first two automations come as packages.** `gap_scan` finds what your
+  agents had to work around and files issues for it. `daily_prs_issues` goes
+  over a repository's open pull requests and new issues each day. Each is added
+  with `from`, once its agents and the GitHub integration are there.
+- **Two agent packages for them:** `gap_scout`, whose key only reads turns and
+  workspaces, and `steward`, whose key only reads GitHub and publishes issues
+  and comments there. The Steward cannot merge, close, push or start an agent.
+  With `forbid send` on its key it only reports.
+- **Packages for `claude`, `codex`, `agy` and `opencode`:** general agents with
+  no role, one call each to add (`POST /api/v0/agents` with `from`).
+- An agent can have `box: asker`: it runs in the box of whoever asks it.
+- **GitHub: issues.** Version 11 of the package lists, reads, searches and
+  creates issues, and comments on an issue or a pull request. The two that
+  publish text are at the level send, so a key that forbids `send` may not use
+  them. Give the token the permission Issues, read and write. Closing an issue
+  is not offered. With the integration there already, set its token again after
+  that, so that AgentBus reads the new tools.
+- **A turn can start on a schedule.** `POST /api/v0/ons` takes `every`, or
+  `cron` with `timezone`, and the turn to start. Each time it is due, control
+  starts the turn with the key you name. The record says when a due time was
+  skipped, and why.
+- **A tool can be a package:** a name, a description, its inputs and one call on
+  the API, in one small file. `agentbus packages check` checks it, and
+  `POST /api/v0/tools` with `from` adds it. It makes its call with the caller's
+  own key.
+- `ask_agent` is now such a package. It takes the agent's name as well as its
+  id, and its answer always names the workspace. `report` sent with `session`
+  is now refused: a session you continue reports as it was opened to.
+- `POST /api/v0/turns` answers with the turn's `workspace`.
+- **A turn names its machine.** `GET /api/v0/turns` and
+  `GET /api/v0/turns/{id}` give `machine`: the machine the turn ran on, or the
+  one that will run it when that is already fixed. Absent means not known.
+
+### Changed
+
+- **A turn's `POST /api/v0/turns` with no folder opens the new session where
+  the asking turn works.** In 0.7.5 it got an empty scratch when the asking turn
+  worked in a folder. It also needs `createSession` on the asking turn's key
+  now: a key that forbids that gets 403. A call made with an API key still works
+  in scratch.
+- **`run_command` runs on your session's own files**, once the turn that called
+  it has ended, and makes no copy of them. What it writes is there for later
+  turns. The session's next turns still run beside it, and may edit the files
+  under it: run a gate in a copy of them, or leave them alone until it ends. A
+  second command on the same files waits for the first. Its answer names the
+  turn in `turn`; `command` is gone.
+- **A command keeps no list of changed files of its own.** What it wrote in a copy
+  is in the changes of the next turn, and an apply takes it from then on. Until
+  then the copy is not put away. A person's `!` line lists its changes as before.
+- **An update never drops work no turn recorded**, such as a command's or that of a
+  turn whose runner was lost: it saves the copy as it stands first.
+- **An update that stops part way loses nothing.** The next update or turn finishes
+  it, and records its conflicts too. A path it cannot write, such as a nested
+  repository in the way, is left as it is and named, and an apply refuses it.
+  Until it is recorded, nothing of the workspace is applied (409).
+- **A file your folder stops ignoring is not applied by itself.** When the copy
+  holds one, such as a log, the update names it, and an apply refuses it until a
+  turn changes it. An update that would name more than 200 is refused.
+- **An apply with nothing to apply says when a command's work is still unrecorded**
+  (409), and so does a preview. The next turn records it.
+- **One call runs a command:** `POST /api/v0/turns` with `command` in place of
+  `agent` and `prompt`. `run_command` is a tool package over that call.
+- **Every build carries the registry's packages,** one made from source too.
+- **`POST /api/v0/sessions` opens a session with no folder too.** Send `agent`
+  alone. It was refused for an API key, and only a first turn could do it. Both
+  now follow the same rules, and both take the agent by its id or its name.
+- **A session belongs to keys,** written once as it is made (`owners` on
+  `session.created`): the key that opened it, or every key of the turn that did.
+  An agent sends work only to its own session and to those that belong to its
+  own key, from any of its sessions. Work that began in a copy goes only to
+  sessions opened from a copy.
+- **An agent no longer sends to a session that an agent below it opened while
+  answering you.** That was your work, not the first agent's.
+- **An agent cannot go on with a session opened before 0.7.6,** other than its
+  own. API keys can.
+- **A session opened with `report: none`, or by a step of an automation, is
+  below none.** An archive of the session that opened it leaves it alone.
+
+### Removed
+
+- `POST /api/v0/workspaces` with `from` needs a `checkpoint`: a copy of your own
+  turn's work as it is now is no longer made. Only `run_command` used it.
+- The four policy presets (`read_only`, `builder`, `poster`, `organiser`) are
+  gone from the package list. Nothing read them. A role's lines are in its
+  agent package.
+- The package kind `program` and the registry folder `programs/` are gone. Tools
+  and automations took their place.
+
+### Fixed
+
+- **A step that runs a command ends with the command's output,** as its result:
+  the next step, the run's result and an automation above it can read it. It was
+  empty. The last 16 KiB are kept, and a line says when it wrote more. A command
+  that fails still fails its step, and its output stays with its own turn.
+- **A word such as `credentials:` in one entry of an integration's answer no
+  longer hides the entries after it.** In an answer that is JSON, such as a list
+  of pull requests, AgentBus hides to the end of the string the word stands in,
+  or the value of a field with such a name (#827). When the string ends with the
+  word, all that follows is still hidden.
+
 ## 0.7.5 (2026-12-26)
 
 [Release notes](https://github.com/StaysUp/agentbus/releases/tag/v0.7.5)
