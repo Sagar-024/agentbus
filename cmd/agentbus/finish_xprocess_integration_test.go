@@ -337,3 +337,60 @@ func TestXProcFinishingRunnerShowsInItsRowAndTheWaitingTurn(t *testing.T) {
 		t.Fatalf("the turn that ran still says it waits: %q", reason)
 	}
 }
+
+// takesAnswered204 counts control's answers of nothing to a runner's take, in
+// control's log.
+func (x *xproc) takesAnswered204() int {
+	b, _ := os.ReadFile(logOf(x.serverHome, "service.log"))
+	return strings.Count(string(b), "path=/api/v0/runner/take status=204")
+}
+
+// fileThere says something is at path.
+func fileThere(path string) bool { _, err := os.Lstat(path); return err == nil }
+
+// What a runner process reports of its own finishing speaks for that process
+// only. Control holds the report of a runner that finished and left; the next
+// runner process on the machine, whose first probe is held
+// (AGENTBUS_TEST_PROBE_HOLD), takes a turn that waits before that probe ends,
+// with no take answered nothing meanwhile, and neither its row nor the turn
+// says finishing. It holds because a process's first report, sent in Enroll
+// before any take, replaces the last process's whole report: with that report
+// taken out, control read the old finishing and answered 15 takes 204 in
+// 12 ms, until the wall probe's beat replaced it.
+func TestXProcNextRunnerIsNotFinishing(t *testing.T) {
+	t.Parallel() // its own control, runner and data folders
+	f := startFinishRunner(t, "3h")
+	x := f.x
+	f.term(t)
+	if code := f.gone(t); code != 0 {
+		t.Fatalf("the finishing runner exited %d, want 0", code)
+	}
+	f.finishingHeld(t)
+	waiting := f.turn(t, "after")
+	if reason, _ := x.waitOf(t, waiting); reason != "runner_finishing" {
+		t.Fatalf("the turn sent while control holds the finishing report says %q, want runner_finishing", reason)
+	}
+	hold := filepath.Join(t.TempDir(), "probe-hold")
+	x.setAgentEnv("AGENTBUS_TEST_PROBE_HOLD=" + hold)
+	before := x.takesAnswered204()
+	x.runRunnerAt(x.base, "far", f.home, f.folder)
+	const tight = 5
+	waitFor(t, "the waiting turn to be taken, or the next runner's takes to be answered nothing", func() bool {
+		return x.attemptsOf(waiting) > 0 || x.takesAnswered204()-before >= tight
+	})
+	if n := x.takesAnswered204() - before; n > 0 {
+		t.Fatalf("the next runner's takes were answered nothing %d times before the waiting turn was taken: it read the last process's finishing", n)
+	}
+	if fin := x.finishingOf(t); fin != nil {
+		t.Fatalf("the next runner's row reads finishing %+v", fin)
+	}
+	if state, why := waitEndedState(t, x, waiting); state != "completed" {
+		t.Fatalf("the waiting turn ended %s (%s), want completed on the next runner", state, why)
+	}
+	if fileThere(hold) {
+		t.Fatal("the probe hold ended before the turn ran")
+	}
+	if err := os.WriteFile(hold, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

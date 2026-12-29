@@ -374,7 +374,9 @@ func Enroll(ctx context.Context, cfg Config) (*Runner, error) {
 			// with what it knows now: no wall, so control hands it no walled
 			// turn before its own wall probe, as a fresh enroll does (found in
 			// review 2026-12-02: a restart kept the old wall report, and a
-			// Copy turn taken at once failed with no probe yet).
+			// Copy turn taken at once failed with no probe yet). It also
+			// ends the last process's finishing (Capabilities.Finishing),
+			// with which control would hand this one no job.
 			// A report control did not answer, or answered 5xx, is sent again,
 			// as the identity check is, until ctx ends (2026-12-20: one failed
 			// report stopped the restarted runner), and so is a 409 or a 2xx

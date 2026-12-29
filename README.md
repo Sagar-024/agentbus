@@ -309,11 +309,11 @@ From before [0.6.11](https://github.com/StaysUp/agentbus/releases/tag/v0.6.11): 
   agent can write. Lines on its key limit what it does through AgentBus.
 - **OpenCode runs on an OpenRouter or xAI key, for now.** Its own login does not work through
   AgentBus yet.
-- **A long Claude turn on Claude's own login, in the box, can stop with "OAuth access token
-  has expired".** Claude may not be able to save a renewed sign-in from inside the wall. Run
-  `claude auth login` in your own terminal, then ask again. On a Mac, a boxed agent with a Claude
-  sign-in of its own needs this too when that sign-in expires, after about 8 hours: run the line the
-  failed turn shows. This stays so until 0.7.8.
+- **In the box, a Claude turn can stop because Claude's sign-in ran out.** Claude may not be able
+  to save a renewed one from inside the wall. The failed turn says what to do. On your own login, run
+  `claude` once in a terminal on that machine, then send again. On a Mac, an agent with a Claude
+  sign-in of its own needs this after about 8 hours, each time: run the line the turn shows. This
+  stays so until 0.7.8.
 - **After an upgrade, new turns wait for the running ones.** The runner on the old build finishes
   the turns it is running, takes no new ones, then hands over to the new build. Upgrade when no
   long turn is running.
