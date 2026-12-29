@@ -38,7 +38,7 @@
 #   write     the author's turn writes direct.txt in the project itself
 #   review    the reviewer reviews that turn and finishes
 #   retired   Copy is retired (0.7.7): a Copy workspace of the project is
-#             refused with 410, and the project holds only what the turn wrote
+#             refused with 400, and the project holds only what the turn wrote
 #   stop      up and its runner stop, and nothing of this check still runs
 #
 # --remote-runner adds these steps, after retired. They check a runner on

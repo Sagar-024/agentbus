@@ -39,8 +39,7 @@ leaves the box: model calls, tools, delivery.
     asked.
 7. **Nothing leaves the box with your authority except through an edge that
    checks it and records it.** Model calls pass the gateway, tools the tools
-   edge, results delivery (a pull request, a push, a post, or Apply to a
-   folder). Each edge applies its rules. How strongly an edge binds depends on
+   edge, results delivery (a pull request, a push or a post). Each edge applies its rules. How strongly an edge binds depends on
    the box the agent runs in (principle 4). A call is allowed or refused at
    once: nothing waits for a person. "Ask me first" is a step in the work: an
    agent whose key cannot send ends its turn with the draft, and the person's
@@ -127,8 +126,8 @@ leaves the box: model calls, tools, delivery.
 30. **Until 1.0, no migration code.** Write no code that moves, converts or
     repairs data or settings from older releases, and keep no compatibility path
     for old shapes. The release notes say what changed and how to upgrade;
-    issues and usage reports tell us if someone struggles. The wall, Apply, keys
-    and tokens, and the record stay protected. At 1.0 we decide which upgrades
+    issues and usage reports tell us if someone struggles. The wall, keys and
+    tokens, and the record stay protected. At 1.0 we decide which upgrades
     AgentBus promises. An upgrade that changes stored data ships a one-time
     script outside the core, like `upgrade073` and `upgrade074`; upgrades and
     restarts need no special handling, because running turns survive a restart

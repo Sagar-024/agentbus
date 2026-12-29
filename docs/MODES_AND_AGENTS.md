@@ -1,4 +1,4 @@
-# Modes and agents in detail
+# Where agents work, in detail
 
 The README gives the short version. This page has the details: where an agent
 works, what the wall allows, what each agent gets, logins and keys. How to start
@@ -21,7 +21,6 @@ The reply names the new session and its first turn.
 - **It works in scratch:** a folder that a runner makes. The first free runner
   that has the agent's harness takes the turn, and the session stays on that
   runner.
-- **There is no copy and nothing to apply.** The agent's mode plays no part.
 - **An agent it asks gets an empty scratch of its own,** on the asker's
   machine, unless the ask sends `scratch` `asker`: then it works in the same
   scratch, one turn at a time. A turn with no folder cannot ask for work on a
@@ -36,7 +35,6 @@ The reply names the new session and its first turn.
 - **The scratch is not storage.** It is removed once every session that works in
   it is archived. If it goes missing from its machine before that, the session's
   next turn does not start, and says so and how to go on.
-- **The runner must be 0.7.5 or later.** Until one is, the turn waits.
 
 To work on a folder, add `folder`, its name in `GET /api/v0/folders`.
 
@@ -52,21 +50,54 @@ that work, the asker does one of three things:
 - shares its own scratch, with `scratch` `asker`;
 - pushes a branch first, and names it in the prompt.
 
-A turn that works in a copy is the one exception. The agent it asks works in
-that copy, as before, and sees its work.
+## On a folder of yours
 
-## The two modes
+An agent works in the folder itself, and its edits land there at once. It runs
+in the box, a wall round that folder, unless the agent asks for none: see
+[The box](#the-box).
 
-Each agent has a mode. It says where the agent's edits land when it works on a
-folder of yours, and nothing else. What the agent may do in AgentBus is up to
-the lines on its key. You choose the mode when you make the agent, and you can
-change it later. The New agent dialog starts on Direct. There is no default:
-`POST /api/v0/agents` without `mode` is refused with 400. When you start a
-session on a folder, a Direct agent works in the folder itself. Copy is retired
-(0.7.7): a new session of an agent still saved in Copy mode on a folder is
-refused with 410, and nothing is made.
+`POST /api/v0/agents` takes a `mode`, and `direct` is the one there is. It is
+required, unless a package gives it. It is set when the agent is made and never
+changed.
 
-An agent can start from a package: a ready-made agent with a name, a role and a mode.
+What the agent may do in AgentBus is up to the lines on its key. Each agent has
+one, made with it, and it takes nothing away unless you or its package say so. So
+an agent can manage AgentBus as you can, its saved agents, keys, secrets and
+machines included. One thing it never does: a turn cannot archive a session,
+whatever its key allows. To let it do less, narrow its key: send `policy` with
+`POST /api/v0/agents`, or change it later with `PATCH /api/v0/keys/{id}`. `GET
+/api/v0/keys` lists each agent's key by `agent`. For example,
+`{"forbid": [{"action": "permissions", "except": ["box"]}]}` keeps it from all of
+the above. The change holds from its next turn. Leave `except` out and it may not
+run without a wall either: if it asks for none, its turns then end failed.
+
+A command has no mode. To run one in a folder, make a workspace of mode `direct`
+on it and run the command in a session there. Or send no folder: it runs in a
+scratch.
+
+No tool call waits for you, and AgentBus reads no command to allow or refuse it.
+The box limits what a turn's commands can write. The lines on an agent's key
+limit what it does in AgentBus and with your integrations.
+
+## Copies from before 0.7.7
+
+Copy is gone. AgentBus makes no copy of a folder, and runs nothing in an old one.
+
+- **Before you upgrade to 0.7.7,** do this on 0.7.6. Let the turns that work in a
+  copy end, and let running Applies finish. Then apply or discard what each copy
+  holds. After the upgrade AgentBus can do neither.
+- **A session that worked in a copy takes no more turns.** Start a new one. What
+  was applied or discarded is in its events.
+- **An agent saved in Copy mode is refused on a folder,** with 410. It still
+  works with no folder. Make a new agent from **Packages** for work on a folder.
+- **The old copies stay on disk,** in
+  `~/.local/share/agentbus-runner/work/copies` on each machine (or `work/copies`
+  in your `AGENTBUS_RUNNER_HOME`). AgentBus does not show, change or remove them.
+  Once you need nothing in them, you can delete that folder yourself.
+
+## Agents from packages
+
+An agent can start from a package: a ready-made agent with a name and a role.
 `claude`, `codex`, `agy` and `opencode` are general ones, with no role. A tool's name alone runs
 nothing: add its package first, or save an agent of your own. A command is no agent: it is a
 turn with no model (`command` on `POST /api/v0/turns`), there on every install.
@@ -90,62 +121,21 @@ An agent's description is its role, up to 16 KiB. A Claude Code or
 Codex turn is told the whole role. OpenCode and Antigravity turns get no instructions (see Known
 limits below), so they do not get the role either.
 
-- **Direct.** The session works in your folder itself. It runs in a wall too,
-  round that folder, unless the agent asks for none: see [The box](#the-box). It
-  may do what its own key may do. Each agent has one, made with it, and it takes
-  nothing away unless you say so: a Direct agent can then manage AgentBus as you
-  can, its saved agents, keys, secrets and machines included. One thing it never
-  does: a turn cannot archive a session, whatever its key allows. To let it do
-  less, narrow its key: send `policy` with `POST /api/v0/agents`, or change it
-  later with `PATCH /api/v0/keys/{id}`. `GET /api/v0/keys` lists each agent's
-  key by `agent`. For example,
-  `{"forbid": [{"action": "permissions", "except": ["box"]}]}` keeps it from all
-  of the above. The change holds from its next turn. Leave `except` out and it
-  may not run without a wall either: if it asks for none, its turns then end
-  failed.
-- **Copy is retired (0.7.7).** No new copy of a folder is made, by any path, and
-  making an agent or changing one to mode copy is refused with 400. A copy made
-  before goes on working: its turns, Apply, Update, Discard, checkpoints and its
-  changes. A turn that would need a new copy (a session's first on a folder, the
-  next after a close or a put-away, a fork from a checkpoint) ends failed with
-  the words below, and the folder is unchanged. An agent still saved in Copy
-  mode works with no folder in a scratch of its own, and in a copy that exists
-  when one asks it from there. On a folder it is refused until you set it to
-  Direct; it is never set to Direct for you, since Direct edits your folder at
-  once. Its key keeps its two lines, `forbid permissions` and
-  `forbid applyWorkspace`. From Copy to Direct the key keeps every line: take
-  them off with `PATCH /api/v0/keys/{id}`. The reply says so. When control
-  starts it lists, in its output and its log, the copies that hold work not yet
-  applied and the agents still saved in Copy mode. Nothing is deleted.
-- **A command** (`shell`) has no mode. On a folder it ran in a new copy; it is
-  now refused there with 410. Make a workspace of mode direct on the folder and
-  run the command in a session there, or send no folder for a scratch.
-
-No tool call waits for you, in either mode, and AgentBus reads no command to allow or refuse it. The
-box limits what a turn's commands can write. The lines on an agent's key limit what it does in
-AgentBus and with your integrations. An agent saved as Sandbox by an older release is a Copy agent.
-
-A refused turn says: "Copy is retired, so no new copy was made. Your folder is
-unchanged and nothing was lost. Start a new session: it works in a scratch of its
-own, or in the folder when you name it."
-
-| | Direct | Copy (a copy made before 0.7.7) |
-|---|---|---|
-| Works in | your folder | its own copy |
-| Wall around the agent | srt; none for an agent with `box: none` | srt |
-| Writes | your folder, and the rest as Copy; anywhere with `box: none` | its copy, its own temp folder, its agent's cache, each agent's own state |
-| Network | open | open |
-| Docker, ssh-agent | open | open |
-| Home | yours | yours, with your setup |
-| Secrets | readable | readable |
-| The agent's writes reach your folder | at once | only through Review and Apply (Docker is a way past it) |
-| On AgentBus | what its key allows: by default, changes to agents, keys, secrets and machines too, and apply | what its key allows: by default, no change of agents, keys, secrets or machines, and no apply |
-
 ## The box
 
 Every turn runs in the box: a wall AgentBus builds around it. An agent may ask for none, with
 `"box": "none"` in `POST /api/v0/agents` or `PUT /api/v0/agents/{id}`. `"box": ""` takes the ask
 back.
+
+| | In the box | With `box: none` |
+|---|---|---|
+| Wall around the agent | srt | none |
+| Writes | where it works (your folder, or its scratch), its own temp folder, its agent's cache, each agent's own state | anywhere you can |
+| Network | open | open |
+| Docker, ssh-agent | open | open |
+| Home | yours, with your setup | yours |
+| Secrets | readable | readable |
+| On AgentBus | what its key allows | what its key allows |
 
 - **Its key decides.** The key must allow `{"action": "box", "on": "Box::none"}`. Your root key
   does, and so does every key nobody narrowed. `forbid box`, `forbid permissions`, or an `allow` list
@@ -153,11 +143,9 @@ back.
   started with.
 - **A no ends the turn.** It ends failed, and its error names the line. It never runs in
   the box instead.
-- **A copy always has the box.** `box: none` holds in your folder itself and in
-  a session with no folder. A turn that works in a copy may not ask such an
-  agent to work with no folder. A Direct agent that works in a copy, asked from
-  a Copy session say, is in the box there. When you save a Copy agent with
-  `box: none`, AgentBus says that on a folder the box stays.
+- **One scratch always has the box.** `box: none` holds in your folder and in a
+  session with no folder. In a scratch asked for with `scratch` `own` whose
+  first agent ran in the box, such an agent is refused.
 - **What an agent hands on.** A command (`run_command`) runs in its caller's box
   and with its caller's key: in the box when the turn that asked is in it, and
   never able to do what that turn could not. An agent runs as it is saved,
@@ -165,26 +153,26 @@ back.
   it with no box. To stop that, forbid `startTurn` on that agent on the key of
   the one that asks. One saved with `"box": "asker"` runs in the box of whoever
   asks it, as a command does. Your own "!" line runs with no wall, like your
-  terminal, except in a copy, or when the key that sends it does not allow
-  `Box::none`.
+  terminal, except in such a scratch, or when the key that sends it does not
+  allow `Box::none`.
 - **Each agent has one build cache on each machine.** Every turn of it in the box
-  uses it, in a copy, in your folder or in scratch, and so does a command it
+  uses it, in your folder or in scratch, and so does a command it
   hands over. A build one session made is warm in the next. No other agent reads
   or writes it. The runner makes it, and clears it after 24 hours with no turn of
   the agent, when the disk is tight, and when you remove the agent. It never
   clears it while a turn of the agent runs.
 - **Not over AgentBus's own folders.** A turn in a folder that holds AgentBus's data, such as your
   home, does not start in the box: the wall cannot keep it from writing there.
-- **The runner must be up to date.** A runner of 0.7.3 or older has no wall for your folder itself. A
-  turn that needs it there waits until you update the runner.
+- **The runner must be up to date.** Control gives no work to a runner older than 0.7.7.
 
 **The wall.** In the box the whole agent runs inside one wall that AgentBus
 builds with srt: its commands, hooks, MCP servers and file tools, the same for
-every agent. The agent writes only its copy (or, in Direct, your folder; or,
-with no folder, the session's scratch), its own temp folder (`$TMPDIR`; the
+every agent. The agent writes only where it works (your folder, or the session's
+scratch), its own temp folder (`$TMPDIR`; the
 shared `/tmp` is not writable), its agent's package and build cache, and each
-agent tool's own state. Everything else is refused, and on a Mac refused writes are
-in the record, up to 20 a turn. The turn's temp folder goes when the turn ends.
+agent tool's own state. Everything else is refused. On a Mac refused writes are in
+the record, up to 20 a turn. On Linux the record names a tool call whose output
+shows the refusal. The turn's temp folder goes when the turn ends.
 The wall hides AgentBus's data folder (its keys and record). Your setup comes in
 read only. A turn on a tool's own login can read that tool's login, as the tool
 does in your terminal.
@@ -206,14 +194,6 @@ agent uses the machine's git, and on a machine without one it has none. A source
 build or `go install` needs srt on PATH, on Node.js 22.12 or later (on Linux
 also bwrap, socat and ripgrep), until it fetches the tools itself.
 
-## Review, apply, discard
-
-A session in a copy made before 0.7.7 has a **workspace** that holds its copy,
-and its file changes are held for you. Open the session, read what each turn changed, and ask another model to
-check it with **Review**, right next to Apply. Then **Apply** writes the changes
-into your folder, or **Discard** drops them. What a turn's commands did outside
-the copy is shown in the turn view; it is not undone.
-
 ## Archive a session
 
 `PATCH /api/v0/sessions/{id}` with `{"archived": true}` archives a session. Only
@@ -223,9 +203,9 @@ an API key may do it, never a turn.
   commands it handed over. Turns already sent run first. A session opened with
   `report: none`, or by a step of an automation, stays: no result of it comes
   back, so it is below none. Archive it by itself.
-- **Their files are removed:** session homes, scratch and copies. Work in a copy
-  that was not applied goes too, and nothing checks for it. Apply it first to
-  keep it. A copy or scratch that another open session uses stays.
+- **Their files are removed:** session homes and scratch. Work in a scratch that
+  was not pushed goes too, and nothing checks for it. A scratch that another open
+  session uses stays.
 - **Your folder is not touched.** The history and the names stay.
 - **A result does not bring a session back.** Work that ends after the archive
   is in the record only.
@@ -251,7 +231,7 @@ guide says what each one means.
 | | Claude Code | Codex | OpenCode | Antigravity (agy) | Shell |
 |---|---|---|---|---|---|
 | Access | its own login (Claude subscription), or an Anthropic API key | its own login (ChatGPT), or an OpenAI API key | OpenRouter or xAI key (its own login: not yet) | its own login (Google), or a Gemini API key | none: it runs no model |
-| The box: AgentBus's wall around the whole turn | yes, checked live | yes, checked live | yes, checked live | yes, checked live on its own login | yes, in a copy: a command runs in the session's own copy, an agent's and a "!" line alike |
+| The box: AgentBus's wall around the whole turn | yes, checked live | yes, checked live | yes, checked live | yes, checked live on its own login | a command runs in its caller's box; your own "!" line has none, as The box says |
 | Every model call recorded | yes | yes | yes | yes | no model calls |
 | AgentBus builds each turn's history (own replay) | yes | yes | yes | no: the vendor's own resume | not needed |
 | A note reaches a running turn | yes | yes | yes | at the next turn's start | no |
@@ -382,20 +362,19 @@ kept, with a warning, and matches nothing until it does. Change a key's policy w
 `PATCH /api/v0/keys/{id}` and the `version` you read. The key's next request follows it, and an
 agent follows it from its next turn: a running turn keeps what it started with.
 
-**To limit what an agent does,** write lines on its key. This one starts no other agent but Reviewer,
-and applies nothing:
+**To limit what an agent does,** write lines on its key. This one starts no other agent but
+Reviewer:
 
 ```json
-{"forbid": [{"action": "startTurn", "on": "Agent::**", "except": ["Agent::Reviewer"]},
-            {"action": "applyWorkspace"}]}
+{"forbid": [{"action": "startTurn", "on": "Agent::**", "except": ["Agent::Reviewer"]}]}
 ```
 
 A refused call answers 403 and says which key and which line refused it. The record keeps it too.
 
 **Every agent has a key of its own**, made with it. Its turns act with that key, whoever asked, and
 what they make is below it. It has no value. To make an agent that may do less, send `policy` with
-`POST /api/v0/agents`; to change it later, `PATCH` the key its `key_id` names. A Copy
-agent makes no keys, unless you take `forbid permissions` off its key.
+`POST /api/v0/agents`; to change it later, `PATCH` the key its `key_id` names. An
+agent whose key holds `forbid permissions` makes no keys.
 
 Revoking a key ends it and every key and agent made below it, from their next use.
 What a key makes belongs to it. So a turn belongs to its agent's key and to every key of whoever
@@ -421,7 +400,6 @@ it is working, the message may reach the running turn as a note.
 An agent may continue the sessions that belong to its key: those it opened, in
 any of its sessions, and those opened by the work it asked for. It may continue
 no other: not one another agent opened for you, and not one from before 0.7.6.
-Work that began in a copy goes only to sessions opened from a copy.
 
 ## Session history
 
