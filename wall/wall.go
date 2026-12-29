@@ -95,7 +95,7 @@ const (
 	Loose   = "srt started a wall, but a command inside it could make a user namespace and undo it: it needs bubblewrap 0.8 or later, not setuid"
 	// SocketsClosed is the one line a runner says when its walls close Unix
 	// sockets (Result.NoSockets).
-	SocketsClosed = "Copy turns on this machine run with Unix sockets closed (Docker, ssh-agent): with them open, a command in the wall could make a user namespace; bubblewrap 0.8 or later, not setuid, opens them"
+	SocketsClosed = "Turns in the box on this machine run with Unix sockets closed (Docker, ssh-agent): with them open, a command in the wall could make a user namespace; bubblewrap 0.8 or later, not setuid, opens them"
 )
 
 // namespaces says the probe checks that a command in the wall cannot make a

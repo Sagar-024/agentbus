@@ -49,7 +49,7 @@ type RunnerInfo struct {
 	// Harnesses: the runner's last probe of each harness.
 	Harnesses []RunnerProbe        `json:"harnesses" doc:"Its last report of each CLI, in the order it reported them: one row per harness in the registry, and from 0.7.1 per custom agent. Empty for a connector, and before its first report."`
 	Folders   []queue.RunnerFolder `json:"folders" doc:"Its report's folders, each as GET /api/v0/folders lists it, which is a view of this section. None for a turn that works in no folder, as there. Empty before its first report, and when it holds none."`
-	Copies    *queue.CopiesReport  `json:"copies,omitempty" doc:"How it makes copies of folders, as its runner found: whether it can mount an overlay, and when not, why. Each folder's own method is in GET /api/v0/folders. Absent from a runner before 0.6.11."`
+	Copies    *queue.CopiesReport  `json:"copies,omitempty" doc:"Retired in 0.7.7 with Copy: no runner reports it."`
 	Logins    []RunnerHomeLogin    `json:"logins,omitempty" doc:"Each agent home on the machine that holds a tool's config folder: its path (home), whether the tool is signed in there on a login of the home's own (login, by the tool's status command run on the machine with its config folder at that home), whether it holds one at all (own), and line, the tool's own sign-in line for that home, which you run on the machine to sign the agent in. AgentBus runs no sign-in. A turn of the agent on access subscription runs on the home's login or ends failed, naming line: it never uses your own login. The rows have their own age, reported_at, apart from the harness rows': once it is 3 probe intervals old every row reads unknown. Absent from a runner before protocol 18, and when the machine holds no such home."`
 	Storage   *queue.StorageReport `json:"storage,omitempty" doc:"What its runner's own folder holds, by kind, and the free space on that folder's disk, as its runner measured it: control only reads it, and no path is in it. state, taking and why say how its disk stands against the runner's marks and whether it asks for new turns; freed_bytes what it cleared to make room; outside_bytes what else uses its disk. unrecorded is what the runner found in its work folder that it has no record of, such as a folder made there by hand: it never uses it and never removes it. Absent from a runner before protocol 16, and until its first walk of its folder ends."`
 	Wall      *RunnerWall          `json:"wall,omitempty" doc:"Its last probe of the wall it can put around a turn's processes. Absent before its first wall probe ends, and from a runner of a build before 0.6.9: such a runner takes no turn that must run in a wall."`
@@ -66,9 +66,9 @@ type RunnerInfo struct {
 type RunnerWall struct {
 	Engine    string   `json:"engine" doc:"What builds the wall: srt (sandbox-runtime)."`
 	Version   string   `json:"version,omitempty" doc:"The engine's version found there. Absent when it is not installed or did not say."`
-	Levels    []string `json:"levels" doc:"The walls it can put around a turn now. A turn that must run in a level goes to a runner that lists it, and any other runner refuses it with problem, or with why its build cannot. copy: every turn of a Copy session, and every turn in the folder as it is but one that runs with no box, runs in the Copy wall, and goes only to a runner that lists it."`
+	Levels    []string `json:"levels" doc:"The walls it can put around a turn now. A turn that must run in a level goes to a runner that lists it, and any other runner refuses it with problem, or with why its build cannot. copy, the one there is: every turn but one that runs with no box runs in it, and goes only to a runner that lists it."`
 	Problem   string   `json:"problem,omitempty" doc:"Why it can build no wall, such as srt not installed, or a write outside the probe's wall not refused. Absent when the probe passed."`
-	NoSockets bool     `json:"no_sockets,omitempty" doc:"True when its walls close Unix sockets, so Docker and ssh-agent do not work in a Copy turn on this machine. A Linux runner does that where its bubblewrap cannot stop a command in the wall from making a user namespace (it needs bubblewrap 0.8 or later, not setuid). Absent when they are open."`
+	NoSockets bool     `json:"no_sockets,omitempty" doc:"True when its walls close Unix sockets, so Docker and ssh-agent do not work in a turn in the box on this machine. A Linux runner does that where its bubblewrap cannot stop a command in the wall from making a user namespace (it needs bubblewrap 0.8 or later, not setuid). Absent when they are open."`
 }
 
 // PendingMachine is a machine waiting for the person's approval.
@@ -126,7 +126,7 @@ type RunnerDelegated struct {
 	AtOnce int `json:"at_once" doc:"How many delegated turns it runs at once: its capacity, the machine's turns at once."`
 	Busy   int `json:"busy" doc:"How many delegated turns it has taken or runs now."`
 	// Waiting: the delegated turns only this runner can take.
-	Waiting int `json:"waiting" doc:"How many delegated turns wait for one of its places: those of a workspace whose copy it holds, or of a session on its machine. A first turn that names no machine may go to any runner, so it counts only in the list's own waiting."`
+	Waiting int `json:"waiting" doc:"How many delegated turns wait for one of its places: those of a session on its machine. A first turn that names no machine may go to any runner, so it counts only in the list's own waiting."`
 }
 
 // Delegated is how delegated work stands across the runners.

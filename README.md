@@ -109,37 +109,27 @@ goes when you archive the session.
 **Asked by another agent.** An agent that another agent asks gets an empty
 scratch of its own, unless the ask names a place. It does not see the asker's
 files or work the asker has not pushed. To share that work, the asker names the
-folder, shares its own scratch, or pushes a branch. An ask from a session in a
-copy made before 0.7.7 works in that copy, as before.
+folder, shares its own scratch, or pushes a branch.
 
 **On a folder of yours.** An agent works in your folder itself, and its edits
-land there at once (mode **Direct**). An agent that needs a place of its own
-works in a scratch and pushes a branch.
-
-**Copy is retired (0.7.7).** No new copy of your folder is made, and no agent is
-made or set to Copy. A copy made before goes on working until you apply or
-discard its work: more turns, Review, Apply, Update and Discard. A session that
-would need a new copy has that turn refused, and your folder is unchanged. An
-agent still saved in Copy mode works with no folder in a scratch of its own; on
-a folder it is refused until you set it to Direct. When AgentBus starts it lists
-the copies that hold work not yet applied and the agents still in Copy mode.
+land there at once. An agent that needs a place of its own works in a scratch.
+It hands its work over by pushing a branch.
 
 **The box.** AgentBus runs the whole agent inside a wall. It can write where it
 works, its own temp folder, its agent's cache, and its harness's own state files. The box
 is a guard against mistakes. It does not hide your secrets: the agent reads what
 your terminal reads.
 An agent saved with **Runs in a box** off runs with no wall, like your terminal.
-Its key must allow that, and it never holds in a copy. Use it only for an agent
-you trust fully.
+Its key must allow that. Use it only for an agent you trust fully.
 
-[Modes and agents in detail](docs/MODES_AND_AGENTS.md) has the full table.
+[Where agents work, in detail](docs/MODES_AND_AGENTS.md) has the full table.
 
-## Review and Apply
+## Have work checked
 
-This is for copies made before 0.7.7, and leaves with them. Such a session holds its
-changes for you. Open the session, read what each turn changed,
-and press **Review** to have another model check it. Then **Apply** writes the changes into your
-folder, or **Discard** drops them.
+Ask for it in the session: "ask Reviewer to check your last change". A model from
+another vendor is the best reader, since it does not share the first one's blind
+spots. Name what to read: a folder, a branch or a pull request. What it finds
+comes back into the session.
 
 ## Automations
 
@@ -166,9 +156,8 @@ without asking you first**. Their text says how to make them only report.
 and integrations. A package is a ready-made definition. Adding one runs nothing
 right away. An automation with a schedule, or one that waits for a turn to end,
 then starts by itself. Claude, Codex, Antigravity and OpenCode are general agents with no
-role. Builder, Reviewer and others come with one. Every agent that comes as a
-package is Direct. Builder hands its work over by pushing a branch and opening a
-pull request on GitHub, and it never merges.
+role. Builder, Reviewer and others come with one. Builder hands its work over by
+pushing a branch and opening a pull request on GitHub, and it never merges.
 
 A tool is what an agent, or a step of an automation, calls. As a package it is a
 name, its inputs and one call. Every install starts with three such tools:
@@ -182,18 +171,15 @@ Everything the cockpit does goes through one API, and every agent gets it as a
 tool. An agent can start work, ask other agents, have work reviewed, stop turns
 and read the record.
 
-**The lines on its key say what an agent may do there.** A Direct agent made
-without lines may do all that the key that made it may. Made by you, that
-includes managing agents, keys, secrets, integrations, automations, tools and
-machines. An agent saved in Copy mode before 0.7.7 without lines of its own
-has two: it may not manage those, and it may not apply. A package can
-bring its own lines.
+**The lines on its key say what an agent may do there.** An agent made without
+lines may do all that the key that made it may. Made by you, that includes
+managing agents, keys, secrets, integrations, automations, tools and machines. A
+package can bring its own lines.
 
 **A few rules hold whatever the lines say.** An agent sends work only to its own
 session and to those that belong to its key: the ones it opened, and the ones
-opened by work it asked for. One that works in a copy works only in its own
-copies, and one with no folder only in its own scratch. No agent can archive a
-session.
+opened by work it asked for. One that works with no folder sends none to a
+session on a folder. No agent can archive a session.
 
 An assistant outside AgentBus can use it too. Give it a key and the tool server
 (MCP), `http://127.0.0.1:8787/api/v0/mcp`, with the header `Authorization:
@@ -205,8 +191,8 @@ may use, except those that run on a runner.
 
 Archive a session when its work is done. The sessions it opened by asking other
 agents go with it. Those it opened with `report: none`, and those an automation
-opened, stay. The files of the ones archived are removed: session homes, scratch and
-copies, **with any work in a copy that was not applied**. A copy or scratch that
+opened, stay. The files of the ones archived are removed: session homes and
+scratch, **with any work in a scratch that was not pushed**. A scratch that
 another open session uses stays. Your folder is not touched, and the history
 stays.
 
@@ -263,17 +249,25 @@ once.
 
 ## Upgrading
 
-Install again the way you installed, then restart `agentbus up`. From before 0.7.6, read below
-first:
+Read the two notes below first. Then install again the way you installed, and restart
+`agentbus up`:
 
 - **Install script:** run the same `curl ... | sh` line. It replaces the binary.
 - **Homebrew:** `brew upgrade staysup/tap/agentbus`.
 
 Your sessions and settings stay as they are. If you run runners on other
-machines, upgrade them too: from 0.7.6, control gives no work to a runner of an
-older release, and the machine's row says so.
+machines, upgrade them too: control gives no work to a runner older than 0.7.7,
+and the machine's row says so.
 
-From before 0.7.6: install 0.7.6 first, with its own install script, and run its upgrade program,
+**If you used Copy, finish with your copies on 0.7.6.** Copy is gone in 0.7.7.
+Let the turns that work in a copy end, and let running Applies finish. Then apply
+or discard what each copy holds. After the upgrade AgentBus cannot do either, and
+a session that worked in a copy takes no more turns. The old copies stay on disk,
+in `~/.local/share/agentbus-runner/work/copies` on each machine (or `work/copies`
+in your `AGENTBUS_RUNNER_HOME`). AgentBus does not touch them. An agent saved in
+Copy mode does no work on a folder: make a new one from **Packages**.
+
+**From before 0.7.6:** install 0.7.6 first, with its own install script, and run its upgrade program,
 `upgrade076`, on your data folder. This release refuses an older folder and changes nothing in it.
 The [release notes](release-notes/v0.7.6.md) have each step, and how to go back.
 
@@ -284,7 +278,7 @@ curl -fsSL https://raw.githubusercontent.com/staysup/agentbus/v0.7.6/install.sh 
 From before 0.7.1: each runner keeps its own folder, `~/.local/share/agentbus-runner` (or
 `AGENTBUS_RUNNER_HOME`). `agentbus up` starts only once the machine's id and sign-in are moved there.
 Without them, `agentbus runner` asks you to join again, and joining makes it a new machine.
-Apply or close your open copies before you upgrade; the release notes give the steps.
+The [0.7.1 release notes](release-notes/v0.7.1.md) give the steps.
 
 From before [0.6.11](https://github.com/StaysUp/agentbus/releases/tag/v0.6.11): Connect is gone. Log in to your harnesses on each machine that runs turns on a subscription.
 
@@ -309,9 +303,8 @@ From before [0.6.11](https://github.com/StaysUp/agentbus/releases/tag/v0.6.11): 
 - **In the box, a tool that writes outside its own folders is refused.** A cache
   or state folder AgentBus does not know yet fails with a refused write. Install
   plugins and tools from your own terminal.
-- **On Linux, a copy made as an overlay has no Discard or Update yet.** Apply works.
-- **Docker can write your folder from a copy made before 0.7.7.** That change skips
-  Review and Apply.
+- **Docker is a way past the box.** An agent can ask it to write any folder you
+  can reach, also when the agent works in a scratch.
 - **No command waits for you, and AgentBus refuses none by what it says.** The box limits what an
   agent can write. Lines on its key limit what it does through AgentBus.
 - **OpenCode runs on an OpenRouter or xAI key, for now.** Its own login does not work through

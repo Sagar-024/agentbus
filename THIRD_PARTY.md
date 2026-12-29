@@ -40,21 +40,18 @@ entry, and run the tests: `api/docs_test.go` checks that `/docs` serves the file
 
 ### golang.org/x/sys v0.50.0
 
-- What: system calls the standard library does not offer: overlay mounts and file clones
-  (`isolation/`, `connector/`), user namespaces (`cmd/agentbus`), the network jail (`netjail/`),
-  the process table on macOS (`run/`), and the terminal a subscription's login runs in
-  (`credentials/pty*.go`).
+- What: system calls the standard library does not offer: user namespaces, the overlay mount that
+  tests them, and the terminal and socket calls of the command (`cmd/agentbus`); the network jail
+  (`netjail/`); the wall's start (`wall/`); the process table on macOS (`run/`) and a turn's tag on
+  its processes (`proctag/`); locked files and disk sizes (`runner/`); and the record's size
+  (`store/`).
 - Source: https://go.googlesource.com/sys
 - License: BSD 3-Clause, Copyright 2009 The Go Authors.
 
 ### golang.org/x/text v0.44.0
 
-- What: Unicode normalization (`unicode/norm`), so two spellings of one file name, composed and
-  decomposed, compare as the disk takes them (`workspace/samename.go`). It was already in the
-  binary through kin-openapi; 0.6.8 uses it directly. Its full case folding (`cases`) is used
-  there too. 0.7.1 took v0.39.0, which fixes an endless loop in `unicode/norm` on invalid UTF-8
-  (GO-2026-5970) and, built with Go 1.27, uses Unicode 17.0.0 tables in place of 15.0.0. 0.7.2
-  takes v0.44.0.
+- What: language tags and message text (`language`, `message`), in the binary through
+  kin-openapi's `jsonschema/v6`. No package of AgentBus uses it directly since 0.7.7.
 - Source: https://go.googlesource.com/text
 - License: BSD 3-Clause, Copyright 2009 The Go Authors.
 
@@ -102,7 +99,7 @@ bundle, in the tool's own folder.
 
 ### Node.js 22.23.5
 
-- What: runs srt (below), the wall around a Copy turn's processes. srt is a Node.js program and
+- What: runs srt (below), the wall around a turn's processes. srt is a Node.js program and
   needs 22.12 or later; shipping it means no person installs Node.js for AgentBus.
 - Where: `node/bin/node` and `node/LICENSE`, taken unchanged from the
   official builds `node-v22.23.5-<os>-<arch>.tar.gz` on nodejs.org, by the sha256 in its
@@ -115,7 +112,7 @@ bundle, in the tool's own folder.
 ### sandbox-runtime (srt) 0.0.83
 
 - What: the wall around a turn's processes (`wall/`): Seatbelt on macOS, bwrap and seccomp on
-  Linux. The runner probes it and reports it; from 0.6.9 a Copy turn runs inside it.
+  Linux. The runner probes it and reports it; every turn in the box runs inside it.
 - Where: `srt`, made by `npm ci --ignore-scripts --no-bin-links` from
   `packaging/srt/package-lock.json`, so each package is the exact version and hash listed there.
   The npm package `@anthropic-ai/sandbox-runtime@0.0.83`, integrity
@@ -130,7 +127,7 @@ bundle, in the tool's own folder.
 
 ### ripgrep 16.0.0 (Linux)
 
-- What: srt reads a copy's files with it on Linux, to find what it must deny inside the copy.
+- What: srt reads the files of the turn's folder with it on Linux, to find what it must deny there.
 - Where: `rg/rg`, with `rg/COPYING`, `rg/LICENSE-MIT` and `rg/UNLICENSE`, taken unchanged from
   the upstream static builds `ripgrep-16.0.0-<x86_64|aarch64>-unknown-linux-musl.tar.gz`, by the
   sha256 published beside each.
@@ -140,7 +137,7 @@ bundle, in the tool's own folder.
 ### bubblewrap 0.11.0 (Linux)
 
 - What: builds the wall on Linux (srt runs it). 0.11 refuses a user namespace inside the wall
-  (`--disable-userns`), so Docker and ssh-agent stay open in Copy.
+  (`--disable-userns`), so Docker and ssh-agent stay open in the box.
 - Where: `bwrap/bwrap` and `bwrap/COPYING`, built static (musl, libcap) by `tools/linux-tools.sh`
   from `bubblewrap-0.11.0.tar.xz` of its release, in the Alpine image the lock pins, with no
   changes to its source.

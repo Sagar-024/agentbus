@@ -739,7 +739,7 @@ var automationRoutes = []route{
 	{method: "POST", path: "/api/v0/automations/runs/{id}/stop", op: "stopRun", level: policy.Write, in: inNone, res: policy.Automation, at: atRun,
 		idDoc: "The run's id (ar_ and 16 hex digits).",
 		tag:   "Automations", summary: "Stop a run",
-		doc: "Stop a run: it ends canceled and no later step starts. Every step at work and everything made below its steps is stopped with it, at any depth: turns, calls of integrations (one that has left may have been done), waiting jobs, timers and other ons (on.removed says run_stopped), and runs, and nothing below it can start more. An apply or another change of a folder that a runner has begun finishes. An agent whose turn is a step may stop its own run. " +
+		doc: "Stop a run: it ends canceled and no later step starts. Every step at work and everything made below its steps is stopped with it, at any depth: turns, calls of integrations (one that has left may have been done), waiting jobs, timers and other ons (on.removed says run_stopped), and runs, and nothing below it can start more. A folder job that a runner has begun finishes. An agent whose turn is a step may stop its own run. " +
 			"The answer is the run's id and its state; GET /api/v0/automations/runs/{id} reads the rest. A run that was stopped before is answered the same.",
 		replies: []reply{ok(200, StoppedRun{}, "Stopped."), fail(404, "No such run."), fail(409, "The run has ended by itself."), storeFailed},
 		serve:   (*API).postRunStop},

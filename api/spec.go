@@ -43,24 +43,24 @@ const specIntro = "agentbus runs on your machine, between your coding agents and
 	"A short guide for agents, inside a turn or outside with a key, is at `/docs/llms.txt`.\n\n" +
 	"- `agentbus up` runs turns on this machine. `agentbus server` queues them for runners on other machines. " +
 	"A runner's own service starts no turns (404).\n" +
-	"- Three nouns: an agent is a saved setup, a session is a conversation, and a turn is one message, its reply and its changes. " +
-	"Every action is on a turn: start, stop, diff, apply, review and its model calls.\n" +
+	"- Three nouns: an agent is a saved setup, a session is a conversation, and a turn is one message, its reply and what it did. " +
+	"Every action is on a turn: start, stop, its tool calls, its record and its model calls.\n" +
 	"- Every request but this document sends `Authorization: Bearer <token>`: the file `token` in the data folder. Never put it in a URL. " +
 	"The data folder is `$AGENTBUS_HOME`, else `$XDG_DATA_HOME/agentbus`, else `~/.local/share/agentbus`; `token` there is mode 0600.\n" +
-	"- A turn exists from the moment it is asked for: `queued`, then `running`, then `finished`, `failed` or `stopped`.\n" +
+	"- A turn exists from the moment it is asked for: `submitted`, then `working`, then `completed`, `failed` or `canceled`.\n" +
 	"- Runners talk to this service through the runner protocol, under `/api/v0/runner/`. It is described on its own, at `/api/v0/runner/openapi.json`, and is not a public promise.\n" +
 	"- A turn started by `POST /api/v0/turns` gets its own token, in its agent CLI's environment as `AGENTBUS_TOKEN`, the same for every agent, so a shell the agent starts can read it too; " +
 	"beside it, `AGENTBUS_URL` is this service's address as the turn's runner reaches it (never plain http to a host off the runner's machine), to which a turn joins a path the API hands it, such as an integration's `remote`; " +
 	"its harness's client of the tool server (`POST /api/v0/mcp`) sends it. An agent reaches AgentBus through tools only: `ask_agent` and the like, `read_api`, which makes one GET on this API with the turn's token, and `call_api`, which makes any one call. " +
 	"What any token may do is decided by one function, for keys and turns alike: by the lines of the key it acts with and of every key above it (made_by), from the root key down. A key's allow list keeps only what it names (absent, it keeps everything above it; empty, nothing), a forbid takes away and wins. A turn acts with its agent's own key, whoever asked for it, with the lines that key had when the turn started, so a change reaches the agent's next turn. Its mode allows and refuses no action. A refusal is a 403 with the action, the object, the line that refused, whose act it was (side) and the keys that decided (chain), and one `action.refused` event says the same. " +
-	"A line on a session holds for everything in it: its turns, their record, diff, changes and stop, its events, the ons it watches or is delivered, and the workspace that holds it. All of them are decided on the session, once. Starting a turn is decided on its agent, in a session that goes on too. A list or the event stream leaves out what it may not read; a named one is refused. " +
+	"A line on a session holds for everything in it: its turns, their record, tool calls and stop, its events, the ons it watches or is delivered, and the workspace that holds it. All of them are decided on the session, once. Starting a turn is decided on its agent, in a session that goes on too. A list or the event stream leaves out what it may not read; a named one is refused. " +
 	"The mode says only where a turn's edits land: in the person's folder as it is (direct). A session with no folder has no mode: its turns work in a scratch, put work only in that scratch and the workspaces their session made, and have none of a machine's folders. No call waits for a person: it is allowed or refused at once. " +
 	"Every operation names its level in `x-agentbus-level`: read, write, delete, send or permissions, and in `x-agentbus-session` how it finds the session it is decided on: path (its {id} is the session), turn (its {id} is a turn, in its session), query (the session query; without one, each item), body (the body or the record names it), items (each item of a list), workspace (its {id} is a workspace: every session in it), or none. " +
 	"An operation that carries calls of their own (the tool server, a machine action, an integration's paths) is at read and says `x-agentbus-level-per-call`: each call is decided by its own. " +
 	"Any turn sends work only to its own session and the sessions that belong to its agent's key: those its agent's turns opened, in any session, and those opened by the work they asked for. Each operation says what a turn token may do there. " +
 	"A result it asks for comes back to a session as a later turn. The token stops working when the turn's child exits. " +
 	"An asked turn finds who asked it in its instructions and in its own turn's origin. " +
-	"Its copy does not hold the asker's unapplied changes: read them through this API.\n" +
+	"Its folder may not hold the asker's work: GET /api/v0/turns/{id}/tools says what that turn did.\n" +
 	"- On loopback, the default, the `Host` must be `127.0.0.1`, `localhost` or `[::1]` with the service's port, or the answer is 403. " +
 	"On another address, such as `0.0.0.0`, any `Host` is accepted and the token is the guard.\n" +
 	"- A browser page from any origin may call the API: CORS answers `Access-Control-Allow-Origin: *` and allows `Authorization`. " +
@@ -905,9 +905,9 @@ func accessReplies(rt route) []reply {
 }
 
 // runnerIntro opens the runner protocol's description.
-const runnerIntro = "How a runner, the one program of each machine, talks to control: register, take jobs, report their attempts, and move files as blobs. " +
-	"A job is the queue's word for work: a turn, a review, an apply, an apply's preview or a folder check. A runner takes a job as an attempt, and every call after take names the attempt and its number. " +
-	"A turn or review job names its turn id when it is made, and the runner starts the turn with that id, whichever attempt runs it. The client API never shows jobs or attempts. " +
+const runnerIntro = "How a runner, the one program of each machine, talks to control: register, take jobs, and report their attempts. " +
+	"A job is the queue's word for work: a turn, a folder check, list or make, a probe of an agent's home, a read of a turn's processes, or a removal of files. A runner takes a job as an attempt, and every call after take names the attempt and its number. " +
+	"A turn job names its turn id when it is made, and the runner starts the turn with that id, whichever attempt runs it. The client API never shows jobs or attempts. " +
 	"This protocol is our own code's, between our own binaries. It is not a public promise and may change in any release. " +
 	"The client API, for people, programs and agents, is at `/api/v0/openapi.json`.\n\n" +
 	"**Auth.** All of it is under `/api/v0/runner/` and takes a runner's own token, never an API key. A machine joins only by `agentbus join` (`agentbus login` does the same): it asks, the person approves, and the runner token comes back once. " +
