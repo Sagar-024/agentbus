@@ -916,6 +916,12 @@ func (e *Engine) next(req Request) (*Turn, error) {
 	// the wall would go on from the old one without it (#877).
 	if continuity == ByResume && c.ResumeID != "" &&
 		(req.Boxed && !req.Copy && sessionState(agent) || (req.Boxed || req.Copy) && savesNoneInWall(agent)) {
+		// A session begun in a terminal has its conversation in the vendor's
+		// session alone: the record holds no text of it to give, so the turn
+		// would start with no history and nothing would say so.
+		if !req.Made {
+			return fail(refuse(http.StatusConflict, notMadeInBox))
+		}
 		if continuity, context, err = e.asText(session, len(req.Prompt), ranHead(), lost, newCopy); err != nil {
 			return fail(readFailed(err))
 		}
@@ -1080,6 +1086,12 @@ const TurnRunning = "a turn is already running in this session"
 // can carry its conversation on.
 const notMade = "this session cannot be continued from here: it was started from a terminal, not by AgentBus, " +
 	"and its agent gave it no resume id, so the turn would start with no history. Start a new session to go on"
+
+// notMadeInBox is the same for a turn in the box whose agent keeps no session
+// of its own there (sessionState, savesNoneInWall): the vendor's session cannot
+// be carried on in it.
+const notMadeInBox = "this session cannot be continued in the box: it was started from a terminal, not by AgentBus, " +
+	"and only the agent's own session holds its conversation, which a turn in the box cannot add to. Start a new session to go on"
 
 // turn is one start of an agent: a new session's first, or a session's next.
 type turn struct {
