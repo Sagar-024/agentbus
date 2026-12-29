@@ -236,7 +236,7 @@ func TestXProcAnOldCopyIsNeverTouched(t *testing.T) {
 	session := left.copies[0].session
 
 	copies := newCopies(d.real)
-	ownBlobs, controlBlobs := filepath.Join(stateOf(d.real), cacheDir), filepath.Join(x.serverHome, "blobs")
+	ownBlobs, controlBlobs := filepath.Join(stateOf(d.real), "blob-cache"), filepath.Join(x.serverHome, "blobs")
 	x.stopRunner("far")
 	x.whileStopped(func() {
 		for _, p := range []string{

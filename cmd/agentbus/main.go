@@ -68,7 +68,6 @@ import (
 	"github.com/staysup/agentbus/harness"
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/integration"
-	"github.com/staysup/agentbus/isolation"
 	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/logfile"
 	"github.com/staysup/agentbus/models"
@@ -83,7 +82,6 @@ import (
 	"github.com/staysup/agentbus/store"
 	"github.com/staysup/agentbus/toolreg"
 	"github.com/staysup/agentbus/wall"
-	"github.com/staysup/agentbus/workspace"
 )
 
 const (
@@ -334,10 +332,6 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		}
 		c.diskFree = free
 	}
-	// Env only, like the start delay: a cross-process test holds a copy part
-	// made until the runner hears the stop, so it always stops a copy that is
-	// not whole.
-	c.holdCopy = getenv("AGENTBUS_TEST_HOLD_COPY") == "1"
 	// Before start, which makes the folder.
 	fresh := freshFolder(home)
 	svc, err := start(c)
@@ -464,9 +458,6 @@ type config struct {
 	// probeHold, test only (AGENTBUS_TEST_PROBE_HOLD): a runner holds the
 	// beat after each CLI probe until something is at this path.
 	probeHold string
-	// holdCopy, test only (AGENTBUS_TEST_HOLD_COPY=1): a runner's copy made
-	// file by file waits after its first file until it is stopped.
-	holdCopy bool
 	// cloudCode is agy's Code Assist host; nil means cloudCode above.
 	cloudCode *url.URL
 	// openrouter is OpenRouter's API; nil means openrouter above.
@@ -646,12 +637,12 @@ type service struct {
 	saved    *agents.Store // the saved agents, with the queue; nil in a runner
 	eng      *engine.Engine
 	store    *store.Store
+	blobs    *blobs.Store // the control plane's blob store (up, server)
 	queue    *queue.Queue
 	remote   *settings.Remote  // a runner's settings: the server's
 	settings settings.Store    // the settings the built-in runner reads
 	sdb      *settings.DB      // control's settings database (up, server)
 	folders  *folders.Registry // the folders this machine owns (up, runner)
-	blobs    *blobs.Store      // the control plane's blob store (up, server)
 	jobsSrv  *jobs.Server      // the runner protocol; its finisher ends jobs (up, server)
 	log      *logfile.Log      // logs/service.log
 	done     chan error
@@ -816,6 +807,7 @@ func start(c config) (*service, error) {
 	// The job queue, in its own file beside the record: the record knows
 	// nothing about jobs. Opened after the store, which refuses a second
 	// service on this folder.
+	var bs *blobs.Store // the control plane's blob store (up, server)
 	var q *queue.Queue
 	var runnerJobs *jobs.Server // nil without a queue
 	closeQ := func() {
@@ -831,7 +823,6 @@ func start(c config) (*service, error) {
 	// knows each machine's folders from that machine's report
 	// (DESIGN_0_6_11 3.1a).
 	var fr *folders.Registry
-	var bs *blobs.Store // the control plane's blob store (up, server)
 	// Control's secret store (credentials.Files): plain 0600 files in its
 	// data folder. The relay sends model calls with its keys; the API sets
 	// and removes them, each change recorded before it answers. Nil
@@ -1682,11 +1673,9 @@ func (s *service) sweep(svcLog *logfile.Log, name func(string) string) {
 }
 
 // startRunner enrolls the built-in runner and starts it, holding this
-// machine's folders: it makes each session's copy from its folder and does
-// the folders' jobs (applies, typed folders) itself, so one program runs on
-// the machine. Every runner, up's built-in one too (a process of its own,
-// builtin.go), keeps its own blob store (blob-cache/), with control's behind
-// it, and sends control only what it lacks, over HTTP.
+// machine's folders: it does the folders' jobs (typed folders) itself, so one
+// program runs on the machine, up's built-in runner too (a process of its own,
+// builtin.go).
 func (s *service) startRunner(c config, self, enrollToken string, svcLog *logfile.Log) error {
 	name := c.runnerName
 	if name == "" {
@@ -1702,7 +1691,6 @@ func (s *service) startRunner(c config, self, enrollToken string, svcLog *logfil
 		wg.Wait()
 		return err
 	}
-	useOwnGit(c.logf, svcLog.Printf)
 	var saidSocketsClosed atomic.Bool
 	cfg := runner.Config{Queue: self, EnrollToken: enrollToken, Name: name,
 		Version: build(debug.ReadBuildInfo()).Version,
@@ -1720,7 +1708,7 @@ func (s *service) startRunner(c config, self, enrollToken string, svcLog *logfil
 			return w
 		},
 		Workdir: copiesIn(c.work), Scratch: scratchIn(c.work), Caches: cachesIn(c.work), StateFile: filepath.Join(c.home, runnerState), Settings: s.settings,
-		Forward: true, NoSecrets: c.noSecrets(), StartHold: c.startHold, SetupHold: c.setupHold, ProbeHold: c.probeHold, HoldCopy: c.holdCopy, LimitAfter: c.limitAfter(),
+		Forward: true, NoSecrets: c.noSecrets(), StartHold: c.startHold, SetupHold: c.setupHold, ProbeHold: c.probeHold, LimitAfter: c.limitAfter(),
 		Finishes: filepath.Join(c.home, finishesDir), Outbox: filepath.Join(c.home, outboxDir),
 		Settled: func(session, turn string) bool {
 			for _, g := range s.gws {
@@ -1743,20 +1731,13 @@ func (s *service) startRunner(c config, self, enrollToken string, svcLog *logfil
 		giveUp := make(chan struct{})
 		cfg.GiveUp, s.giveUp = giveUp, giveUp
 	}
-	// The runner's own store, which its folder side shares. Nothing sweeps it: it
-	// holds what old changes were made of.
-	store, err := blobs.Open(filepath.Join(c.home, cacheDir))
-	if err != nil {
-		return fail(err)
-	}
 	if c.work != "" {
 		// The runner sizes its own folder and reports it (runner/storage.go).
 		cfg.Storage = &runner.Storage{State: c.home, Work: c.work, Store: c.storePath(),
 			Logs: filepath.Join(c.home, "logs")}
 		cfg.Storage.TestFree = c.diskFree
 	}
-	fs := folderSide(c.home, copiesIn(c.work), s.folders, store)
-	cfg.Folders, cfg.FolderSide, cfg.Lender = s.folders, connector.Jobs{Connector: fs, Home: c.userHome}, fs
+	cfg.Folders, cfg.FolderSide = s.folders, connector.Jobs{Connector: &connector.Connector{Folders: s.folders}, Home: c.userHome}
 	rn, err := runner.Enroll(ctx, cfg)
 	if err != nil {
 		return fail(fmt.Errorf("the runner could not enroll with %s: %w", self, err))
@@ -1779,9 +1760,6 @@ func (s *service) startRunner(c config, self, enrollToken string, svcLog *logfil
 		s.versions.set(rn)
 	}
 	redact.Known.Pin(rn.Token())
-	client := blobClient(self, rn.Token())
-	fs.Remote = client
-	rn.UseBlobs(blobs.Local{Store: store, From: client}, client)
 	if s.remote != nil {
 		s.remote.Enrolled(rn.ID(), rn.Token())
 	}
@@ -2004,26 +1982,6 @@ func (c config) cloudCodeOr() *url.URL {
 		return c.cloudCode
 	}
 	return mustParse(cloudCode)
-}
-
-// useOwnGit has isolation's private repo, and every diff a change or a
-// preview shows (workspace.UseDiffGit), run the git of the tools bundle
-// beside agentbus, before the runner opens a copy. With no bundle there, or
-// one whose git does not run on this system (wall.Git runs it once), they
-// run the git on PATH, as before; with none there either, diffs are left
-// out with workspace.DiffsNoGit. A bundle that is not the locked one is said once: the wall refuses
-// every Copy turn with the same line, so no copy runs on it.
-func useOwnGit(say func(string, ...any), logf func(string, ...any)) {
-	program, env, there, err := wall.Git()
-	switch {
-	case err != nil:
-		say("%s", err.Error())
-		logf("runner.tools git=refused")
-	case there:
-		isolation.UsePrivateGit(program, env)
-		workspace.UseDiffGit(program, env)
-		logf("runner.tools git=bundle")
-	}
 }
 
 // probeWall and findWall are the wall's probe and finder. This package's

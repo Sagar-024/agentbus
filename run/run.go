@@ -456,15 +456,9 @@ type Request struct {
 	Workspace      string
 	Prompt, Model  string
 	IdempotencyKey string // stored on turn.started, as the caller's key
-	// Copy is Copy mode: the turn runs in the workspace's copy, and every
-	// process of it in a Copy wall (Config.Wall). Stamped on the job from the
-	// workspace record (the runner reads the workspace kind); the engine never
-	// derives it.
-	Copy bool
-	// Boxed is the box for a turn in the folder as it is (Copy false): every
-	// process of it runs in a Copy wall around that folder. With no workspace
-	// state of its own on the runner, its harness's session state is in its own
-	// temp folder and goes when it ends (Temp is not read). False with Copy false is a turn with no wall: the runner says
+	// Boxed is the box: every process of the turn runs in a wall around its
+	// folder (Config.Wall), and its harness's session state is in its own temp
+	// folder and goes when it ends. False is a turn with no wall: the runner says
 	// so only for a job control says has none.
 	Boxed bool
 	// BoxedScratch, for a turn in a boxed scratch (queue.Spec.ScratchBoxed),
@@ -486,16 +480,9 @@ type Request struct {
 	// the agent has the same one, several at once, and it stays when the turn
 	// ends: the runner clears it. "" leaves the variables as they are.
 	Cache string
-	// Temp is a walled turn's workspace's folder of its sessions' own state
-	// folders, in its state on the runner (isolation.TempDir): a harness
-	// that keeps its state per session (harness.StateDir.Session) keeps it
-	// in <Temp>/<session>.state, which Close removes. The turn's temp files
-	// are not here: they go in a folder of the turn's own at a short path
-	// (Config.TurnTemps, turntemp.go).
-	Temp string
 	// Scratch, for a session with no working folder, is the session whose
-	// scratch Folder is: its own, or its asker's. The turn is told no mode: it
-	// works in no copy and in no folder of the person's.
+	// scratch Folder is: its own, or its asker's. The turn works in no folder of
+	// the person's.
 	Scratch string
 	// AgentID, Access and KeyEnv: the saved agent and how it reaches its
 	// model (Access). Every turn needs Harness, a next one too (NoAgent):
@@ -527,14 +514,9 @@ type Request struct {
 	// asker's work as it was at the ask and its token does not reach the
 	// asker's session.
 	AskedApart bool
-	// CopyOfWork: the turn's copy was made from another workspace's work
-	// (isolation.Space.From), not from the person's folder. A turn told that
-	// its copy is a new one (newCopyLine) is told which.
-	CopyOfWork bool
 	// Note, when set, gives the turn a note for its next main-thread model
 	// call (a runner's attempt, runner.localNote), its first one too: who
-	// asked for the turn, and that its copy is a new one, go that way, after
-	// the history, for a harness own replay serves.
+	// asked for the turn goes that way, after the history, for a harness own replay serves.
 	Note func(text string)
 	// Root and Depth place the turn in a request tree, for its token (Grant):
 	// Root is the session the person's turn ran in, Depth how many agents
@@ -705,23 +687,15 @@ func (e *Engine) Start(req Request) (*Turn, error) {
 	// agent's turn) has not run, so this turn is its first. It is still shown
 	// those turns, as text in front of its prompt, as every model turn of a
 	// session is shown its earlier turns.
-	// When they ran in a copy removed since, it is told so, as next does.
-	continuity, context, newCopy := "", "", ""
+	continuity, context := "", ""
 	if h, ok := harness.Get(req.Harness); ok && !h.Info().NoModel {
-		c, err := e.cfg.History.Continuation(id)
-		if err == nil {
-			newCopy = newCopyOf(req, c)
-			continuity, context, err = e.asText(id, len(req.Prompt), transcriptRanHead, false, newCopy)
-		}
-		if err != nil {
+		var err error
+		if continuity, context, err = e.asText(id, len(req.Prompt), transcriptRanHead, false); err != nil {
 			e.runs.release(nil, id)
 			return nil, readFailed(err)
 		}
-		if continuity == ByTranscript {
-			newCopy = "" // the text says it
-		}
 	}
-	return e.start(turn{harness: req.Harness, folder: req.Folder, continuity: continuity, context: context, newCopy: newCopy, folderRef: req.FolderRef, workspace: req.Workspace, copy: req.Copy, walled: req.Copy || req.Boxed, boxedScratch: req.BoxedScratch, scratch: req.Scratch, wallNoSockets: req.WallNoSockets, cache: req.Cache, temp: req.Temp, session: id, id: req.Turn,
+	return e.start(turn{harness: req.Harness, folder: req.Folder, continuity: continuity, context: context, folderRef: req.FolderRef, workspace: req.Workspace, walled: req.Boxed, boxedScratch: req.BoxedScratch, scratch: req.Scratch, wallNoSockets: req.WallNoSockets, cache: req.Cache, session: id, id: req.Turn,
 		model: model, prompt: req.Prompt, key: req.IdempotencyKey,
 		agentID: req.AgentID, agentName: req.AgentName, agentDescription: req.AgentDescription, install: req.Install, agentHome: req.AgentHome, access: req.Access, keyEnv: req.KeyEnv, origin: req.Origin, askedApart: req.AskedApart, note: req.Note, root: req.Root, depth: req.Depth,
 		token: req.Token, apiURL: req.APIURL, standIn: req.StandIn, ownLogin: req.OwnLogin, signin: req.Signin, recorded: req.Recorded, toolNames: req.ToolNames,
@@ -793,7 +767,6 @@ func (e *Engine) next(req Request) (*Turn, error) {
 	// (history.missing) and its own context (lostHead).
 	var lostTurn, lostWhy string
 	said := false // the turn's context says it, so its record does too
-	newCopy := newCopyOf(req, c)
 	continuity := e.Continuity(agent)
 	if h, ok := harness.Get(agent); ok && h.Info().NoModel {
 		// A turn with no model runs its own line and reads no conversation
@@ -808,7 +781,7 @@ func (e *Engine) next(req Request) (*Turn, error) {
 		// decides it (store.Session.Resumable shows the same rule).
 		return fail(refuse(http.StatusConflict, notMade))
 	} else if agent != c.Harness || (continuity == ByReplay && !(replayLayout(agent, access) && replayLayout(c.Harness, c.Access))) {
-		if continuity, context, err = e.asText(session, len(req.Prompt), transcriptHead, false, newCopy); err != nil {
+		if continuity, context, err = e.asText(session, len(req.Prompt), transcriptHead, false); err != nil {
 			return fail(readFailed(err))
 		}
 	}
@@ -851,7 +824,7 @@ func (e *Engine) next(req Request) (*Turn, error) {
 				// No history will ever be rebuilt for that turn, so waiting
 				// cannot help: the turn gets the earlier turns as text, as on
 				// a switch of agent, and the session goes on.
-				if continuity, context, err = e.asText(session, len(req.Prompt), lostHead(lostTurn, lostWhy), true, newCopy); err != nil {
+				if continuity, context, err = e.asText(session, len(req.Prompt), lostHead(lostTurn, lostWhy), true); err != nil {
 					return fail(readFailed(err))
 				}
 				said = true
@@ -874,7 +847,7 @@ func (e *Engine) next(req Request) (*Turn, error) {
 		case !c.ResumeStale:
 			head = transcriptRanHead
 		}
-		if continuity, context, err = e.asText(session, len(req.Prompt), head, lost, newCopy); err != nil {
+		if continuity, context, err = e.asText(session, len(req.Prompt), head, lost); err != nil {
 			return fail(readFailed(err))
 		}
 	}
@@ -908,29 +881,29 @@ func (e *Engine) next(req Request) (*Turn, error) {
 	if req.AgentHome {
 		nowAgentHome = agentID
 	}
-	nowSessionHome := (req.Copy || req.Boxed) && wallHome(agent) && !req.AgentHome
+	nowSessionHome := req.Boxed && wallHome(agent) && !req.AgentHome
 	// A turn whose harness keeps its session state in the turn's own temp
 	// folder (stateGoes) always gets the earlier turns as text: the state is
 	// a new one each turn.
-	if continuity == ByResume && c.ResumeID != "" && req.Boxed && !req.Copy && sessionState(agent) {
-		if continuity, context, err = e.asText(session, len(req.Prompt), ranHead(), lost, newCopy); err != nil {
+	if continuity == ByResume && c.ResumeID != "" && req.Boxed && sessionState(agent) {
+		if continuity, context, err = e.asText(session, len(req.Prompt), ranHead(), lost); err != nil {
 			return fail(readFailed(err))
 		}
 	} else if continuity == ByResume && c.ResumeID != "" && (nowAgentHome != "" || c.ResumeAgentHome != "") {
 		if nowAgentHome != c.ResumeAgentHome {
-			if continuity, context, err = e.asText(session, len(req.Prompt), ranHead(), lost, newCopy); err != nil {
+			if continuity, context, err = e.asText(session, len(req.Prompt), ranHead(), lost); err != nil {
 				return fail(readFailed(err))
 			}
 		}
 	} else if continuity == ByResume && c.ResumeID != "" && (nowSessionHome || c.ResumeSessionHome) {
 		if nowSessionHome != c.ResumeSessionHome {
-			if continuity, context, err = e.asText(session, len(req.Prompt), ranHead(), lost, newCopy); err != nil {
+			if continuity, context, err = e.asText(session, len(req.Prompt), ranHead(), lost); err != nil {
 				return fail(readFailed(err))
 			}
 		}
 	} else if continuity == ByResume && c.ResumeID != "" && e.cfg.Homes != "" {
 		if _, clean := e.ownHome(session); resumeElsewhere(clean, e.cfg.Personal, req.OwnLogin, c.ResumeOwnLogin) {
-			if continuity, context, err = e.asText(session, len(req.Prompt), ranHead(), lost, newCopy); err != nil {
+			if continuity, context, err = e.asText(session, len(req.Prompt), ranHead(), lost); err != nil {
 				return fail(readFailed(err))
 			}
 		}
@@ -951,7 +924,7 @@ func (e *Engine) next(req Request) (*Turn, error) {
 			}
 		}
 		if c.ResumeID == "" || used {
-			if continuity, context, err = e.asText(session, len(req.Prompt), ranHead(), lost, newCopy); err != nil {
+			if continuity, context, err = e.asText(session, len(req.Prompt), ranHead(), lost); err != nil {
 				return fail(readFailed(err))
 			}
 		}
@@ -962,17 +935,12 @@ func (e *Engine) next(req Request) (*Turn, error) {
 		return fail(refuse(http.StatusBadRequest, "folder is not this session's folder "+strconv.Quote(c.Folder)+
 			"; leave folder out to use the session's"))
 	}
-	t := turn{next: true, harness: agent, folder: c.Folder, folderRef: c.FolderRef, workspace: req.Workspace, copy: req.Copy, walled: req.Copy || req.Boxed, boxedScratch: req.BoxedScratch, scratch: req.Scratch, wallNoSockets: req.WallNoSockets, cache: req.Cache, temp: req.Temp, session: session, id: req.Turn, resumeID: c.ResumeID, replayFrom: from,
+	t := turn{next: true, harness: agent, folder: c.Folder, folderRef: c.FolderRef, workspace: req.Workspace, walled: req.Boxed, boxedScratch: req.BoxedScratch, scratch: req.Scratch, wallNoSockets: req.WallNoSockets, cache: req.Cache, session: session, id: req.Turn, resumeID: c.ResumeID, replayFrom: from,
 		recoveredFrom: recovered, recoveredWhy: recoveredWhy, continuity: continuity, model: model,
 		prompt: req.Prompt, context: context, key: req.IdempotencyKey,
 		agentID: agentID, agentName: req.AgentName, agentDescription: req.AgentDescription, install: req.Install, agentHome: req.AgentHome, access: access, keyEnv: keyEnv, origin: req.Origin, askedApart: req.AskedApart, note: req.Note, root: req.Root, depth: req.Depth,
 		token: req.Token, apiURL: req.APIURL, standIn: req.StandIn, ownLogin: req.OwnLogin, signin: req.Signin, recorded: req.Recorded, toolNames: req.ToolNames,
 		settings: req.Settings, rulesErr: req.RulesError}
-	// The earlier turns as text say it themselves (headNow), and a turn
-	// with no model has no one to tell.
-	if continuity != ByTranscript && continuity != ByNone {
-		t.newCopy = newCopy
-	}
 	if said && continuity == ByTranscript {
 		t.missing, t.missingWhy = lostTurn, lostWhy
 	}
@@ -993,14 +961,11 @@ func (e *Engine) next(req Request) (*Turn, error) {
 // when no earlier turn fits beside its prompt; with no room for that
 // either, it does not start (Codex review, 2026-12-14: a prompt near
 // MaxPrompt dropped both the notice and history.missing).
-// newCopy, when set, is told in head, in place of where the files are
-// (headNow).
-func (e *Engine) asText(session string, promptLen int, head string, lost bool, newCopy string) (continuity, context string, err error) {
+func (e *Engine) asText(session string, promptLen int, head string, lost bool) (continuity, context string, err error) {
 	turns, err := e.cfg.History.Transcript(session)
 	if err != nil {
 		return "", "", err
 	}
-	head = headNow(head, newCopy, turns)
 	context = e.transcript(turns, promptLen, head)
 	if context == "" && lost {
 		context = head + transcriptNoneFit + transcriptFoot
@@ -1084,13 +1049,11 @@ type turn struct {
 	rulesErr                 *settings.Error          // or why it has none
 	harness, folder, session string
 	workspace                string // the workspace the turn runs in; stored on turn.started
-	copy                     bool   // the folder is a copy (Copy mode)
 	scratch                  string // the session whose scratch the folder is (Request.Scratch)
-	walled                   bool   // every process of it runs in a wall (Config.Wall): copy, or Request.Boxed
+	walled                   bool   // every process of it runs in a wall (Config.Wall, Request.Boxed)
 	boxedScratch             string // the folder of scratches, for a turn in a boxed scratch (Request.BoxedScratch)
 	wallNoSockets            bool   // its wall closes Unix sockets (Request.WallNoSockets)
 	cache                    string // its agent's cache folder (Request.Cache)
-	temp                     string // Copy mode: the workspace's folder of session state folders (Request.Temp)
 	folderRef                string // the person's folder, by its reference
 	id                       string // the turn id
 	resumeID                 string // a next turn by resume: the conversation it continues; empty for a first
@@ -1111,7 +1074,6 @@ type turn struct {
 	keyEnv                   string      // for openrouter: the name of the key's variable
 	origin                   *event.Origin
 	askedApart               bool
-	newCopy                  string            // what the turn is told of its new or reset copy (newCopyOf), or ""
 	note                     func(text string) // Request.Note
 	missing, missingWhy      string            // the earlier turn whose history it lacks, and why (history.missing)
 	root                     string            // the request tree's root session; "" for this one
@@ -1153,7 +1115,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 	}
 	started := false
 	// stateGoes: the harness's session state goes with the turn's temp folder.
-	stateGoes := t.walled && !t.copy && sessionState(t.harness)
+	stateGoes := t.walled && sessionState(t.harness)
 	defer func() {
 		if !started {
 			e.replaced.clear(t.session, t.id)
@@ -1331,9 +1293,6 @@ func (e *Engine) start(t turn) (*Turn, error) {
 		}
 		turnTemp = tmp
 		turnTempMade()
-		if !t.copy {
-			t.temp = filepath.Join(tmp.path, "state")
-		}
 	}
 	if t.agentHome && !noModel {
 		set := e.setUpAgentHome(t.agentID, h, cmd.Env, t.ownLogin, perm.HomeFiles)
@@ -1385,37 +1344,31 @@ func (e *Engine) start(t turn) (*Turn, error) {
 	// turn's own temp folder, else the runner's ToolsFiles.
 	toolsAt := toolsPlace{base: e.cfg.ToolsFiles}
 	toolsURL := strings.TrimSuffix(apiURL, "/") + ToolPath
-	// The turn is told the mode of the workspace it runs in, from its wall,
-	// not its agent's saved mode: a Direct agent asked from a Copy session
-	// runs in the asker's copy. A session's workspace never changes, so
-	// neither does the text. Whether it may apply, the guide says. A turn in
-	// scratch has no folder of the person's, so none is named.
-	mode, place := settings.ModeDirect, t.folder
-	switch {
-	case t.scratch != "":
+	// The turn is told where it works. A session's workspace never changes, so
+	// neither does the text. A turn in scratch has no folder of the person's, so
+	// none is named.
+	place := t.folder
+	if t.scratch != "" {
 		place = ""
-	case t.copy:
-		mode = settings.ModeCopy
 	}
 	runnerName := e.runnerName()
 	// Its saved agent's name and role come first, then the turn's own facts.
-	hint := joinText(agentText(t.agentName, t.agentDescription), turnText(t.session, placeText(mode, place, runnerName), tools))
+	hint := joinText(agentText(t.agentName, t.agentDescription), turnText(t.session, placeText(place, runnerName), tools))
 	// Every walled turn is told where its scratch files go: the shared /tmp
 	// is not writable in the wall, and its own temp folder is.
 	if t.walled {
 		hint = joinText(hint, WallScratchLine)
 	}
 	hint = contextText(hint)
-	// The folder's AGENTS.md, then the instructions, then who asked and that
-	// the copy is a new one: the same for every harness, each once, and each a
-	// notice of its own.
+	// The folder's AGENTS.md, then the instructions, then who asked: the same for
+	// every harness, each once, and each a notice of its own.
 	doc, why := folderDoc(h, t.folder)
 	if why != "" {
 		e.cfg.Logf("run.doc session=%s turn=%s left_out=%s", t.session, t.id, why)
 	}
 	doc = contextText(doc)
-	askText, copyText := contextText(joinText(stepLine(t.origin), askedLine(asked, tools, t.askedApart, t.scratch != "" && t.scratch != t.session, t.scratch != "" && t.scratch == t.session))), contextText(t.newCopy)
-	// Both change from turn to turn, so they go after the history: notes
+	askText := contextText(joinText(stepLine(t.origin), askedLine(asked, tools, t.askedApart, t.scratch != "" && t.scratch != t.session, t.scratch != "" && t.scratch == t.session)))
+	// It changes from turn to turn, so it goes after the history: a note
 	// the turn's first model call carries (notes), where own replay
 	// keeps it at its place for the rest of the turn and in the session's
 	// next turns' history. In the system prompt it changed the start of
@@ -1423,19 +1376,13 @@ func (e *Engine) start(t turn) (*Turn, error) {
 	// (2026-12-14). A harness own replay does not serve keeps it in its
 	// instructions: nothing there carries a note.
 	var notes []string
-	if t.note != nil && e.Continuity(t.harness) == ByReplay && replayLayout(t.harness, t.access) {
-		for _, text := range []string{askText, copyText} {
-			if text != "" {
-				notes = append(notes, text)
-			}
-		}
-		askText, copyText = "", ""
+	if askText != "" && t.note != nil && e.Continuity(t.harness) == ByReplay && replayLayout(t.harness, t.access) {
+		notes, askText = append(notes, askText), ""
 	}
 	// A note is recorded where a call carries it (context.added, kind note),
-	// so the turn's start records these only when its instructions hold
-	// them.
-	added := addedContext(doc, hint, askText, copyText)
-	hint = joinText(doc, hint, askText, copyText)
+	// so the turn's start records it only when its instructions hold it.
+	added := addedContext(doc, hint, askText)
+	hint = joinText(doc, hint, askText)
 	// With the tool server, on every turn, the gateway refuses a call of a
 	// tool, or a mode of one, an AgentBus tool replaces, and names the
 	// replacement (Info.Replacements; Args hides the whole tools).
@@ -1445,15 +1392,6 @@ func (e *Engine) start(t turn) (*Turn, error) {
 	if hint != "" {
 		if why := h.OwnInstructions(cmd.Env, t.folder); why != "" {
 			hint, added = "", nil
-			// A harness with no place for instructions is told of its new
-			// copy before its prompt, as it is given the earlier turns, and
-			// its turn.started keeps the words in context. It is in the
-			// brackets of the earlier turns' heads (transcript.go), not a
-			// notice: a notice runs to its text's end, and here the
-			// person's own message follows in the same text.
-			if copyText != "" {
-				t.context = "[AgentBus: " + t.newCopy + "]\n\n" + t.context
-			}
 			e.cfg.Logf("run.hint session=%s turn=%s left_out=%s", t.session, t.id, why)
 		}
 	}
@@ -1505,20 +1443,15 @@ func (e *Engine) start(t turn) (*Turn, error) {
 		if len(e.cfg.WallPath) > 0 {
 			cmd.Env = setEnv(cmd.Env, []string{"PATH=" + wallPath(e.cfg.WallPath, envValue(cmd.Env, "PATH"))})
 		}
-		// A harness whose state folders hold no login or config keeps them
-		// in a folder of the session's own, in its workspace's temps (t.temp),
-		// which Close removes (harness.StateDir.Session). It outlives the
-		// turn: the session's next turn reads it. The runner makes only that
-		// folder, in a place the turn cannot write, so no link a turn left
-		// can lead it out; the tool makes what is below.
-		stateDir := ""
-		if env := harness.SessionStateEnv(h.Info(), filepath.Join(t.temp, t.session+sessionStateSuffix)); len(env) > 0 {
-			stateDir = filepath.Join(t.temp, t.session+sessionStateSuffix)
-			if t.temp == "" {
-				e.cfg.Logf("run.refused agent=%s reason=state_folder", t.harness)
-				return nil, refuse(http.StatusInternalServerError, noStateFolder)
-			}
-			if err := os.MkdirAll(t.temp, 0o700); err != nil {
+		// A harness whose state folders hold no login or config keeps them in
+		// the turn's own temp folder (harness.StateDir.Session), which goes when
+		// the turn ends. The runner makes only that folder, in a place the turn
+		// cannot write, so no link a turn left can lead it out; the tool makes
+		// what is below.
+		stateDir, stateIn := "", filepath.Join(tmp, "state")
+		if env := harness.SessionStateEnv(h.Info(), filepath.Join(stateIn, t.session+sessionStateSuffix)); len(env) > 0 {
+			stateDir = filepath.Join(stateIn, t.session+sessionStateSuffix)
+			if err := os.MkdirAll(stateIn, 0o700); err != nil {
 				e.cfg.Logf("run.refused agent=%s reason=state_folder", t.harness)
 				return nil, refuse(http.StatusInternalServerError, noStateFolder)
 			}
@@ -2373,51 +2306,6 @@ func askedLine(asked *event.Origin, tools, apart, sameScratch, ownScratch bool) 
 		"To read what that turn did, its edits and commands with what they answered, use:\n" + did +
 		"\nMore of it is there once that turn's state is no longer running. " +
 		"That session's earlier turns: " + list
-}
-
-// newCopyOf is what the turn of req, in the session c continues, is told of
-// its copy: that it is a new one (newCopyLine), that a discard reset it
-// (copyResetLine), or both in one text. "" when there is nothing to tell.
-func newCopyOf(req Request, c store.Continuation) string {
-	switch {
-	case !req.Copy:
-		return ""
-	case c.CopyReplaced:
-		return newCopyLine(req.CopyOfWork, c.CopyReset)
-	case c.CopyReset:
-		return copyResetLine
-	}
-	return ""
-}
-
-// copyResetLine tells a turn that a discard reset the copy its session works
-// in (store.Continuation.CopyReset). A discard is of the whole copy, never of
-// some files, but it goes back to the last applied state, and it leaves the
-// files git ignores (isolation's resetTo), so it claims neither gone.
-const copyResetLine = "Your working folder was reset after some or all of the earlier turns. Changes made in it before that and not applied were dropped, " +
-	"even where the conversation shows them. Of those, only files git ignores may still be there. " +
-	"Look at the files before you rely on them or say what is there."
-
-// newCopyLine tells a turn that the copy its session's earlier turns worked
-// in was removed and it runs in a new one (store.Continuation.CopyReplaced):
-// its history still shows files that may be gone. The new copy is of the
-// person's folder, or ofWork, of the other workspace's work the first copy was
-// made from too. Another session of the workspace may have worked in it since,
-// so it does not say the copy is unchanged. The earlier turns may be another
-// agent's, or a command's, so it does not call them the agent's own. A command
-// may have run in the new copy already, so what is gone is the removed copy's
-// work; reset, a discard dropped that command's work too.
-func newCopyLine(ofWork, reset bool) string {
-	from, lost, then := "the person's folder", " and not applied to that folder", ""
-	if ofWork {
-		from, lost = "the work this session first started from", ""
-	}
-	if reset {
-		then = "The new copy was then reset too: changes made in it before that and not applied were dropped. "
-	}
-	return "Your working folder is a new copy, made from " + from + ". The copy earlier turns worked in was removed. " +
-		"Work done in that copy" + lost + " is not in the new one, even where the conversation shows it. " + then +
-		"Look at the files before you rely on them or say what is there."
 }
 
 // ToolPath is control's tool server, under a turn's API address: the API as

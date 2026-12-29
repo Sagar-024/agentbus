@@ -18,7 +18,6 @@ import (
 
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/redact"
-	"github.com/staysup/agentbus/workspace"
 )
 
 // kept is one attempt's end as kept on disk: what finish needs to send it.
@@ -27,16 +26,14 @@ import (
 type kept struct {
 	Job     queue.Job            `json:"job"`
 	Attempt queue.Attempt        `json:"attempt"`
-	Finish  queue.Finish         `json:"finish"` // before the changes are added
+	Finish  queue.Finish         `json:"finish"`
 	Events  []queue.AttemptEvent `json:"events,omitempty"`
 	Next    int64                `json:"next"`
-	// Space is the copy's id, when the job ran in one; Changes what it
-	// changed there (localChanges).
-	Space     string             `json:"space,omitempty"`
-	Changes   *workspace.Changes `json:"changes,omitempty"`
-	ChangesOK bool               `json:"changes_ok,omitempty"`
-	Workspace *queue.Workspace   `json:"workspace,omitempty"`
-	Session   string             `json:"session,omitempty"`
+	// Space is the copy's id, of an end a runner before 0.7.7 kept of a turn in
+	// one (keptOfCopy).
+	Space     string           `json:"space,omitempty"`
+	Workspace *queue.Workspace `json:"workspace,omitempty"`
+	Session   string           `json:"session,omitempty"`
 }
 
 func (r *Runner) keptPath(attemptID string) string {
@@ -50,11 +47,8 @@ func (r *Runner) keep(at *attempt, f queue.Finish) {
 	}
 	at.mu.Lock()
 	k := kept{Job: at.job, Attempt: at.a, Finish: f, Events: append([]queue.AttemptEvent(nil), at.pending...), Next: at.next,
-		Changes: at.endChanges, ChangesOK: at.endOK, Workspace: at.ws, Session: at.session}
+		Workspace: at.ws, Session: at.session}
 	at.mu.Unlock()
-	if at.space != nil {
-		k.Space = at.space.ID
-	}
 	b, err := json.Marshal(k)
 	if err == nil {
 		// Hide every credential the runner handled and AgentBus's own key

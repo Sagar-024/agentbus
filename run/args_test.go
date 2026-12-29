@@ -8,7 +8,6 @@ import (
 
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/harness"
-	"github.com/staysup/agentbus/settings"
 )
 
 func TestIDScanner(t *testing.T) {
@@ -53,7 +52,7 @@ func TestIDScanner(t *testing.T) {
 // It names the session and where the turn works, and points to the tools and
 // the guide for the rest.
 func TestTurnText(t *testing.T) {
-	place := placeText(settings.ModeCopy, "/copies/ws_1", "mac")
+	place := placeText("/w/site", "mac")
 	got := turnText("abc", place, true)
 	want := "You run in AgentBus, in session abc. " + place + "\n" + toolsText
 	if got != want {
@@ -83,20 +82,18 @@ func TestTurnText(t *testing.T) {
 // offers applying or says the turn cannot.
 func TestTurnTextSaysWhereItWorks(t *testing.T) {
 	for _, tc := range []struct {
-		name, mode, folder, runner string
-		say, deny                  []string
+		name, folder, runner string
+		say, deny            []string
 	}{
-		{"a folder", settings.ModeDirect, "/w/site", "mac", []string{"Your working folder is /w/site on the runner mac.", "your edits land there at once"},
+		{"a folder", "/w/site", "mac", []string{"Your working folder is /w/site on the runner mac.", "your edits land there at once"},
 			[]string{"copy", "Copy", "applied", "no working folder", "Your mode"}},
-		{"a runner with no name", settings.ModeDirect, "/w/site", "", []string{"Your working folder is /w/site. "},
+		{"a runner with no name", "/w/site", "", []string{"Your working folder is /w/site. "},
 			[]string{"runner", "copy", "Copy"}},
-		{"no folder", settings.ModeDirect, "", "vm", []string{"You have no working folder of the person's.", "the session's scratch folder on the runner vm, your current folder"},
+		{"no folder", "", "vm", []string{"You have no working folder of the person's.", "the session's scratch folder on the runner vm, your current folder"},
 			[]string{"copy", "Copy", "the person's own", "land there"}},
-		{"a copy", settings.ModeCopy, "/copies/ws_1", "mac", []string{"Your mode is Copy", "your own copy of the person's folder", "only when applied"},
-			[]string{"Direct", "at once", "/copies"}},
 	} {
 		for _, tools := range []bool{true, false} {
-			got := turnText("abc", placeText(tc.mode, tc.folder, tc.runner), tools)
+			got := turnText("abc", placeText(tc.folder, tc.runner), tools)
 			for _, s := range tc.say {
 				if !strings.Contains(got, s) {
 					t.Errorf("%s, tools %v: lacks %q:\n%s", tc.name, tools, s, got)

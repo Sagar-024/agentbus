@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/staysup/agentbus/blobs"
 	"github.com/staysup/agentbus/connector"
 
 	"github.com/staysup/agentbus/event"
@@ -132,14 +131,10 @@ func stackEnv(t *testing.T, s stack) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bs, err := blobs.Open(filepath.Join(dir, "blobs"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	// New work wakes a waiting take and cleanup cancels it. Keep the normal
 	// long poll so idle lanes don't reopen their requests every half second.
 	js, err := jobs.New(jobs.Config{Queue: q, TurnKeys: jobs.TurnKeysOf(token), EnrollToken: enrollTok, Heartbeat: 50 * time.Millisecond,
-		Blobs: bs, Record: st, Settings: cfgStore})
+		Record: st, Settings: cfgStore})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,13 +157,11 @@ func stackEnv(t *testing.T, s stack) *env {
 	}
 	srv.Start()
 	ctx, cancel := context.WithCancel(context.Background())
-	// As in agentbus up: one runner holds the folders, sharing the blob
-	// store on disk.
-	conn := &connector.Connector{Folders: fr, Store: bs, State: filepath.Join(dir, "connector")}
+	// As in agentbus up: one runner holds the folders.
 	rn, err := runner.Enroll(ctx, runner.Config{Queue: base, EnrollToken: enrollTok, Name: "test",
 		Engine: eng, Store: st, Workdir: filepath.Join(dir, "sessions"), Scratch: filepath.Join(dir, "scratch"), Settings: cfgStore, Logf: t.Logf, Folders: fr,
-		FolderSide: connector.Jobs{Connector: conn}, Lender: conn, Blobs: bs, BlobSink: bs,
-		Wall: func(context.Context) wall.Result { return wall.Result{Version: wall.Version, Levels: wall.Levels} }})
+		FolderSide: connector.Jobs{Connector: &connector.Connector{Folders: fr}},
+		Wall:       func(context.Context) wall.Result { return wall.Result{Version: wall.Version, Levels: wall.Levels} }})
 	if err != nil {
 		t.Fatal(err)
 	}

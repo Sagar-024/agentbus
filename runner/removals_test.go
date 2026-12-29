@@ -78,7 +78,7 @@ func TestArchiveRemovesTheHomeAndLeavesTheCopy(t *testing.T) {
 	f, ok := r.removeWork(context.Background(), tried(r, archiveJob(9)))
 	res := resultOf(t, f)
 	got := res.Removed
-	if !ok || f.Status != queue.Finished || got == nil || !got.Home || got.HomeBytes == 0 || got.Copy || got.CopyBytes != 0 || res.CopyGone {
+	if !ok || f.Status != queue.Finished || got == nil || !got.Home || got.HomeBytes == 0 || got.Copy || got.CopyBytes != 0 {
 		t.Fatalf("the removal ended %+v %+v", f, got)
 	}
 	if isThere(home) {

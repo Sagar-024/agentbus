@@ -420,7 +420,7 @@ func TestSessionRunsOnItsFolderMachine(t *testing.T) {
 	if n := countFiles(t, newCopies(homeA)); n != 0 {
 		t.Errorf("%d files of copies on machine A", n)
 	}
-	for _, dir := range []string{newCopies(homeB), sessionHomesIn(workOf(homeB)), filepath.Join(stateOf(homeB), cacheDir)} {
+	for _, dir := range []string{newCopies(homeB), sessionHomesIn(workOf(homeB)), filepath.Join(stateOf(homeB), "blob-cache")} {
 		if n := countFiles(t, dir); n != 0 {
 			t.Errorf("machine B holds %d files in %s", n, dir)
 		}

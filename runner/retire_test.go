@@ -138,7 +138,7 @@ func TestRetiringRunnerSendsAnUnansweredStartAgain(t *testing.T) {
 // before, so it leaves.
 func TestRetiringRunnerDeliversItsTurnsEnd(t *testing.T) {
 	for _, giveUp := range []bool{false, true} {
-		control := &flaky{oneCallFails: newOneCallFails("/finish"), first: 2 * stopTries}
+		control := &flaky{oneCallFails: newOneCallFails("/finish"), first: stopTries + 2} // past stopTries, within a lease of tries
 		r, at := endWorld(t, control)
 		r.lease = 30 * time.Second
 		r.cfg.Retire = closed()

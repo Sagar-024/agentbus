@@ -517,18 +517,16 @@ func (r *Runner) folderPath(path, ref, machine string) (string, bool) {
 }
 
 // useFolders stamps each folder of this machine that job works in as used
-// now (folders.Use), so a folder in use stays listed: a turn, which makes or
-// opens its copy, an apply and its preview, an update and a command. A
-// folder job registers its folder, which stamps it; a close or a discard
-// ends work, and a home files job reads the machine's home, so neither is a
-// use.
+// now (folders.Use), so a folder in use stays listed: a turn and a command. A
+// folder job registers its folder, which stamps it, and a home files job reads
+// the machine's home, so neither is a use.
 func (r *Runner) useFolders(job queue.Job) {
 	f := r.cfg.Folders
 	if f == nil || job.Spec.Machine != f.Machine() {
 		return
 	}
 	switch job.Kind {
-	case queue.KindTurn, queue.KindApply, queue.KindPreview, queue.KindUpdate, queue.KindExec:
+	case queue.KindTurn, queue.KindExec:
 	default:
 		return
 	}

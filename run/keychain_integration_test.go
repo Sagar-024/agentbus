@@ -82,7 +82,7 @@ func TestRealSrtWalledHomeReachesTheLoginKeychain(t *testing.T) {
 		}
 	})
 	folder := realDir(t)
-	turn, err := e.Start(Request{Harness: "agy", Folder: folder, Copy: true, Temp: realDir(t), Prompt: "hi", OwnLogin: true})
+	turn, err := e.Start(Request{Harness: "agy", Folder: folder, Boxed: true, Prompt: "hi", OwnLogin: true})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}

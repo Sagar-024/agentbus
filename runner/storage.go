@@ -123,7 +123,7 @@ func (m *meter) jobBegan(t touch) {
 }
 
 // jobEnded lets go of what t names, marks it for the next walk, and asks
-// for a walk now, so a close or a turn shows in the report without waiting
+// for a walk now, so a removal or a turn shows in the report without waiting
 // for the next interval.
 func (m *meter) jobEnded(t touch) {
 	m.mu.Lock()

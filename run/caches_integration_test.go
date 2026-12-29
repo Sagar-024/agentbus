@@ -49,8 +49,8 @@ func TestTurnsOfOneAgentStartAtOnce(t *testing.T) {
 		cache := filepath.Join(realDir(t), "caches", "key_a")
 		const n = 8
 		errs, ready := make(chan error, n), make(chan struct{})
-		for i := range n {
-			req := Request{Harness: "claude", Folder: realDir(t), Copy: i%2 == 0, Boxed: i%2 != 0, Temp: realDir(t), Cache: cache, Prompt: "hi"}
+		for range n {
+			req := Request{Harness: "claude", Folder: realDir(t), Boxed: true, Cache: cache, Prompt: "hi"}
 			go func() {
 				<-ready
 				turn, err := e.Start(req)
@@ -86,7 +86,7 @@ func TestCopyTurnOwnCache(t *testing.T) {
 	folder := realDir(t)
 	cache := filepath.Join(realDir(t), "state", "cache")
 	e, _ := wallEngine(t, `env > env`, passWall)
-	turn, err := e.Start(Request{Harness: "claude", Folder: folder, Copy: true, Temp: realDir(t), Cache: cache, Prompt: "hi"})
+	turn, err := e.Start(Request{Harness: "claude", Folder: folder, Boxed: true, Cache: cache, Prompt: "hi"})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -145,7 +145,7 @@ echo ok > done`
 	folder := realDir(t)
 	cache := filepath.Join(realDir(t), "state", "cache")
 	e, _ := wallEngine(t, script, passWall)
-	turn, err := e.Start(Request{Harness: "claude", Folder: folder, Copy: true, Temp: realDir(t), Cache: cache, Prompt: "hi"})
+	turn, err := e.Start(Request{Harness: "claude", Folder: folder, Boxed: true, Cache: cache, Prompt: "hi"})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}

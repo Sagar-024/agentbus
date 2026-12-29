@@ -181,35 +181,6 @@ func (e *Engine) agentLabel(id, harnessName, model string) string {
 	return name
 }
 
-// headNow is head with its words on the earlier turns' files true for this
-// turn. news, when set, is what the turn is told of its copy (newCopyOf), and
-// stands in their place. Without it, when the copy some of turns ran in was
-// removed or reset since, as an agent was told on an earlier turn, they say up
-// to which turn, and claim only the files changed after it.
-func headNow(head, news string, turns []store.TranscriptTurn) string {
-	files, unfinished := news, lostUnfinishedGone
-	if news == "" {
-		gone, after := 0, false
-		for i, t := range turns {
-			if !hasWords(t) {
-				continue
-			}
-			if after = !t.CopyGone; t.CopyGone {
-				gone = i + 1
-			}
-		}
-		if gone == 0 {
-			return head
-		}
-		files = "The working folder was removed or reset after turn " + strconv.Itoa(gone) +
-			", so files changed up to then may not be in your current folder, even where the conversation shows them."
-		if after {
-			files, unfinished = files+" Files changed after that turn are.", lostUnfinished
-		}
-	}
-	return strings.NewReplacer(filesHereSwitched, files, filesHereLost, files, filesHere, files, lostUnfinished, unfinished).Replace(head)
-}
-
 // lostHead is transcriptLostHead naming the turn whose history is missing
 // and why, as its record's history.missing does: a turn never runs on a
 // shorter history without saying which part it lacks.

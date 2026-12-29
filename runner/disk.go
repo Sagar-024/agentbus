@@ -16,7 +16,7 @@ package runner
 //     is not rebuildable, and goes by its age alone (lifecycle.go);
 //   - full, under 5% of the disk or 5 GB, whichever is less: as tight, and
 //     its report says taking is false, so control hands it no new turn.
-//     Turns already running carry on, and so does an apply.
+//     Turns already running carry on.
 //
 // An agent's next turn makes its cache again. A copy a release before 0.7.7
 // left, homes, the record,
@@ -290,7 +290,7 @@ func whyOf(d diskReading) string {
 	switch d.state {
 	case queue.DiskFull:
 		return "disk: " + gb(d.free) + " free, under the full mark of " + gb(d.fullMark) +
-			": the runner asks for no new turns and clears what rebuilds itself; running turns and applies carry on"
+			": the runner asks for no new turns and clears what rebuilds itself; running turns carry on"
 	case queue.DiskTight:
 		return "disk: " + gb(d.free) + " free, under the tight mark of " + gb(d.tightMark) +
 			": the runner clears what rebuilds itself and takes turns"

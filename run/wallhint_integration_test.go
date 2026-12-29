@@ -72,8 +72,8 @@ func walledTurnNote(t *testing.T, h string, copy bool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(e.StopAll)
-	folder, temp := realTemp(t), realTemp(t)
-	turn, err := e.Start(Request{Harness: h, Folder: folder, Copy: copy, Temp: temp, Prompt: "hi"})
+	folder := realTemp(t)
+	turn, err := e.Start(Request{Harness: h, Folder: folder, Boxed: copy, Prompt: "hi"})
 	if err != nil {
 		t.Fatalf("copy %v: Start: %v", copy, err)
 	}

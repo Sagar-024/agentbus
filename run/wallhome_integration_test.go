@@ -42,7 +42,7 @@ func TestWalledTurnIsToldWhereScratchGoes(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(e.StopAll)
-		turn, err := e.Start(Request{Harness: "claude", Folder: folder, Copy: copy, Temp: realTemp(t), Prompt: "hi"})
+		turn, err := e.Start(Request{Harness: "claude", Folder: folder, Boxed: copy, Prompt: "hi"})
 		if err != nil {
 			t.Fatalf("copy %v: Start: %v", copy, err)
 		}
@@ -95,7 +95,7 @@ func wallRefusedRecorded(t *testing.T, list []WallRefusal, incomplete bool) []ev
 		t.Fatal(err)
 	}
 	t.Cleanup(e.StopAll)
-	turn, err := e.Start(Request{Harness: "claude", Folder: realTemp(t), Copy: true, Temp: realTemp(t), Prompt: "hi"})
+	turn, err := e.Start(Request{Harness: "claude", Folder: realTemp(t), Boxed: true, Prompt: "hi"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestAgyResumesOnlyFromTheHomeItRanIn(t *testing.T) {
 			}
 			req := Request{Harness: "agy", Folder: folder, Session: session, Made: true, Prompt: "next", OwnLogin: true}
 			if c.nowCopy {
-				req.Copy, req.Temp = true, realTemp(t)
+				req.Boxed = true
 			}
 			turn, err := e.Start(req)
 			argv := lastArgv
@@ -279,7 +279,7 @@ func TestSessionOfAnAgentHomeGoesOnOnceSignedIn(t *testing.T) {
 			h, _ := harness.Get(c.harness)
 			next := func() (*Turn, error) {
 				return e.Start(Request{Harness: c.harness, Folder: folder, Session: session, Made: true, Prompt: "next", OwnLogin: true,
-					AgentHome: true, AgentID: agent, Copy: true, Temp: realTemp(t)})
+					AgentHome: true, AgentID: agent, Boxed: true})
 			}
 			line := harness.HomeLoginLine(h.Info(), filepath.Join(e.cfg.AgentHomes, string(agent)))
 			if _, err := next(); err == nil || !strings.HasSuffix(err.Error(), line) || lastArgv != nil {
@@ -320,7 +320,7 @@ func TestNewAgentHomeFirstTurnRefusedWithTheLine(t *testing.T) {
 			}
 			lastArgv = nil
 			_, err := e.Start(Request{Harness: name, Folder: realTemp(t), NewSession: fmt.Sprintf("s%07d", 31+2*i+j), Prompt: "hi", OwnLogin: true,
-				AgentHome: true, AgentID: agent, Copy: true, Temp: realTemp(t)})
+				AgentHome: true, AgentID: agent, Boxed: true})
 			if signedIn {
 				if got.Level == "" {
 					t.Errorf("a signed-in %s home did not start: %v", name, err)
@@ -364,7 +364,7 @@ func TestAgyHomeLoginNeedsNoKeychain(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := e.Start(Request{Harness: "agy", Folder: realTemp(t), NewSession: "s0000041", Prompt: "hi", OwnLogin: true,
-		AgentHome: true, AgentID: agent, Copy: true, Temp: realTemp(t)})
+		AgentHome: true, AgentID: agent, Boxed: true})
 	if got.Level == "" {
 		t.Fatalf("agy on its home's file login did not start: %v (Keychain asked %v)", err, asked)
 	}

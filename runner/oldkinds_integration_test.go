@@ -3,16 +3,13 @@
 package runner
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/staysup/agentbus/queue"
-	"github.com/staysup/agentbus/workspace"
 )
 
 // TestOldCopyJobsAreRefusedByTheRunner: a control that hands out a job of a
@@ -30,18 +27,8 @@ func TestOldCopyJobsAreRefusedByTheRunner(t *testing.T) {
 	if got.State != queue.Finished {
 		t.Fatalf("the folder's check: %s %s", got.State, got.Result)
 	}
-	put := func(b []byte) string {
-		h := sha256Hex(b)
-		if err := w.r.cfg.BlobSink.Put(context.Background(), h, strings.NewReader(string(b))); err != nil {
-			t.Fatal(err)
-		}
-		return h
-	}
-	body := []byte("never applied\n")
-	cs, _ := json.Marshal(workspace.Changeset{Space: "ws_1", Checkpoint: "t_0",
-		Files: []workspace.FileChange{{Path: "unapplied.txt", Now: &workspace.File{Hash: put(body), Mode: 0o644, Size: int64(len(body))}}}})
-	spec, _ := json.Marshal(map[string]any{"workspace": "ws_1", "folder_ref": result(t, got).FolderRef, "machine": w.r.cfg.Folders.Machine(), "apply_to": put(cs)})
-
+	was := entries(t, folder)
+	spec, _ := json.Marshal(map[string]any{"workspace": "ws_1", "folder_ref": result(t, got).FolderRef, "machine": w.r.cfg.Folders.Machine(), "apply_to": strings.Repeat("a", 64)})
 	db, err := sql.Open("sqlite", w.jobsDB+"?_pragma=busy_timeout(60000)")
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +44,7 @@ func TestOldCopyJobsAreRefusedByTheRunner(t *testing.T) {
 			t.Errorf("%s: %s %s, want it failed with a reason", kind, j.State, j.Result)
 		}
 	}
-	if _, err := os.Lstat(filepath.Join(folder, "unapplied.txt")); !os.IsNotExist(err) {
-		t.Errorf("the person's folder holds the old copy's file (%v)", err)
+	if now := entries(t, folder); !slices.Equal(was, now) {
+		t.Errorf("the person's folder holds %v, was %v", now, was)
 	}
 }

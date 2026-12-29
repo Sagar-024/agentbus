@@ -3,7 +3,6 @@
 package runner
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -19,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/staysup/agentbus/blobs"
 	"github.com/staysup/agentbus/connector"
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/racetest"
@@ -127,28 +125,23 @@ type world struct {
 	skew  atomic.Int64 // added to the queue's clock
 	beats atomic.Int64 // attempt heartbeats control has been sent
 	// takes counts the takes control has been sent; tookAfter is the
-	// highest count a take had when it began, among those answered; and
-	// cleanups counts the takes answered with a cleanup.
-	takes, tookAfter, cleanups atomic.Int64
-	jobsDB                     string // the queue's file
-	q                          *queue.Queue
-	st                         *store.Store
-	eng                        *run.Engine
-	plane                      *httptest.Server
-	cancel                     context.CancelFunc
-	done                       chan struct{}
-	folder                     string // a folder for first jobs
-	log                        string // the fake agent's log
-	r                          *Runner
+	// highest count a take had when it began, among those answered.
+	takes, tookAfter atomic.Int64
+	jobsDB           string // the queue's file
+	q                *queue.Queue
+	st               *store.Store
+	eng              *run.Engine
+	plane            *httptest.Server
+	cancel           context.CancelFunc
+	done             chan struct{}
+	folder           string // a folder for first jobs
+	log              string // the fake agent's log
+	r                *Runner
 	// settings the runner reads for each turn's isolation. Empty dir, so it
 	// answers the default (auto) unless a test writes a policy; a test can
 	// SetPolicy to pin a backend (e.g. copy) before it queues turns.
 	settings *settings.Files
 }
-
-// worldSink is the control plane's blob store as newWorld's runner sees it.
-// A test may set it for its own world, and puts it back.
-var worldSink = func(s *blobs.Store) blobs.Sink { return s }
 
 // worldProbe is the wall probe of newWorld's runner, and worldWalled is told
 // each wall its engine is asked to build. A test may set them for its own
@@ -204,10 +197,6 @@ func newWorld(t *testing.T, capacity int, record ...bool) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bs, err := blobs.Open(filepath.Join(dir, "blobs"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	setDir := filepath.Join(dir, "settings")
 	if err := os.MkdirAll(setDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -223,7 +212,7 @@ func newWorld(t *testing.T, capacity int, record ...bool) *world {
 	// Control reads the same settings as the runner, as in agentbus up: a
 	// turn runs under the rules control pins on its attempt.
 	cfg := jobs.Config{Queue: q, TurnKeys: jobs.TurnKeysOf(mainTok), EnrollToken: enrollTok,
-		Lease: jobs.Lease, Heartbeat: 50 * time.Millisecond, MaxWait: 200 * time.Millisecond, Blobs: bs,
+		Lease: jobs.Lease, Heartbeat: 50 * time.Millisecond, MaxWait: 200 * time.Millisecond,
 		Settings: set, ProbeEvery: worldProbeEvery}
 	if withRecord {
 		cfg.Record = st
@@ -238,12 +227,7 @@ func newWorld(t *testing.T, capacity int, record ...bool) *world {
 			w.beats.Add(1)
 		case r.URL.Path == "/api/v0/runner/take":
 			n := w.takes.Add(1)
-			tee := &teeWriter{ResponseWriter: rw}
-			s.ServeHTTP(tee, r)
-			var tw jobs.TakenWork
-			if json.Unmarshal(tee.body.Bytes(), &tw) == nil && tw.Cleanup != nil {
-				w.cleanups.Add(1)
-			}
+			s.ServeHTTP(rw, r)
 			for cur := w.tookAfter.Load(); n > cur && !w.tookAfter.CompareAndSwap(cur, n); cur = w.tookAfter.Load() {
 			}
 			return
@@ -252,10 +236,9 @@ func newWorld(t *testing.T, capacity int, record ...bool) *world {
 	}))
 	ctx, cancel := context.WithCancel(context.Background())
 	// One runner holds the folders and does their jobs, as on every machine.
-	conn := &connector.Connector{Folders: fr, Store: bs, State: filepath.Join(dir, "connector")}
 	r, err := Enroll(ctx, Config{Queue: plane.URL, EnrollToken: enrollTok, Name: "test",
 		Engine: eng, Store: st, StopWait: 5 * time.Second, Logf: t.Logf, Workdir: filepath.Join(dir, "worktrees"), Folders: fr,
-		FolderSide: connector.Jobs{Connector: conn}, Lender: conn, Blobs: bs, BlobSink: worldSink(bs), Settings: set,
+		FolderSide: connector.Jobs{Connector: &connector.Connector{Folders: fr}}, Settings: set,
 		Wall: func(context.Context) wall.Result { return probe() }})
 	if err != nil {
 		t.Fatal(err)
@@ -290,17 +273,6 @@ func newWorld(t *testing.T, capacity int, record ...bool) *world {
 		t.Cleanup(func() { close(finStop); <-finDone })
 	}
 	return w
-}
-
-// teeWriter keeps a copy of what it writes.
-type teeWriter struct {
-	http.ResponseWriter
-	body bytes.Buffer
-}
-
-func (t *teeWriter) Write(b []byte) (int, error) {
-	t.body.Write(b)
-	return t.ResponseWriter.Write(b)
 }
 
 // tookOnce waits until a take that began after this call has been answered.

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/staysup/agentbus/queue"
 	"os"
 	"path/filepath"
 	"strings"
@@ -449,7 +448,7 @@ func TestApplyRefusesWhatAnUpdateLeft(t *testing.T) {
 	base := map[string]*workspace.File{"a.txt": fileOf("one\n", 0o644), "cache": fileOf("the person's\n", 0o644),
 		"b.txt": fileOf("b\n", 0o644), "gone.txt": fileOf("g\n", 0o644)}
 	const joined = "one\nfrom a command\n"
-	left := []queue.LeftFile{{Path: "cache"}, {Path: "a.txt", Hash: fileOf(joined, 0o644).Hash}, {Path: "b.txt", Hash: "00"}}
+	left := []LeftFile{{Path: "cache"}, {Path: "a.txt", Hash: fileOf(joined, 0o644).Hash}, {Path: "b.txt", Hash: "00"}}
 	// The copy as the update left it: no file at cache, a.txt as joined,
 	// and two edits of the turn's own, one of them a removal.
 	asLeft := putChangeset(t, c, workspace.Changeset{Space: "job_1", Checkpoint: "l", Files: []workspace.FileChange{

@@ -5,20 +5,16 @@ package main
 //	agentbus up      the API, the job queue, the record and the gateway, and
 //	                 a runner as a process of its own that outlives a restart
 //	                 of up (builtin.go): one person on one machine
-//	agentbus server  the API, the job queue, the record, the gateway and the
-//	                 blob store, with no runner: the runners of other
-//	                 machines pull from it
+//	agentbus server  the API, the job queue, the record and the gateway, with no
+//	                 runner: the runners of other machines pull from it
 //	agentbus runner  the one program of a machine that is not control: it
-//	                 holds the machine's folders, makes each session's copy
-//	                 from its folder, runs its turns, and applies changes
-//	                 back into the folder
+//	                 holds the machine's folders and runs its turns
 //
 // agentbus connector, a machine's folders as a program of their own, was
 // retired in 0.5: it now says what to run instead (connectorRetired).
 //
 // Every runner, the built-in one of up too, talks to its queue through the
-// runner protocol over HTTP. File data goes through the server's blob store,
-// and each runner keeps its own (blob-cache/) and sends what control lacks.
+// runner protocol over HTTP.
 
 import (
 	"flag"
@@ -262,7 +258,7 @@ func connectorRetired(args []string) string {
 		}
 		line += " " + a
 	}
-	return "agentbus connector was retired in 0.5: one program, agentbus runner, runs on each machine, holds its folders, runs their sessions and applies their changes.\n" +
+	return "agentbus connector was retired in 0.5: one program, agentbus runner, runs on each machine, holds its folders and runs their sessions.\n" +
 		"Run instead:\n\n    " + line + "\n\n" +
 		"The runner keeps everything in a folder of its own, ~/.local/share/agentbus-runner or AGENTBUS_RUNNER_HOME, and starts there as a new machine. " +
 		"The runner also runs the agents of every session in this machine's folders, so the agents' programs must be installed here. " +

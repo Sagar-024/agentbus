@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/staysup/agentbus/folders"
 	"github.com/staysup/agentbus/queue"
@@ -36,6 +37,7 @@ func TestNothingRunsForACopy(t *testing.T) {
 		return s
 	}
 	isolate := with(func(s *queue.Spec) { s.Isolate = true })
+	closed := time.Now()
 	row := func(kind string) *queue.Workspace { return &queue.Workspace{Kind: kind, Space: ws} }
 	for _, c := range []struct {
 		name   string
@@ -51,7 +53,7 @@ func TestNothingRunsForACopy(t *testing.T) {
 		{name: "a copy's row alone", spec: spec, w: row(queue.WorkspaceCopy), onDisk: true},
 		{name: "a worktree's row alone", spec: spec, w: row(queue.WorkspaceWorktree), onDisk: true},
 		{name: "both, the copy gone from the disk", spec: isolate, w: row(queue.WorkspaceCopy)},
-		{name: "both, the copy closed", spec: isolate, w: &queue.Workspace{Kind: queue.WorkspaceCopy, Space: ws, CopyClosed: true}, onDisk: true},
+		{name: "both, the copy closed", spec: isolate, w: &queue.Workspace{Kind: queue.WorkspaceCopy, Space: ws, Closed: &closed}, onDisk: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			workdir := filepath.Join(t.TempDir(), "copies")

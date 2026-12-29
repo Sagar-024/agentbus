@@ -78,9 +78,6 @@ func recorded(want string) string { return redact.String(want) }
 func endedTurn(t *testing.T, e *Engine, st *store.Store, req Request) store.Turn {
 	t.Helper()
 	req.Harness, req.Folder, req.Prompt = "claude", realDir(t), "hi"
-	if req.Copy {
-		req.Temp = realDir(t)
-	}
 	turn, err := e.Start(req)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -105,7 +102,7 @@ func TestBoxedTurnWhoseSignInRanOutSaysWhatToDo(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e, st := signInEngine(t, expiredClaude, c.machine, passWall, nil)
-			got := endedTurn(t, e, st, Request{Copy: true, OwnLogin: true})
+			got := endedTurn(t, e, st, Request{Boxed: true, OwnLogin: true})
 			want := recorded(c.want)
 			if got.State != store.RunFailed || got.Error != want {
 				t.Fatalf("state %s, error\n%q\nwant\n%q", got.State, got.Error, want)
@@ -129,7 +126,7 @@ func TestHomeLoginTurnWhoseSignInRanOutSaysSignedOut(t *testing.T) {
 	for _, boxed := range []bool{true, false} {
 		e, st := signInEngine(t, expiredClaude, "build-box", passWall, nil)
 		home := signedInHome(t, e, agent)
-		got := endedTurn(t, e, st, Request{Copy: boxed, OwnLogin: true, AgentHome: true, AgentID: agent})
+		got := endedTurn(t, e, st, Request{Boxed: boxed, OwnLogin: true, AgentHome: true, AgentID: agent})
 		want := recorded("Claude Code is signed out in this agent's own home on build-box. Sign it in again, or, to use your own login there, create another agent with home person and start a new session with it." +
 			" If you have just signed it in, send again in a minute. To sign it in, run this on build-box as you: " + harness.HomeLoginLine(claude.Info(), home))
 		if got.State != store.RunFailed || got.Error != want {
@@ -149,7 +146,7 @@ func TestOtherTurnWhoseSignInRanOutShowsTheVendorsLine(t *testing.T) {
 		req  Request
 	}{
 		{"no box, own login", Request{OwnLogin: true}},
-		{"boxed, a key", Request{Copy: true, Access: "api", StandIn: "abs_standin"}},
+		{"boxed, a key", Request{Boxed: true, Access: "api", StandIn: "abs_standin"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e, st := signInEngine(t, expiredClaude, "build-box", passWall, nil)
@@ -188,7 +185,7 @@ func TestGuardHomeLoginRenewsInARealWall(t *testing.T) {
 	e, st := signInEngine(t, script, "build-box", build, env)
 	home := signedInHome(t, e, agent)
 	folder := realDir(t)
-	turn, err := e.Start(Request{Harness: "claude", Folder: folder, Prompt: "hi", Copy: true, Temp: realDir(t),
+	turn, err := e.Start(Request{Harness: "claude", Folder: folder, Prompt: "hi", Boxed: true,
 		OwnLogin: true, AgentHome: true, AgentID: agent})
 	if err != nil {
 		t.Fatalf("Start: %v", err)

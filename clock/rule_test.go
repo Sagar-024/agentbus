@@ -79,7 +79,6 @@ var clockAllowed = map[string]int{
 	"runner/record.go":           1,  // the live report's pace
 	"runner/runner.go":           12, // the long-poll client, jobs.MaxWait + 15 s (a guess), the one client of every call; a lease renewal's limit, a third of the lease (real); retry times; heartbeat pace; turn time limit and stop graces (real)
 	"runner/notes.go":            1,  // the ask wait (real)
-	"runner/turnupdate.go":       1,  // the ask wait, 2 s (real)
 	"run/command.go":             3,  // the command's time limit; the wait for its output until its end's deadline (real)
 	"run/proctree.go":            4,  // the process poll (a pace); every end's deadline and the wait for it (real)
 	"run/ending.go":              4,  // the wait for an end's deadline, and for its listings after it (real)
