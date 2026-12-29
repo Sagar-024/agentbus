@@ -1,13 +1,8 @@
 package queue
 
 // The shape of control's data: one row of meta, written as the file is made. A
-// file of another shape is not read. A program the person runs once gives a
-// file of 0.7.4 or 0.7.5, which have one shape, this one (tools/upgrade076). An
-// older file is of 0.7.3, or, with no such row, from before it.
-//
-// What changed in 0.7.6 is what the rows mean, not the tables: a harness
-// that turns named by itself is no agent, and a command acts with its caller's
-// key.
+// file of another shape is not read, and nothing here upgrades one: the release
+// a shape came with ships the program that does.
 
 import (
 	"database/sql"
@@ -16,18 +11,14 @@ import (
 )
 
 // ShapeKey and Shape are the row of meta that says a jobs.db has this shape.
-// ShapeBefore is the one the upgrade program takes.
 const (
-	ShapeKey    = "shape"
-	Shape       = "0.7.6"
-	ShapeBefore = "0.7.4"
+	ShapeKey = "shape"
+	Shape    = "0.7.6"
 )
 
 var (
-	// ErrNotUpgraded: the file is of ShapeBefore.
-	ErrNotUpgraded = errors.New("queue: the data is of " + ShapeBefore)
-	// ErrTooOld: the file is from before ShapeBefore.
-	ErrTooOld = errors.New("queue: the data is from before " + ShapeBefore)
+	// ErrTooOld: the file is from before Shape.
+	ErrTooOld = errors.New("queue: the data is from before " + Shape)
 	// ErrOtherShape: the file names a shape this build does not know, such as
 	// a later release's.
 	ErrOtherShape = errors.New("queue: the data is of a release this one does not know")
@@ -63,9 +54,7 @@ func shapeOf(db rowReader) (empty bool, err error) {
 	switch v {
 	case Shape:
 		return false, nil
-	case ShapeBefore:
-		return false, ErrNotUpgraded
-	case "", "0.7.3":
+	case "", "0.7.3", "0.7.4":
 		return false, ErrTooOld
 	}
 	return false, ErrOtherShape

@@ -263,8 +263,8 @@ once.
 
 ## Upgrading
 
-Install again the way you installed, then restart `agentbus up`. From 0.7.4 or 0.7.5, read the
-next paragraphs first:
+Install again the way you installed, then restart `agentbus up`. From before 0.7.6, read below
+first:
 
 - **Install script:** run the same `curl ... | sh` line. It replaces the binary.
 - **Homebrew:** `brew upgrade staysup/tap/agentbus`.
@@ -273,16 +273,13 @@ Your sessions and settings stay as they are. If you run runners on other
 machines, upgrade them too: from 0.7.6, control gives no work to a runner of an
 older release, and the machine's row says so.
 
-From 0.7.4 or 0.7.5: let all turns, commands and updates end, or stop them. Stop agentbus,
-install, and run `upgrade076 ~/.local/share/agentbus` (or your `AGENTBUS_HOME`) once, then start
-again. It copies your jobs database first and prints the copy's name, which is the way back. A turn
-that named a tool by itself, such as `claude`, now needs an agent of that name: use yours, or add
-the package. The program says which names you used. When something is in the way it stops, changes
-nothing and says what to do. Read what it prints: it may name workspaces to look at before you apply
-anything there. The [release notes](release-notes/v0.7.6.md) have each step, and how to go back.
+From before 0.7.6: install 0.7.6 first, with its own install script, and run its upgrade program,
+`upgrade076`, on your data folder. This release refuses an older folder and changes nothing in it.
+The [release notes](release-notes/v0.7.6.md) have each step, and how to go back.
 
-From 0.7.3: install 0.7.5 first and run its `upgrade074` on the folder, then
-upgrade from 0.7.5. From before 0.7.3: start with 0.7.3 and its `upgrade073`.
+```sh
+curl -fsSL https://raw.githubusercontent.com/staysup/agentbus/v0.7.6/install.sh | AGENTBUS_VERSION=0.7.6 sh
+```
 
 From before 0.7.1: each runner keeps its own folder, `~/.local/share/agentbus-runner` (or
 `AGENTBUS_RUNNER_HOME`). `agentbus up` starts only once the machine's id and sign-in are moved there.

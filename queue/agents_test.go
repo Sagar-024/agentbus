@@ -257,7 +257,7 @@ func TestAFileOfAnotherShapeIsRefused(t *testing.T) {
 	for _, c := range []struct {
 		mark string
 		want error
-	}{{"0.7.4", ErrNotUpgraded}, {"0.7.3", ErrTooOld}, {"", ErrTooOld}, {"9.9.9", ErrOtherShape}} {
+	}{{"0.7.4", ErrTooOld}, {"0.7.3", ErrTooOld}, {"", ErrTooOld}, {"9.9.9", ErrOtherShape}} {
 		db, err := OpenFile(path, false)
 		if err != nil {
 			t.Fatal(err)

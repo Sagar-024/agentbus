@@ -175,28 +175,6 @@ var nextDue = func() string {
 	return `(SELECT MAX(` + strings.Join(highest, ", ") + `) + 1)`
 }()
 
-// HighestDue is the highest mark still due in db, 0 with none. It reads a file
-// from before too, one that has not every mark's column: the one-time upgrade
-// (tools/upgrade076) numbers its own marks after it.
-func HighestDue(db *sql.Tx) (int, error) {
-	highest := 0
-	for _, k := range dueKinds {
-		var has bool
-		if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM pragma_table_info(?) WHERE name = ?)`, k.table, k.column).Scan(&has); err != nil {
-			return 0, fmt.Errorf("queue: read tables: %w", err)
-		}
-		if !has {
-			continue
-		}
-		var n int
-		if err := db.QueryRow(`SELECT COALESCE(MAX(` + k.column + `), 0) FROM ` + k.table + ` WHERE ` + isDue(k.column)).Scan(&n); err != nil {
-			return 0, fmt.Errorf("queue: read what is due: %w", err)
-		}
-		highest = max(highest, n)
-	}
-	return highest, nil
-}
-
 // dueSQL reads the due marks in order, each through its own index.
 var dueSQL = func() string {
 	var each []string
