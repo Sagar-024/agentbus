@@ -249,6 +249,10 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	// control in between.
 	c.startHold = getenv("AGENTBUS_TEST_START_HOLD")
 	c.setupHold = getenv("AGENTBUS_TEST_SETUP_HOLD")
+	// Env only, like the start hold: a cross-process test holds control's
+	// answer to a take that hands a runner a turn, so the runner can be told
+	// to stop in between.
+	c.takeHold = getenv("AGENTBUS_TEST_TAKE_HOLD")
 	// Env only, like the start hold: a cross-process test holds a runner's
 	// beat after each CLI probe, so another beat comes in between.
 	c.probeHold = getenv("AGENTBUS_TEST_PROBE_HOLD")
@@ -453,6 +457,10 @@ type config struct {
 	// setupHold, test only (AGENTBUS_TEST_SETUP_HOLD): a runner holds each
 	// started turn before its setup until something is at this path.
 	setupHold string
+	// takeHold, test only (AGENTBUS_TEST_TAKE_HOLD): control holds its
+	// answer to each take that hands a runner a turn until something is at
+	// this path (holdTake).
+	takeHold string
 	// probeHold, test only (AGENTBUS_TEST_PROBE_HOLD): a runner holds the
 	// beat after each CLI probe until something is at this path.
 	probeHold string
@@ -969,7 +977,7 @@ func start(c config) (*service, error) {
 		}
 		js, err := jobs.New(jobs.Config{Queue: q, TurnKeys: turnKeys, EnrollToken: enrollToken, Version: build(debug.ReadBuildInfo()).Version,
 			Heartbeat: c.heartbeat, ProbeEvery: c.probeEvery, Agents: saved, Packages: pkgs, Settings: cfgStore,
-			Record: st, History: st, Relay: relay, Secrets: secrets})
+			Record: st, History: st, Relay: relay, Secrets: secrets, TakeHold: holdTake(c.takeHold, c.logf)})
 		if err != nil {
 			closeQ()
 			st.Close()
@@ -2683,4 +2691,18 @@ func (c *config) limitAfter() func(time.Duration) <-chan time.Time {
 	}
 	span := c.timeLimit
 	return func(time.Duration) <-chan time.Time { return time.After(span) }
+}
+
+// holdTake is control's take hold (jobs.Config.TakeHold) on path, test only
+// (AGENTBUS_TEST_TAKE_HOLD): each take that hands a runner a turn says
+// test.take_hold and waits until something is at path, or the take is gone.
+// Nil, which holds nothing, for "".
+func holdTake(path string, logf func(string, ...any)) func(context.Context) {
+	if path == "" {
+		return nil
+	}
+	return func(ctx context.Context) {
+		logf("test.take_hold")
+		runner.HoldUntil(ctx, path)
+	}
 }

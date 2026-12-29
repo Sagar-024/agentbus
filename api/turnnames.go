@@ -218,7 +218,7 @@ func (a *API) firstTurn(w http.ResponseWriter, r *http.Request, body *TurnReques
 	// What askChecks asks of a session that is there, read on the plan: this
 	// turn opens this one, so only the mode is left to hold it to.
 	if asked && !withinMode(asker.g, wsp) {
-		writeError(w, http.StatusForbidden, turnSendRefused)
+		writeError(w, http.StatusForbidden, turnSendFolder)
 		return
 	}
 	timeLimit := int64(body.TimeoutMinutes) * 60

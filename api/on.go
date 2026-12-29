@@ -237,7 +237,7 @@ func (a *API) registerOn(w http.ResponseWriter, r *http.Request) {
 // own session did not open: whoever asks hears, whoever made the session
 // (his rule, with gap b26f4f7 of 2026-12-12: turns asked into sessions made
 // by another hand ended unheard). A turn may ask into any session that belongs to its
-// agent's key (maySendTo), one that hears this one's results among them: that ask is
+// agent's key (sendRefusal), one that hears this one's results among them: that ask is
 // a circle, and makes no on (reportBack). It hears with report
 // done, the default of POST /api/v0/sessions. The opener's on was made at the
 // open, with the report it chose (none too), so its own later turns there add

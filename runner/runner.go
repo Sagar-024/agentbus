@@ -110,8 +110,10 @@ type Config struct {
 	NoSecrets bool
 
 	// Retire, when it closes, makes the runner take no more jobs, and
-	// nothing else: the take loops and the housekeeping that is no job's
-	// (the trim, the outbox's drain) end at once, and every job already taken
+	// nothing else: the runner reports that it is finishing
+	// (queue.Capabilities.Finishing), the take loops end once the take under
+	// way is answered (loop), the housekeeping that is no job's (the trim,
+	// the outbox's drain) ends at once, and every job already taken
 	// goes on exactly as on a runner that is not retiring, its start, its
 	// turn and its end, until it ends or ctx does. Run returns once they
 	// have. The built-in runner of agentbus up retires when up is started
@@ -269,6 +271,9 @@ type Runner struct {
 	// busy counts the jobs this runner runs now (Busy), and agents the
 	// agents it runs now (Agents): a job's agent ends before its end is sent.
 	busy, agents atomic.Int32
+	// turns counts the turns among busy: what a finishing runner reports it
+	// still runs (queue.Finishing.Turns).
+	turns atomic.Int32
 	// names are the saved agents' names control gave with the latest turn's
 	// start (jobs.AttemptStarted.AgentNames), under namesMu (AgentName).
 	namesMu sync.Mutex
@@ -618,6 +623,20 @@ func (r *Runner) Run(ctx context.Context) {
 	}()
 	defer reports.Wait()
 	defer stopReports()
+	// A runner told to retire says so in its report at once (caps,
+	// Capabilities.Finishing): control then hands it no job and answers its
+	// takes under way, so it leaves at once when none runs.
+	if r.cfg.Retire != nil {
+		reports.Add(1)
+		go func() {
+			defer reports.Done()
+			select {
+			case <-r.cfg.Retire:
+				r.beat(reportCtx)
+			case <-reportCtx.Done():
+			}
+		}()
+	}
 	var wg sync.WaitGroup
 	// What a runner before protocol 15 left in this store that control
 	// holds goes, beside the jobs, never before them (trim.go).
@@ -637,10 +656,22 @@ func (r *Runner) Run(ctx context.Context) {
 			r.loop(ctx, lane, func(j queue.Job, a queue.Attempt) {
 				wg.Add(1)
 				r.busy.Add(1)
+				turn := j.Kind == queue.KindTurn
+				if turn {
+					r.turns.Add(1)
+				}
 				go func() {
 					defer wg.Done()
 					defer r.busy.Add(-1)
 					r.work(ctx, j, a)
+					if turn {
+						r.turns.Add(-1)
+						// A finishing runner's report counts the turns it
+						// still runs: one fewer now.
+						if r.retiring() {
+							r.beat(ctx)
+						}
+					}
 				}()
 			})
 		}()
@@ -684,7 +715,16 @@ func (r *Runner) Away() time.Duration { return r.down.away(time.Now()) }
 // runner retires (Config.Retire), and hands each to do: a folder loop runs it
 // before its next take, a turn lane's runs it beside the others.
 // A job taken runs to its end either way; only ctx stops it.
+//
+// A take under way when the runner retires is not cut: control may have
+// claimed a job for it already, in that same moment, and a runner that hung
+// up would leave that job taken by no runner until its lease ran out. The
+// take goes on to its answer, and a job it hands is run like any other, once.
+// The runner's report that it is finishing, sent as it retires (Run), makes
+// control answer such a take at once, with nothing.
 func (r *Runner) loop(ctx context.Context, lane queue.Lane, do func(queue.Job, queue.Attempt)) {
+	// takeCtx ends the pause between failed takes once the runner retires;
+	// the take itself runs under ctx.
 	takeCtx, cancel := r.untilRetired(ctx)
 	defer cancel()
 	// failed: the last take got no answer it could use. The next asks
@@ -697,13 +737,13 @@ func (r *Runner) loop(ctx context.Context, lane queue.Lane, do func(queue.Job, q
 		if failed {
 			wait = 0
 		}
-		status, err := call(takeCtx, r.client(), r.cfg.Queue+"/api/v0/runner/take", r.token,
+		status, err := call(ctx, r.client(), r.cfg.Queue+"/api/v0/runner/take", r.token,
 			jobs.TakeRequest{WaitMS: wait, Protocol: jobs.ProtocolVersion, Lane: lane}, &t)
-		failed = takeCtx.Err() == nil && (err != nil || (status != http.StatusOK && status != http.StatusNoContent))
+		failed = ctx.Err() == nil && (err != nil || (status != http.StatusOK && status != http.StatusNoContent))
 		switch {
-		case takeCtx.Err() != nil:
-			// A job control handed out as the take was given up is taken
-			// with no runner: its lease runs out and it is queued again.
+		case ctx.Err() != nil:
+			// The runner stops: a job control handed out as the take was
+			// given up is taken with no runner, and its lease runs out.
 			return
 		case err != nil || (status != http.StatusOK && status != http.StatusNoContent):
 			wait, grew := r.down.failed(time.Now())
@@ -1262,9 +1302,10 @@ func (at *attempt) heartbeats(ctx context.Context, done <-chan struct{}) {
 	}
 }
 
-// holdUntil waits until something is at path, or ctx ends: a test hook's
-// hold (StartHold, ProbeHold), which the test lets go by writing the file.
-func holdUntil(ctx context.Context, path string) {
+// HoldUntil waits until something is at path, or ctx ends: a test hook's
+// hold (StartHold, ProbeHold, and control's take hold, holdTake in
+// cmd/agentbus), which the test lets go by writing the file.
+func HoldUntil(ctx context.Context, path string) {
 	for {
 		if _, err := os.Lstat(path); err == nil || ctx.Err() != nil {
 			return
@@ -1281,7 +1322,7 @@ func (r *Runner) work(ctx context.Context, job queue.Job, a queue.Attempt) {
 		// take and its start, held open until the test lets it go, so it can
 		// stop control in it.
 		r.cfg.Logf("test.start_hold job=%s", job.ID)
-		holdUntil(ctx, r.cfg.StartHold)
+		HoldUntil(ctx, r.cfg.StartHold)
 	}
 	// start is safe to send again: a lost reply is retried until control
 	// answers, by the runner's one rule (await.go). A stale answer means the
@@ -1444,7 +1485,7 @@ func (r *Runner) work(ctx context.Context, job queue.Job, a queue.Attempt) {
 		// start on control and its setup, held open until the test lets it
 		// go, so it can stop control in it.
 		r.cfg.Logf("test.setup_hold job=%s", job.ID)
-		holdUntil(ctx, r.cfg.SetupHold)
+		HoldUntil(ctx, r.cfg.SetupHold)
 	}
 	// A cancel, a stale attempt or the runner stopping ends the setup, as it
 	// ends a running turn in follow (#95).

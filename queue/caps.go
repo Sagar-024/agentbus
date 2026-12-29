@@ -70,6 +70,37 @@ type Capabilities struct {
 	// Role was RoleConnector for a connector of a build before 0.5. A
 	// runner stored with it is listed as such; none may report it now.
 	Role string `json:"role,omitempty"`
+	// Finishing says the runner was told to stop and lets the jobs it took
+	// end first, taking no new one (runner.Config.Retire): agentbus up's
+	// built-in runner when up starts from another build, and agentbus runner
+	// -finish-within on SIGTERM. The runner reports it; control hands such a
+	// runner no job and answers its takes at once (TakesJobs). Nil from
+	// a runner that is not finishing.
+	Finishing *Finishing `json:"finishing,omitempty"`
+}
+
+// Finishing is a runner's report that it is finishing (Capabilities.Finishing).
+type Finishing struct {
+	Turns int `json:"turns" doc:"How many turns it still runs: it stops once they have ended. 0 once the last has."`
+}
+
+// FinishingNow is what rn's runner reported of its finishing, while it is
+// online (seen within RunnerFresh of now), else nil: a runner that left is
+// finishing nothing. The runner reports it; control only reads it, for its
+// row in GET /api/v0/runners and for the turns that wait for its machine.
+func (rn Runner) FinishingNow(now time.Time) *Finishing {
+	if rn.Caps == nil || rn.Caps.Finishing == nil || now.Sub(rn.Seen) > RunnerFresh {
+		return nil
+	}
+	f := *rn.Caps.Finishing
+	return &f
+}
+
+// TakesJobs says the runner that reported c asks for jobs: every runner but
+// one that is finishing. Control reads it at every take and decides nothing
+// of it.
+func (c *Capabilities) TakesJobs() bool {
+	return c == nil || c.Finishing == nil
 }
 
 // WallReport is what a runner's probe of its wall found. Levels are the
@@ -176,6 +207,9 @@ func (c Capabilities) Check() string {
 	}
 	if msg := c.Storage.check(); msg != "" {
 		return msg
+	}
+	if f := c.Finishing; f != nil && (f.Turns < 0 || f.Turns > 1<<16) {
+		return "capabilities.finishing.turns must be 0 to 65536"
 	}
 	if w := c.Wall; w != nil {
 		if len(w.Engine) > 32 || len(w.Version) > 64 || len(w.Problem) > 512 || len(w.Levels) > 16 {

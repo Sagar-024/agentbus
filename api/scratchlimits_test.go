@@ -51,7 +51,7 @@ func TestEachLimitOfAScratchTurn(t *testing.T) {
 	for _, c := range []struct {
 		limit, method, path, body, says string
 	}{
-		{"it sends no turn to a session in a folder", "POST", "/api/v0/turns", fmt.Sprintf(`{"session":%q,"prompt":"hi"}`, mine.Session), turnSendRefused},
+		{"it sends no turn to a session in a folder", "POST", "/api/v0/turns", fmt.Sprintf(`{"session":%q,"prompt":"hi"}`, mine.Session), turnSendFolder},
 		{"it has no reply delivered to one", "POST", "/api/v0/ons", fmt.Sprintf(`{"event":"turn.completed","filter":{"session":%q},"session":%q}`, held.Session, mine.Session), turnDeliverRefused},
 		{"it opens no session in a workspace not its own", "POST", "/api/v0/sessions", fmt.Sprintf(`{"workspace":%q}`, inFolder), turnWorkspaceRefused},
 		{"it opens none on a folder", "POST", "/api/v0/sessions", fmt.Sprintf(`{"agent":"Writer","folder_ref":%q,"machine":%q}`, ref, machine), turnWorkspaceRefused},
@@ -59,7 +59,7 @@ func TestEachLimitOfAScratchTurn(t *testing.T) {
 		{"it names no folder by path", "POST", "/api/v0/sessions", fmt.Sprintf(`{"agent":"Writer","folder":"/x","machine":%q,"idempotency_key":"KEY"}`, machine), agentPathRefused},
 		{"it asks a machine for no folder's check", "POST", "/api/v0/machine-actions", fmt.Sprintf(`{"kind":"folder.list","machine":%q,"input":{"path":"/x"}}`, machine), agentPathRefused},
 		{"its own scratch opens on its own machine only", "POST", "/api/v0/sessions", fmt.Sprintf(`{"agent":"Writer","scratch":"own","machine":%q}`, other.MachineID()), scratchOtherMachine},
-		{"its timer works on no folder", "POST", "/api/v0/ons", fmt.Sprintf(`{"every":"1h","key":%q,"turn":{"agent":"Writer","prompt":"hi","folder_ref":%q}}`, key, ref), turnSendRefused},
+		{"its timer works on no folder", "POST", "/api/v0/ons", fmt.Sprintf(`{"every":"1h","key":%q,"turn":{"agent":"Writer","prompt":"hi","folder_ref":%q}}`, key, ref), turnSendFolder},
 	} {
 		n++
 		body := strings.Replace(c.body, "KEY", fmt.Sprint("k", n), 1)

@@ -208,7 +208,7 @@ func forbiddenSites(t *testing.T) map[string]string {
 					}
 				case *ast.ReturnStmt:
 					switch name {
-					case "agentLimits.route", "agentLimits.refusal":
+					case "agentLimits.route", "agentLimits.refusal", "API.sendRefusal":
 						if len(n.Results) > 0 {
 							if lit, ok := n.Results[0].(*ast.BasicLit); !ok || lit.Value != `""` {
 								add(n, n.Results[0])
@@ -268,10 +268,18 @@ var agentRefusals = map[string]string{
 	`API.updateKey: "only the key itself, or a key above it, changes its policy"`: limOwn,
 	`API.updateKey: "only the root key changes its own policy"`:                   limOwn,
 	// Asking and its results.
-	`API.askChecks: msg`:                           limPass,
-	`API.askChecks: turnSendRefused`:               limWhere, // its own session, and its key's
-	`API.firstTurn: turnSendRefused`:               limWhere, // the same, on the session it opens
-	`API.checkTimerTurn: turnSendRefused`:          limWhere, // the same, on a timer a turn makes
+	`API.askChecks: msg`:      limPass,
+	`API.askChecks: why`:      limPass, // sendRefusal's
+	`API.checkTimerTurn: why`: limPass, // sendRefusal's, on a timer a turn makes
+	// Its own session, and its key's (sendRefusal): each says the one rule.
+	`API.sendRefusal: turnSendRefused`:             limWhere,
+	`API.sendRefusal: turnSendNoSession`:           limWhere,
+	`API.sendRefusal: turnSendNoOwner`:             limWhere,
+	`API.sendRefusal: turnSendNotKeys`:             limWhere,
+	`API.sendRefusal: turnSendCopy`:                limWhere,
+	`API.sendRefusal: turnSendFolder`:              limWhere,
+	`API.firstTurn: turnSendFolder`:                limWhere, // the same, on the session it opens
+	`API.checkTimerTurn: turnSendFolder`:           limWhere, // the same, on a timer a turn makes
 	`API.timerCaller: "the timer's key has ended"`: limBrake,
 	// A copy's promise: no turn it asks for in scratch goes without the box.
 	`API.mayAskUnboxed: turnUnboxedRefused`: limWhere,

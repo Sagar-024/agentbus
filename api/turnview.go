@@ -40,6 +40,10 @@ type Turn struct {
 	NotBefore *time.Time `json:"not_before,omitempty" doc:"For a queued turn with a start time, such as one that continues a turn whose vendor could not be reached: the turn starts no earlier than this. Past it and still queued, it waits as any turn does. Absent when it has no start time, and once a runner took it or it ended."`
 	// Machine is filled by withMachines alone, for the list and the single turn.
 	Machine string `json:"machine,omitempty" doc:"The machine the turn ran on (con_ and 16 hex digits), as id in GET /api/v0/runners names it: the runner on its turn.taken, the latest one if there are several. For a turn that still waits, the machine that will run it, when only one may: the one its folder or its session's earlier work is on. A machine removed since is still named. Absent means not known: any machine may still take the turn, it ended before a runner started on it, or the record does not say, as for a turn from before 0.7.2, the first to record turn.taken."`
+	// WaitReason and WaitWhy are filled by withMachines alone, for a turn
+	// that waits for a machine whose runner is finishing.
+	WaitReason string `json:"wait_reason,omitempty" doc:"For a queued turn: why it waits, besides jobs ahead of it, when that is known. runner_finishing: the runner of the machine it will run on (machine) was asked to stop and finishes its running turns first, taking no new ones, as at an upgrade (finishing in GET /api/v0/runners): the runner is being replaced, and the turn starts on the next one once those turns have ended. Absent when nothing is known of it, as for a turn any machine may take."`
+	WaitWhy    string `json:"wait_why,omitempty" doc:"wait_reason in words for the person, such as: The runner of build-box is being replaced: new turns start when its running turns end (1 still running). Absent with wait_reason."`
 }
 
 // TurnList is a page of turns.
@@ -287,12 +291,54 @@ func (a *API) withMachines(turns []Turn) error {
 	if err != nil {
 		return err
 	}
+	bound := false // some waiting turn waits for one machine
 	for i := range turns {
 		if t := &turns[i]; t.Machine == "" && t.StartedSeq == 0 && t.Ended == nil {
 			t.Machine = fixed[t.ID]
+			bound = bound || t.Machine != ""
+		}
+	}
+	if !bound {
+		return nil
+	}
+	// A turn that waits for a machine whose runner is finishing says so
+	// (queue.Runner.FinishingNow): the runner reports it, this only reads it.
+	rows, err := a.cfg.Queue.MachineRows(queue.DefaultTeam)
+	if err != nil {
+		return err
+	}
+	now := a.cfg.Now()
+	waiting := make(map[string]bool, len(waits))
+	for _, id := range waits {
+		waiting[id] = true
+	}
+	why := map[string]string{}
+	for _, rn := range rows {
+		if f := rn.FinishingNow(now); f != nil {
+			why[rn.MachineID()] = runnerFinishingWhy(rn.Name, f.Turns)
+		}
+	}
+	for i := range turns {
+		t := &turns[i]
+		if w, ok := why[t.Machine]; ok && waiting[t.ID] {
+			t.WaitReason, t.WaitWhy = waitRunnerFinishing, w
 		}
 	}
 	return nil
+}
+
+// waitRunnerFinishing is a turn's wait_reason while the runner of its
+// machine finishes its running turns before it stops.
+const waitRunnerFinishing = "runner_finishing"
+
+// runnerFinishingWhy is the wait_why of a turn that waits for the machine
+// name, whose runner is finishing with turns still running.
+func runnerFinishingWhy(name string, turns int) string {
+	why := "The runner of " + name + " is being replaced: new turns start when its running turns end"
+	if turns > 0 {
+		return why + " (" + strconv.Itoa(turns) + " still running)."
+	}
+	return why + "."
 }
 
 // withTitles fills the title of the automation each origin names, by its run, in one

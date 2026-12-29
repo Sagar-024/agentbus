@@ -2506,6 +2506,12 @@ func (q *Queue) Take(runnerID string, lease time.Duration, lane Lane) (job Job, 
 		// Each lane counts against its own places; interactive work is not
 		// counted (lanes.go).
 		reported := capsOf(caps)
+		// A finishing runner asks for no job (Capabilities.TakesJobs): read
+		// in the take's own transaction, so once its report is held no take
+		// hands it one.
+		if !reported.TakesJobs() {
+			return nil
+		}
 		kinds, places := laneFilter(lane, turnsAtOnce(atOnce, reported), reported)
 		if places >= 0 {
 			var busy int
