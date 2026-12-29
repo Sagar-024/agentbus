@@ -1704,10 +1704,8 @@ func (r *Runner) request(ctx context.Context, at *attempt) run.Request {
 		req.Origin = &event.Origin{Kind: event.OriginOn, On: l.Fired.On, Due: &l.Fired.Due}
 	case l.Step != nil:
 		req.Origin = event.StepOrigin(l.Step.Automation, l.Step.Run, l.Step.Step, l.AskedIn(), l.AskedBy())
-		req.AskedApart = sp.Asked
 	case l.Chain != nil && l.Chain.By != "":
 		req.Origin = &event.Origin{Kind: event.OriginAsked, Session: l.Chain.BySession, Turn: l.Chain.By}
-		req.AskedApart = sp.Asked
 	}
 	return req
 }
@@ -1728,15 +1726,6 @@ func (r *Runner) prepare(at *attempt) *queue.Result {
 		return r.useScratch(at)
 	}
 	switch {
-	// B15: no review workspace recipe. A review is a normal turn.
-	case sp.Repo != "" || sp.RepoRef != "":
-		// A worktree of a repo at a commit: the git worktree method, retired
-		// in 0.6.12. Only a job stored before then can still name one.
-		return &queue.Result{Refused: worktreeRetired, Status: http.StatusBadRequest}
-	case sp.Fork != nil:
-		return &queue.Result{Refused: "a workspace made from another workspace's copy ran in a copy, and Copy is retired", Status: http.StatusGone}
-	case len(sp.Folders) > 0:
-		return &queue.Result{Refused: "a workspace with several folders ran in a copy, and Copy is retired; it cannot work in its folders directly", Status: http.StatusGone}
 	case sp.Folder != "" || sp.FolderRef != "":
 		// A session runs on the machine that holds its folder: this one.
 		folder, ok := r.folderPath(sp.Folder, sp.FolderRef, sp.Machine)
@@ -1757,7 +1746,7 @@ func (r *Runner) prepare(at *attempt) *queue.Result {
 		// A turn's place -- its folder -- comes from its WORKSPACE, the one
 		// source (his rule, 2026-11-21), not from a session continuation, which
 		// is empty for a new or asked session that has not run a turn yet. A
-		// direct (sandbox false) workspace runs here: its folder is on its
+		// direct workspace runs here: its folder is on its
 		// workspace.created. A session the record places in no workspace, or one
 		// whose workspace names no folder, has nowhere to run and is refused.
 		// Since protocol 15 control names a direct workspace's folder on the
@@ -1765,7 +1754,7 @@ func (r *Runner) prepare(at *attempt) *queue.Result {
 		// control holds, is not read for it.
 		if sp.Workspace != "" && !r.controlServesHistory() {
 			if w, ok, err := r.cfg.Store.Workspace(sp.Workspace); err == nil && ok {
-				if w.Sandbox {
+				if w.Mode != store.ModeDirect {
 					return &queue.Result{Refused: queue.CopySessionRetired, Status: http.StatusGone}
 				}
 				at.folder = w.Folder
@@ -1792,10 +1781,6 @@ func refuseCopy(job queue.Job) *queue.Result {
 	}
 	return &queue.Result{Refused: queue.CopySessionRetired, Status: http.StatusGone}
 }
-
-// worktreeRetired: a first job asked for a worktree of a repo at a commit, a
-// method retired in 0.6.12.
-const worktreeRetired = "AgentBus no longer makes a git worktree of a repo at a commit; start the session on a folder"
 
 // workspaceDir is where a session's workspace is on this runner: a folder used
 // as it is, or the path a session made before ids recorded.

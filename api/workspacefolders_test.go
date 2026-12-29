@@ -49,7 +49,7 @@ func TestCreateWorkspaceFolders(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(raw), &ws) != nil {
 		t.Fatalf("read: %d %s", resp.StatusCode, raw)
 	}
-	if ws.Folder != "" || ws.FolderRef != "" || !ws.Sandbox || ws.Machine != machine || len(ws.Folders) != 3 {
+	if ws.Folder != "" || ws.FolderRef != "" || ws.Mode != store.ModeCopy || ws.Machine != machine || len(ws.Folders) != 3 {
 		t.Fatalf("workspace: %s", raw)
 	}
 	if resp, raw := do(t, e.req(t, "POST", "/api/v0/workspaces", strings.NewReader(`{"folders_of":{"workspace":"`+id+`"},"mode":"direct"}`))); resp.StatusCode != http.StatusBadRequest || !strings.Contains(raw, foldersOfSeveral) {

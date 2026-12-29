@@ -27,7 +27,6 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/ids"
-	"github.com/staysup/agentbus/workspace"
 )
 
 // OnTurnCompleted is the turn's event: the subject turn has ended. Its action
@@ -389,13 +388,9 @@ func (q *Queue) ListOns(team string) ([]On, error) {
 // is false for a session the record places in no workspace.
 type DeliverTo struct {
 	Workspace, FolderRef, Machine string
-	// Folders, in place of FolderRef, for a workspace with several folders.
-	Folders []workspace.Place
+	// Isolate: the workspace is an old copy, so nothing is delivered there
+	// (WorksInCopy).
 	Isolate bool
-	// Fork: the workspace is made from another workspace's copy (Spec.Fork).
-	Fork *Fork
-	// Asked: AgentBus made the workspace for an asked session.
-	Asked bool
 	// Scratch, for a session with no working folder: the session whose scratch
 	// it runs in (Spec.Scratch). Workspace is then that session's id, and
 	// Machine the one the scratch was put on as it was made, if any.

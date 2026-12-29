@@ -31,7 +31,7 @@ func TestWorkspaceMode(t *testing.T) {
 		return len(all)
 	}
 	code, ws, raw := make(`{"folder_ref":"fld_0000000000000005","mode":"direct"}`)
-	if code != http.StatusCreated || ws.Mode != store.ModeDirect || ws.Sandbox {
+	if code != http.StatusCreated || ws.Mode != store.ModeDirect || strings.Contains(raw, "sandbox") {
 		t.Errorf("direct: %d %s", code, raw)
 	}
 	if made, found, err := e.store.EventByID("", "", "wc_"+ws.ID); err != nil || !found || made.Mode != store.ModeDirect {
@@ -72,7 +72,7 @@ func TestWorkspaceMode(t *testing.T) {
 	// with it.
 	resp, raw := do(t, e.req(t, "GET", "/api/v0/workspaces/"+cp.ID, nil))
 	var back store.Workspace
-	if resp.StatusCode != 200 || json.Unmarshal([]byte(raw), &back) != nil || back.Mode != store.ModeCopy || !back.Sandbox {
+	if resp.StatusCode != 200 || json.Unmarshal([]byte(raw), &back) != nil || back.Mode != store.ModeCopy || strings.Contains(raw, "sandbox") {
 		t.Errorf("GET of a copy workspace: %d %s", resp.StatusCode, raw)
 	}
 	resp, raw = do(t, e.req(t, "POST", "/api/v0/sessions", strings.NewReader(`{"workspace":"`+cp.ID+`"}`)))
@@ -88,7 +88,7 @@ func TestWorkspaceMode(t *testing.T) {
 	found := false
 	for _, s := range snap.Sessions {
 		if s.ID == sc.Session {
-			found = s.Mode == store.ModeCopy && s.Sandbox && s.Workspace == cp.ID
+			found = s.Mode == store.ModeCopy && s.Workspace == cp.ID
 		}
 	}
 	if !found {

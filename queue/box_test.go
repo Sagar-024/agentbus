@@ -13,7 +13,7 @@ import (
 // unboxed is a turn of saved agent id in the folder as it is, that asks for no
 // box.
 func unboxed(id, folder string) Spec {
-	return Spec{Harness: "claude", AgentID: "a_1", AgentMode: ModeDirect, AgentBox: policy.BoxNone, Folder: folder, Prompt: id}
+	return Spec{Harness: "claude", AgentID: "a_1", AgentMode: policy.Direct, AgentBox: policy.BoxNone, Folder: folder, Prompt: id}
 }
 
 // takeStart takes r's next job and starts it, and answers both.

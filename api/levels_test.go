@@ -99,8 +99,8 @@ func TestTableRefusesARouteWithoutItsLevel(t *testing.T) {
 func TestSecretsListRefusesAWalledTurn(t *testing.T) {
 	t.Parallel()
 	grants := map[string]run.Grant{
-		"abr_copy":   {Session: "s_asker", Turn: "t_copy", Root: "s_asker", Policy: policy.Of(policy.Copy)},
-		"abr_direct": {Session: "s_d", Turn: "t_direct", Root: "s_d", Policy: policy.Of(policy.Direct)},
+		"abr_copy":   {Session: "s_asker", Turn: "t_copy", Root: "s_asker"},
+		"abr_direct": {Session: "s_d", Turn: "t_direct", Root: "s_d", InFolder: true},
 	}
 	e, _ := rulesEnv(t, grants)
 	seedReach(t, e.store)

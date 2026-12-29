@@ -7,6 +7,8 @@ import (
 
 	"github.com/staysup/agentbus/harness"
 	"github.com/staysup/agentbus/ids"
+	"github.com/staysup/agentbus/policy"
+	"github.com/staysup/agentbus/workspace"
 )
 
 // oldCopySession is a session whose first turn ran in a copy on machine conA, as
@@ -46,8 +48,8 @@ func TestNoTurnIsMadeForACopy(t *testing.T) {
 	before := jobs()
 	session := ids.SessionID(first.Session)
 	for name, sp := range map[string]Spec{
-		"a turn that says isolate":    {Harness: "claude", AgentID: "claude", AgentMode: ModeDirect, FolderRef: refX, Machine: conA, Isolate: true},
-		"a turn with the row alone":   {Harness: "claude", AgentID: "claude", AgentMode: ModeDirect, FolderRef: refX, Machine: conA},
+		"a turn that says isolate":    {Harness: "claude", AgentID: "claude", AgentMode: policy.Direct, FolderRef: refX, Machine: conA, Isolate: true},
+		"a turn with the row alone":   {Harness: "claude", AgentID: "claude", AgentMode: policy.Direct, FolderRef: refX, Machine: conA},
 		"a command that says isolate": {Harness: harness.Shell, Access: harness.None, FolderRef: refX, Machine: conA, Isolate: true},
 		"a command, the row alone":    {Harness: harness.Shell, Access: harness.None, FolderRef: refX, Machine: conA},
 	} {
@@ -62,6 +64,42 @@ func TestNoTurnIsMadeForACopy(t *testing.T) {
 	mustRefuse(t, "an old run_command", err)
 	if n := jobs(); n != before || woken != 0 {
 		t.Errorf("the refusals made %d jobs and woke the session %d times", n-before, woken)
+	}
+}
+
+// Each way an older build's job says it is one of a copy is refused: by its spec, or
+// by its workspace's row alone. A scratch, and the folder itself, are none.
+func TestWorksInCopyKnowsEveryOldJob(t *testing.T) {
+	folder := Spec{FolderRef: refX, Machine: conA}
+	with := func(f func(*Spec)) Spec {
+		s := folder
+		f(&s)
+		return s
+	}
+	for name, c := range map[string]struct {
+		spec Spec
+		w    *Workspace
+		want bool
+	}{
+		"isolate":              {with(func(s *Spec) { s.Isolate = true }), nil, true},
+		"a repo by path":       {with(func(s *Spec) { s.Repo = "/r" }), nil, true},
+		"a repo by reference":  {with(func(s *Spec) { s.RepoRef = refX }), nil, true},
+		"a fork":               {with(func(s *Spec) { s.Fork = &Fork{Workspace: "ws_1"} }), nil, true},
+		"several folders":      {with(func(s *Spec) { s.Folders = []workspace.Place{{Name: "a", Ref: refX}, {Name: "b", Ref: refX}} }), nil, true},
+		"one listed folder":    {with(func(s *Spec) { s.FolderRef, s.Folders = "", []workspace.Place{{Ref: refX}} }), nil, true},
+		"a copy's row":         {folder, &Workspace{Kind: WorkspaceCopy}, true},
+		"a worktree's row":     {folder, &Workspace{Kind: WorkspaceWorktree}, true},
+		"the folder":           {folder, nil, false},
+		"the folder, its row":  {folder, &Workspace{Kind: WorkspaceFolder}, false},
+		"a scratch, isolate":   {Spec{Scratch: "s_1", Isolate: true}, nil, false},
+		"a scratch, a row too": {Spec{Scratch: "s_1"}, &Workspace{Kind: WorkspaceCopy}, false},
+	} {
+		if got := WorksInCopy(c.spec, c.w); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+		if in := InFolder(KindTurn, c.spec); in && (c.want && c.w == nil || c.spec.Scratch != "") {
+			t.Errorf("%s: it reads as a turn in the person's folder", name)
+		}
 	}
 }
 

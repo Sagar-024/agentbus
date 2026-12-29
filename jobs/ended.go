@@ -152,5 +152,5 @@ func placeOf(j queue.Job) (ws, mode string) {
 	if j.Spec.Scratch != "" {
 		return "", ""
 	}
-	return string(j.Spec.Workspace), PolicyOf(j).Mode
+	return string(j.Spec.Workspace), modeOf(j)
 }

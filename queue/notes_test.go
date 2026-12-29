@@ -1,8 +1,7 @@
 package queue
 
 import (
-	"errors"
-	"strings"
+	"database/sql"
 	"testing"
 )
 
@@ -17,7 +16,7 @@ func TestNoteWaitsUntilDelivered(t *testing.T) {
 	if _, _, err := q.Start(r.ID, a.ID, a.Number, lease); err != nil {
 		t.Fatal(err)
 	}
-	n, err := q.AddNote(DefaultTeam, j.Turn, "  your folder changed  ")
+	n, err := plainNote(q, j, "your folder changed")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,28 +42,16 @@ func TestNoteWaitsUntilDelivered(t *testing.T) {
 	}
 }
 
-// A note needs short UTF-8 text, a turn job that exists, and room among its
-// session's waiting notes.
-func TestAddNoteRefuses(t *testing.T) {
-	q, _ := open(t)
-	j := job(t, q, "k1")
-	for _, text := range []string{"", "   ", strings.Repeat("x", MaxNote+1), "a\x00b", "\xff"} {
-		if _, err := q.AddNote(DefaultTeam, j.Turn, text); !errors.Is(err, ErrNoteInvalid) {
-			t.Errorf("text %q: %v, want ErrNoteInvalid", text, err)
+// plainNote leaves j's turn a note that is no message's, as a build before 0.7.7
+// wrote its own. Nothing makes one any more; one that waits is still given.
+func plainNote(q *Queue, j Job, text string) (Note, error) {
+	n := Note{Text: text}
+	err := q.tx(func(tx *sql.Tx) error {
+		res, err := tx.Exec(`INSERT INTO notes(team, session, turn, text, created) VALUES(?,?,?,?,?)`, j.Team, j.Session, j.Turn, text, nanos(q.now()))
+		if err == nil {
+			n.ID, err = res.LastInsertId()
 		}
-	}
-	if _, err := q.AddNote(DefaultTeam, "t_none", "hi"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("unknown turn: %v", err)
-	}
-	if _, err := q.AddNote("team_other", j.Turn, "hi"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("another team's turn: %v", err)
-	}
-	for i := 0; i < MaxNotes; i++ {
-		if _, err := q.AddNote(DefaultTeam, j.Turn, "hi"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := q.AddNote(DefaultTeam, j.Turn, "one more"); !errors.Is(err, ErrNotesFull) {
-		t.Errorf("past MaxNotes: %v", err)
-	}
+		return err
+	})
+	return n, err
 }

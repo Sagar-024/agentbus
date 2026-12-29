@@ -371,8 +371,8 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request, rn queue.Runner)
 		e.KeyID, e.KeyName, e.SignIn = j.Links.KeyID, j.Links.KeyName, signInOf(j)
 		// And the key the turn acts with, its agent's.
 		e.AgentKeyID = j.Spec.AgentKey
-		// The turn's policy, from its job (PolicyOf), never the runner's.
-		e.Policy = PolicyOf(j).Mode
+		// The turn's mode, from its job (modeOf), never the runner's.
+		e.Policy = modeOf(j)
 		// A call is priced by control at API prices, a call on the tool's
 		// own login (a subscription) too: the runner's cost is not taken.
 		s.prices.Stamp(&e)

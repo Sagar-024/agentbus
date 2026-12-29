@@ -7,7 +7,6 @@ import (
 
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/queue"
-	"github.com/staysup/agentbus/settings"
 )
 
 // Only a turn's token does anything on the API: a job that is no turn, such as a
@@ -65,8 +64,8 @@ func TestTurnTokenCarriesTheAgent(t *testing.T) {
 			t.Fatalf("%s: live %v, agent %q, want %q, owner %q, chain %v", c.name, live, g.Agent, c.agent, g.Owner, g.Chain)
 		}
 		// The job is in the folder as it is: a Direct turn.
-		if g.Policy.Mode != settings.ModeDirect {
-			t.Fatalf("%s: mode %q, want direct", c.name, g.Policy.Mode)
+		if !g.InFolder {
+			t.Fatalf("%s: a turn in no folder, want one in it", c.name)
 		}
 		if _, err := q.End(rn.ID, a.ID, a.Number, queue.Finish{Status: queue.Finished}); err != nil {
 			t.Fatal(err)

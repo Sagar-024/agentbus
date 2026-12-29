@@ -37,30 +37,28 @@ const (
 	scratchNoAsker       = "scratch asker is the asking turn's scratch, and an API key has no asking turn: send scratch own, or leave scratch out"
 	scratchAskerFolder   = "scratch asker is your turn's own scratch, and your turn works in a folder, not in a scratch: leave scratch out for an empty scratch of the new session's own, or name the folder (folder) for the agent to work on"
 	scratchNoMachine     = "your turn's machine is not known yet, so a scratch of its own cannot be put on it: send the machine to open it on"
-	scratchOtherMachine  = "a turn that works in a copy opens a scratch of its own only on its own machine: leave the machine out, or name your own"
+	scratchOtherMachine  = "a turn that works in no folder opens a scratch of its own only on its own machine: leave the machine out, or name your own"
 	scratchNoSuchMachine = "no machine has that id; GET /api/v0/runners lists them"
 )
 
 // scratchPlace is where a session with no folder works, as a workspace the
 // checks of a session's place read: its id is the owner's, the session whose
-// scratch it is, and its mode is copy's, since its turns put work only in their
-// own line (queue.TurnMode). Its machine is the one its owner's session.created
+// scratch it is, and it has no mode, since it is no folder of the person's: its
+// turns put work only in their own line (queue.InFolder). Its machine is the one its owner's session.created
 // names, "" when that left it to its first turn's runner, and own says that
 // session.created was asked for with scratch own. It is never stored, and no
 // route shows it.
 func scratchPlace(owner ids.SessionID, machine string, own bool) store.Workspace {
-	return store.Workspace{ID: string(owner), Sandbox: true, Mode: store.ModeCopy, Machine: machine, ScratchOwn: own}
+	return store.Workspace{ID: string(owner), Machine: machine, ScratchOwn: own}
 }
 
 // askScratch is the scratch of an ask by c that names no place and no scratch:
 // own, a scratch of the new session's own, for a turn that works in a folder or
-// in a scratch. A turn that works in a copy opens it in that copy as before, so
-// the copy's promise holds: what the asked agent does lands in the copy, for the
-// person to apply. So does a command, which runs where its caller works, a step
-// of an automation, whose run opens its sessions as before, and an API key,
-// which gets a scratch of its own already. "" is the place as before; false once
-// it has answered why not. With own comes where the asking turn works, for the
-// request's hash: a default adds nothing to it.
+// in a scratch. "" is the place as before, for a command, which runs where its
+// caller works, a step of an automation, whose run opens its sessions as before,
+// and an API key, which gets a scratch of its own already. false once it has
+// answered why not. With own comes where the asking turn works, for the request's
+// hash: a default adds nothing to it.
 func (a *API) askScratch(w http.ResponseWriter, c *caller, agent ids.AgentID) (scratch string, home ids.WorkspaceID, ok bool) {
 	l, asked := c.limits.(agentLimits)
 	if !asked || c.step != nil || agent == "" || agents.IsCommand(string(agent)) {
@@ -68,14 +66,6 @@ func (a *API) askScratch(w http.ResponseWriter, c *caller, agent ids.AgentID) (s
 	}
 	if home, ok = l.home(a, w); !ok {
 		return "", "", false
-	}
-	ws, shared, _, _, found, err := a.place(home)
-	switch {
-	case err != nil:
-		a.internal(w)
-		return "", "", false
-	case found && shared == "" && ws.Sandbox:
-		return "", "", true
 	}
 	return ScratchOwn, home, true
 }
@@ -100,8 +90,8 @@ func (a *API) askerHasScratch(w http.ResponseWriter, ws ids.WorkspaceID) bool {
 // scratchMachine is the machine a scratch own that c asks for is on from the
 // start: named when sent, else the asking turn's (queue.TurnMachine), so a path
 // the asker names means the same thing there. An API key that names none gets ""
-// (its first turn's runner decides, as without scratch). A turn that works in a
-// copy names only its own machine: the scratch gives it no machine it could not
+// (its first turn's runner decides, as without scratch). A turn with no
+// folder names only its own machine: the scratch gives it no machine it could not
 // reach before. false once it has answered why not.
 func (a *API) scratchMachine(w http.ResponseWriter, c *caller, named string) (string, bool) {
 	l, asked := c.limits.(agentLimits)
@@ -130,7 +120,7 @@ func (a *API) scratchMachine(w http.ResponseWriter, c *caller, named string) (st
 		}
 		return own, true
 	}
-	if asked && !l.g.Direct() && named != own {
+	if asked && !l.g.InFolder && named != own {
 		writeError(w, http.StatusForbidden, scratchOtherMachine)
 		return "", false
 	}
@@ -174,8 +164,7 @@ func placeOn(spec *queue.Spec, w store.Workspace, owner ids.SessionID) {
 		spec.Scratch, spec.Machine, spec.ScratchOwn = owner, w.Machine, w.ScratchOwn
 		return
 	}
-	spec.FolderRef, spec.Folders, spec.Machine = w.FolderRef, Places(w), w.Machine
-	spec.Isolate, spec.Fork, spec.Asked = w.Sandbox, ForkOf(w), w.Asked
+	spec.FolderRef, spec.Machine, spec.Isolate = w.FolderRef, w.Machine, w.Mode == store.ModeCopy
 }
 
 // mayAskUnboxed holds a turn token's turn into scratch to the promise of the

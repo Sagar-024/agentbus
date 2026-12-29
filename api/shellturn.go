@@ -68,7 +68,7 @@ func (b *TurnRequest) placesCommand(c *caller, sentSession bool) bool {
 const commandAlone = "send command, or agent and prompt, not both: a command names no agent and no model"
 
 // commandNoFolder refuses a command that names a folder: it runs where its
-// caller works, and a session opened on a folder may get a copy of it.
+// caller works, and a command on a folder needs a workspace of it.
 const commandNoFolder = "a command runs where its caller works, so it names no folder: send session to run it in that session's"
 
 // badCommandLine says line is none a shell turn runs.

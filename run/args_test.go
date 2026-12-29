@@ -161,41 +161,35 @@ func TestTurnEnv(t *testing.T) {
 // that leaves it out. It names no variable and no program.
 func TestAskedLine(t *testing.T) {
 	o := &event.Origin{Kind: event.OriginAsked, Session: "s1", Turn: "t_1"}
-	line := askedLine(askedBy(o), true, false, false, false)
+	line := askedLine(askedBy(o), true, false, false)
 	for _, want := range []string{"session s1, turn t_1", `read_api "/api/v0/turns/t_1/tools?session=s1"`, `read_api "/api/v0/turns?session=s1"`} {
 		if !strings.Contains(line, want) {
 			t.Errorf("line lacks %q: %s", want, line)
 		}
 	}
-	if line := askedLine(askedBy(o), false, false, false, false); line != "Another agent asked for this work, from session s1, turn t_1." {
+	if line := askedLine(askedBy(o), false, false, false); line != "Another agent asked for this work, from session s1, turn t_1." {
 		t.Errorf("no tools: %s", line)
 	}
-	// Apart, in a workspace made for the ask: what its folder holds, and no
-	// read of the asker's session, which its token does not reach.
-	apart := askedLine(askedBy(o), true, true, false, false)
-	if !strings.Contains(apart, "holds that agent's work as it was when it asked") || strings.Contains(apart, "read_api") {
-		t.Errorf("apart: %s", apart)
-	}
 	// In its asker's scratch: the files are there, and no change is recorded to read.
-	shared := askedLine(askedBy(o), true, false, true, false)
+	shared := askedLine(askedBy(o), true, true, false)
 	if !strings.Contains(shared, "same scratch folder as that agent") || strings.Contains(shared, "read_api") {
 		t.Errorf("in the asker's scratch: %s", shared)
 	}
 	// In a scratch of its own: none of the asker's files, no read of changes it
 	// does not hold, and the three ways the work can reach it.
-	own := askedLine(askedBy(o), true, false, false, true)
+	own := askedLine(askedBy(o), true, false, true)
 	for _, want := range []string{"scratch folder of your own", "none of that agent's files", "push a branch", "folder named", "scratch asker"} {
 		if !strings.Contains(own, want) || strings.Contains(own, "read_api") {
 			t.Errorf("in a scratch of its own, want %q and no read_api: %s", want, own)
 		}
 	}
-	for _, line := range []string{line, askedLine(askedBy(o), false, false, false, false), apart, own} {
+	for _, line := range []string{line, askedLine(askedBy(o), false, false, false), shared, own} {
 		if strings.Contains(line, "AGENTBUS_") || strings.Contains(line, "agentbus-api") || strings.Contains(line, "curl") {
 			t.Errorf("the line names the shell path: %s", line)
 		}
 	}
 	for _, o := range []*event.Origin{nil, {Kind: event.OriginResult, Session: "s1", Turn: "t_1"}, {Kind: event.OriginAsked, Session: "s1"}} {
-		if line := askedLine(askedBy(o), true, true, false, false); line != "" {
+		if line := askedLine(askedBy(o), true, false, false); line != "" {
 			t.Errorf("%v: %s", o, line)
 		}
 	}

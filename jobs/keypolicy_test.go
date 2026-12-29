@@ -78,7 +78,7 @@ func TestKeyCarriedDownTheTreeEachWithItsPolicy(t *testing.T) {
 		if j.Spec.AgentKey == "" || j.Spec.AgentKey == k.ID {
 			t.Errorf("%s acts with key %q, want its agent's own", name, j.Spec.AgentKey)
 		}
-		if got := PolicyOf(j).Mode; got != w.policy {
+		if got := modeOf(j); got != w.policy {
 			t.Errorf("%s has policy %q, want %q", name, got, w.policy)
 		}
 	}

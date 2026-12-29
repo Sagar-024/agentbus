@@ -519,24 +519,12 @@ func callOfTurn(h func(*API, http.ResponseWriter, *http.Request, string)) func(*
 	}
 }
 
-// OneSession is the answer to GET /api/v0/sessions/<id>. Its detail, the copy,
-// is inside the session, as a turn's detail is inside the turn.
+// OneSession is the answer to GET /api/v0/sessions/<id>. Its detail is
+// inside the session, as a turn's detail is inside the turn.
 type OneSession struct {
 	Store   string  `json:"store" doc:"The store id. Send it back as store."`
 	Seq     int64   `json:"seq" doc:"The seq the session was computed at."`
 	Session Session `json:"session"`
-}
-
-// SessionCopy is where a session's turns run: for debugging, and to know
-// whether its copy is still there.
-type SessionCopy struct {
-	Runner  string     `json:"runner" doc:"The machine that holds it, by its id (con_ and 16 hex digits), as GET /api/v0/runners names it. Empty for a copy made by a runner that never named its machine."`
-	Kind    string     `json:"kind" doc:"copy: an isolated copy of the person's folder, removed when the session closes. worktree: a git worktree an older version made (the method retired in 0.6.12): its changes can be applied and it can be closed, but it takes no more turns. folder: the person's folder as it is, never removed."`
-	Name    string     `json:"name,omitempty" doc:"The copy's folder name on its runner, under the runner's data folder: sessions/<name>. Absent for kind folder."`
-	Folder  string     `json:"folder_ref,omitempty" doc:"For kind folder: the person's folder, used as it is, by its reference."`
-	Closed  *time.Time `json:"closed,omitempty" doc:"When the session was closed. It takes no more turns."`
-	Removed *time.Time `json:"removed,omitempty" doc:"When its runner removed the copy."`
-	Error   string     `json:"error,omitempty" doc:"Why the runner could not remove the copy."`
 }
 
 // GET /api/v0/sessions/<id>
@@ -565,7 +553,6 @@ func (a *API) getSession(w http.ResponseWriter, r *http.Request, id string) {
 		}
 	}
 	closed := map[ids.WorkspaceID]time.Time{}
-	var cp *SessionCopy
 	// A session with no folder has no copy: its runner is said on it below.
 	if a.cfg.Queue != nil && rec.Scratch == "" {
 		// The copy is the workspace's, so a session with no turn of its own still
@@ -575,19 +562,13 @@ func (a *API) getSession(w http.ResponseWriter, r *http.Request, id string) {
 			a.internal(w)
 			return
 		}
-		if ok {
-			// The copy belongs to its machine (queue/machines.go).
-			cp = &SessionCopy{Runner: wsp.Machine, Kind: wsp.Kind, Name: wsp.Space, Folder: wsp.FolderRef,
-				Closed: wsp.Closed, Removed: wsp.Removed, Error: wsp.RemovalError}
-			if wsp.Closed != nil {
-				closed[ws] = *wsp.Closed
-			}
+		if ok && wsp.Closed != nil {
+			closed[ws] = *wsp.Closed
 		}
 	}
 	// Archived comes from rec (the store snapshot's session.archived); closed
 	// is annotated from the queue.
 	out.Session = a.withClosed(rec, closed)
-	out.Session.Copy = cp
 	states, err := a.sessionStates([]store.Session{rec})
 	if err != nil {
 		a.internal(w)

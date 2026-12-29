@@ -363,10 +363,13 @@ func TestResultPromptBounded(t *testing.T) {
 	}
 }
 
-// A worktree's session names its repo as its folder.
+// A worktree's session, from before 0.6.12, names its repo as its folder.
 func TestSessionFolderOfARepo(t *testing.T) {
 	q, _ := open(t)
-	j := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", RepoRef: refX, Machine: conA, Base: "main"})
+	j := makeJob(t, q, Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", FolderRef: refX, Machine: conA})
+	if _, err := q.db.Exec(`UPDATE jobs SET spec = json_set(json_remove(spec, '$.folder_ref'), '$.repo_ref', ?) WHERE id = ?`, refX, j.ID); err != nil {
+		t.Fatal(err)
+	}
 	if ref, con, repo, err := q.SessionFolder(DefaultTeam, j.Session); err != nil || ref != refX || con != conA || !repo {
 		t.Fatalf("%q %q %v", ref, con, err)
 	}

@@ -274,12 +274,11 @@ type sessionPlan struct {
 // store.Workspace will read it.
 func (p *sessionPlan) planWorkspace(e event.Event) {
 	p.wsEvent = &e
-	sb := e.Sandbox != nil && *e.Sandbox
-	mode := e.Mode
-	if mode == "" && !sb {
-		mode = store.ModeDirect
+	mode := store.ModeDirect
+	if e.Sandbox != nil && *e.Sandbox {
+		mode = store.ModeCopy
 	}
-	p.workspace = store.Workspace{ID: e.Workspace, Folder: e.Folder, FolderRef: e.FolderRef, Machine: e.Machine, Sandbox: sb, Mode: mode, Created: e.Time, Asked: e.Asked}
+	p.workspace = store.Workspace{ID: e.Workspace, Folder: e.Folder, FolderRef: e.FolderRef, Machine: e.Machine, Mode: mode, Created: e.Time}
 	for _, f := range e.Folders {
 		p.workspace.Folders = append(p.workspace.Folders, store.WorkspaceFolder{Name: ids.FolderName(f.Name), Folder: f.Folder, FolderRef: f.FolderRef})
 	}

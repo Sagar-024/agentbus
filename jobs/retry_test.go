@@ -10,6 +10,7 @@ import (
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/gateway"
 	"github.com/staysup/agentbus/ids"
+	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/store"
 )
@@ -451,14 +452,14 @@ func TestUnreachedTurnContinuesOnTheSessionsAgentNow(t *testing.T) {
 			if c.shell {
 				return queue.Spec{Harness: "shell", AgentID: "shell", AgentBox: "none", Access: "none"}, "", nil
 			}
-			mode := queue.ModeDirect
+			mode := policy.Direct
 			if narrowed {
-				mode = queue.ModeCopy
+				mode = policy.Copy
 			}
 			return queue.Spec{Harness: "codex", AgentID: "a_builder", AgentBox: "none", Access: "subscription", AgentModel: "m-new", AgentMode: mode}, "", nil
 		})
 		if _, _, err := e.q.Create(queue.DefaultTeam, queue.KindTurn, "",
-			queue.Spec{Harness: "claude", AgentID: "a_builder", AgentBox: "none", Access: "subscription", AgentModel: "m-old", AgentMode: queue.ModeDirect, Prompt: "build it"}, queue.Links{}); err != nil {
+			queue.Spec{Harness: "claude", AgentID: "a_builder", AgentBox: "none", Access: "subscription", AgentModel: "m-old", AgentMode: policy.Direct, Prompt: "build it"}, queue.Links{}); err != nil {
 			t.Fatal(err)
 		}
 		first := e.run(t, agentFailed, func(j queue.Job) { e.call(t, j, 1, 502, gateway.Unreached) })

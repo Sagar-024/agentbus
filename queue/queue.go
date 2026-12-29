@@ -371,9 +371,9 @@ func (e *GapError) Error() string { return fmt.Sprintf("queue: events must start
 const HomeAgent = "agent"
 
 // Spec is what a turn job asks for. It is frozen when the job is made. A
-// session's first job names its workspace: Folder, used as it is. (Repo and Base,
-// a git worktree the runner made, and Isolate, a copy of the folder, are an older
-// build's, and refused: WorksInCopy.) A later job names Session, and may name an
+// session's first job names its workspace: Folder, used as it is. (Repo,
+// a git worktree the runner made, Isolate and Fork, a copy, and several Folders
+// are an older build's, and refused: WorksInCopy.) A later job names Session, and may name an
 // agent: its turn then runs on that agent, in the session's workspace.
 //
 // Harness is the harness, the program that runs the turn, such as claude; its
@@ -401,7 +401,6 @@ type Spec struct {
 	RepoRef string            `json:"repo_ref,omitempty"`
 	// Machine is the id of the machine whose runner takes the job.
 	Machine string `json:"machine,omitempty"`
-	Base    string `json:"base,omitempty"`
 	// Labels: a runner takes the job only if it has every one.
 	Labels  []string      `json:"labels,omitempty"`
 	Session ids.SessionID `json:"session,omitempty"`
@@ -520,13 +519,9 @@ type Spec struct {
 	// any other runner refuses it. It is not part of the request's hash.
 	Wall string `json:"wall,omitempty"`
 	// Fork, on a job of a workspace made from another workspace's copy: the
-	// source and the checkpoint its copy is made from. Filled by control from
-	// the record, never by a caller. Copy is retired, so its turn is refused.
+	// source and the checkpoint its copy was made from. Only a job from before
+	// 0.7.7 has one, and it is refused (WorksInCopy).
 	Fork *Fork `json:"fork,omitempty"`
-	// Asked: the workspace was made for an asked session (event.Event.Asked),
-	// filled by control from the record. The asked agent is told it runs apart from
-	// its asker (run.Request.AskedApart).
-	Asked bool `json:"asked,omitempty"`
 	// TimeLimit, for a turn: the most seconds it may run before its runner
 	// stops it, as a stop does, and it ends failed with reason timeout. 0 is
 	// no limit.
@@ -725,39 +720,29 @@ type Job struct {
 	Workspace *Workspace `json:"workspace,omitempty"`
 }
 
-// TurnMode is the mode a job of kind with spec runs in, the one rule for it
-// on control: ModeDirect for a turn in the folder as it is, ModeCopy for a turn
-// in a copy (an isolated copy, or a worktree), and for one in scratch: it has no
-// folder of the person's to work in as it is, so it puts work only in its own
-// line, as a turn in a copy does. "" for a job that is no turn. Where
-// the turn's edits land is read from it (jobs.TurnGrant); what it may do and its
-// box are not (WallOf).
-func TurnMode(kind string, spec Spec) string {
-	switch {
-	case kind != KindTurn:
-		return ""
-	case !(spec.Isolate || spec.Repo != "" || spec.RepoRef != "" || spec.Scratch != ""):
-		return ModeDirect
-	}
-	return ModeCopy
+// InFolder says a job of kind with spec is a turn that works in a folder of the
+// person's as it is, the one rule for it on control. One in scratch has no such
+// folder, so it puts work only in its own line, and a job of a copy never runs. The
+// turn's reach is read from it (jobs.TurnGrant); what it may do and its box are not
+// (WallOf).
+func InFolder(kind string, spec Spec) bool {
+	return kind == KindTurn && spec.Scratch == "" && !WorksInCopy(spec, nil)
 }
 
-// ModeRefusal is why a turn job of kind with spec may not be made, or nil:
-// the one rule that holds a turn to its agent's mode (spec.AgentMode, as the
-// saved agent stores it). The mode its workspace gives it
-// (TurnMode) must be within its agent's: one saved in Copy mode never works in
-// the folder as it is. A Direct agent works where it is pointed. A command is
-// held to nothing here. Fixed wording: the API answers it, and a delivery or a
-// retry that it stops names it.
+// ModeRefusal is why a turn job of kind with spec may not be made, or nil: the
+// one rule that holds a turn to its agent's mode (spec.AgentMode, as the saved
+// agent stores it). An agent saved in Copy mode never works in the folder as it
+// is. A Direct agent works where it is pointed. A command is held to nothing
+// here. Fixed wording: the API answers it, and a delivery or a retry that it
+// stops names it.
 func ModeRefusal(kind string, spec Spec) *ModeRefused {
 	agent := policy.StoredMode(spec.AgentMode)
-	if kind != KindTurn || agent == "" {
+	switch {
+	case kind != KindTurn || agent == "" || agent == policy.Direct:
 		return nil
-	}
-	if !policy.Of(agent).Known() {
+	case agent != policy.Copy:
 		return &ModeRefused{Why: "the agent's mode is not one AgentBus knows, so its turn was not started"}
-	}
-	if agent != policy.Copy || TurnMode(kind, spec) != ModeDirect {
+	case !InFolder(kind, spec):
 		return nil
 	}
 	name := spec.AgentName
@@ -779,7 +764,7 @@ func (e *ModeRefused) Error() string { return e.Why }
 
 // WallOf is the wall a job of kind with spec runs in, the one rule for it:
 // "" for a job that is no turn, and for a turn that runs with no box
-// (NoBox); WallCopy for every other turn, in a copy or in the folder as it is.
+// (NoBox); WallCopy for every other turn.
 // Control stamps it on the job and routes the job by it to a runner that can
 // build it (caps.go, where wallOf is the same rule in SQL), and the runner
 // builds what it says.
@@ -793,13 +778,6 @@ func WallOf(kind string, spec Spec) string {
 // WallCopy is the one wall a turn runs in (Spec.Wall); the runner's package
 // wall names it the same.
 const WallCopy = "copy"
-
-// The modes TurnMode names, the same words as settings.ModeDirect and ModeCopy
-// (the queue may not import settings: the folder side uses its types).
-const (
-	ModeDirect = "direct"
-	ModeCopy   = "copy"
-)
 
 // Workspace kinds.
 const (
@@ -821,21 +799,12 @@ type Workspace struct {
 	// folder used as it is, by its reference. Folder: a path on the
 	// runner, kept only by a session made before these ids. The control
 	// plane reads no file through any of them.
-	Space     string `json:"space,omitempty"`
-	FolderRef string `json:"folder_ref,omitempty"`
-	Folder    string `json:"folder,omitempty"`
-	Repo      string `json:"repo,omitempty"`
-	Base      string `json:"base,omitempty"`
-	// Snapshot: the snapshot id of the session's copy as it was made, the
-	// root hash of its first checkpoint's tree. Empty for a folder used as
-	// it is, and for a session made before snapshot ids.
-	Snapshot string     `json:"snapshot,omitempty"`
-	Created  time.Time  `json:"created"`
-	Closed   *time.Time `json:"closed,omitempty"`
-	Removed  *time.Time `json:"removed,omitempty"`
-	// RemovalError: the runner could not remove the worktree. It is left on
-	// disk, and the session counts as removed so it is not tried forever.
-	RemovalError string `json:"removal_error,omitempty"`
+	Space     string     `json:"space,omitempty"`
+	FolderRef string     `json:"folder_ref,omitempty"`
+	Folder    string     `json:"folder,omitempty"`
+	Created   time.Time  `json:"created"`
+	Closed    *time.Time `json:"closed,omitempty"`
+	Removed   *time.Time `json:"removed,omitempty"`
 }
 
 // Attempt is one execution of a job.
@@ -976,9 +945,6 @@ func CheckFinish(j Job, f Finish) error {
 	if j.Kind == KindTurn && f.Session != "" && f.Session == j.Session && f.Workspace != nil {
 		w := f.Workspace
 		if w.Kind != WorkspaceWorktree && w.Kind != WorkspaceCopy && w.Kind != WorkspaceFolder {
-			return ErrBadState
-		}
-		if w.Snapshot != "" && !SnapshotShape.MatchString(w.Snapshot) {
 			return ErrBadState
 		}
 		if w.Space != "" && !SpaceShape.MatchString(w.Space) || w.FolderRef != "" && !FolderRefShape.MatchString(w.FolderRef) {
@@ -2436,14 +2402,14 @@ type querier interface {
 	QueryRow(string, ...any) *sql.Row
 }
 
-var workspaceCols = `id, ` + copyMachine("copies") + `, kind, folder, repo, base, snapshot, created, closed, removed, removal_error`
+var workspaceCols = `id, ` + copyMachine("copies") + `, kind, folder, created, closed, removed`
 
 func scanWorkspace(s scanner) (Workspace, error) {
 	var w Workspace
 	var created int64
 	var closed, removed sql.NullInt64
 	var where string
-	err := s.Scan(&w.Session, &w.Machine, &w.Kind, &where, &w.Repo, &w.Base, &w.Snapshot, &created, &closed, &removed, &w.RemovalError)
+	err := s.Scan(&w.Session, &w.Machine, &w.Kind, &where, &created, &closed, &removed)
 	w.Created, w.Closed, w.Removed = fromNanos(created), optTime(closed), optTime(removed)
 	w.setWhere(where)
 	return w, err
@@ -3539,8 +3505,8 @@ func (q *Queue) End(runnerID, attemptID string, number int, f Finish) (Job, erro
 		if j.Kind == KindTurn && f.Session != "" && f.Session == j.Session && f.Workspace != nil {
 			id := CopyKey(j.Spec.Workspace, f.Session)
 			w := f.Workspace
-			if _, err := tx.Exec(`INSERT INTO copies(id, team, runner, kind, folder, repo, base, snapshot, created) VALUES(?,?,?,?,?,?,?,?,?)
-				ON CONFLICT DO NOTHING`, string(id), j.Team, runnerID, w.Kind, w.where(), w.Repo, w.Base, w.Snapshot, nanos(now)); err != nil {
+			if _, err := tx.Exec(`INSERT INTO copies(id, team, runner, kind, folder, created) VALUES(?,?,?,?,?,?)
+				ON CONFLICT DO NOTHING`, string(id), j.Team, runnerID, w.Kind, w.where(), nanos(now)); err != nil {
 				return fmt.Errorf("queue: write workspace: %w", err)
 			}
 		}

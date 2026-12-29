@@ -663,18 +663,13 @@ type Snapshot struct {
 	NextBefore *int64 `json:"next_before" doc:"The before for the next, older page, or null when there are no older sessions."`
 }
 
-// Session is one session: the record's, when it was closed, and -- only on the
-// single GET /api/v0/sessions/{id} -- where its turns run.
+// Session is one session: the record's, and when it was closed.
 type Session struct {
 	store.Session
 	Closed *time.Time `json:"closed,omitempty" doc:"When the session was closed, before close was retired. It took no more turns, and resumable is false. New sessions are never closed; closing now archives. The default list hides a closed session, like an archived one."`
 	// Archived (when the session was archived) comes from the embedded
 	// store.Session: it is a session.archived event in the record, so it is set
 	// here with no help from the queue.
-	// Copy is where the session's turns run, filled only by the single
-	// GET /api/v0/sessions/{id}; the list leaves it absent, as a turn's prompt
-	// and reply are absent on the turn list.
-	Copy *SessionCopy `json:"copy,omitempty" doc:"Only on GET /api/v0/sessions/{id}: where the session's turns run, on its runner. Absent on the sessions list, and absent until the session's first turn on this service has ended."`
 	// Runner is the machine a session with no folder belongs to, from the
 	// queue (scratchRunners). A workspace names its own.
 	Runner string `json:"runner,omitempty" doc:"For a session with no folder: the machine it runs on, by its id (con_ and 16 hex digits), as GET /api/v0/runners names it. The runner that started its first turn; absent until then. Absent for a session on a folder, whose workspace names its machine."`

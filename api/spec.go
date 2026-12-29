@@ -54,7 +54,7 @@ const specIntro = "agentbus runs on your machine, between your coding agents and
 	"its harness's client of the tool server (`POST /api/v0/mcp`) sends it. An agent reaches AgentBus through tools only: `ask_agent` and the like, `read_api`, which makes one GET on this API with the turn's token, and `call_api`, which makes any one call. " +
 	"What any token may do is decided by one function, for keys and turns alike: by the lines of the key it acts with and of every key above it (made_by), from the root key down. A key's allow list keeps only what it names (absent, it keeps everything above it; empty, nothing), a forbid takes away and wins. A turn acts with its agent's own key, whoever asked for it, with the lines that key had when the turn started, so a change reaches the agent's next turn. Its mode allows and refuses no action. A refusal is a 403 with the action, the object, the line that refused, whose act it was (side) and the keys that decided (chain), and one `action.refused` event says the same. " +
 	"A line on a session holds for everything in it: its turns, their record, diff, changes and stop, its events, the ons it watches or is delivered, and the workspace that holds it. All of them are decided on the session, once. Starting a turn is decided on its agent, in a session that goes on too. A list or the event stream leaves out what it may not read; a named one is refused. " +
-	"The mode says only where a turn's edits land: in the folder as it is (direct), or in a copy. A turn that works in a copy puts work only in its own workspace and the workspaces its session made, and has only its own workspace's folders. No call waits for a person: it is allowed or refused at once. " +
+	"The mode says only where a turn's edits land: in the person's folder as it is (direct). A session with no folder has no mode: its turns work in a scratch, put work only in that scratch and the workspaces their session made, and have none of a machine's folders. No call waits for a person: it is allowed or refused at once. " +
 	"Every operation names its level in `x-agentbus-level`: read, write, delete, send or permissions, and in `x-agentbus-session` how it finds the session it is decided on: path (its {id} is the session), turn (its {id} is a turn, in its session), query (the session query; without one, each item), body (the body or the record names it), items (each item of a list), workspace (its {id} is a workspace: every session in it), or none. " +
 	"An operation that carries calls of their own (the tool server, a machine action, an integration's paths) is at read and says `x-agentbus-level-per-call`: each call is decided by its own. " +
 	"Any turn sends work only to its own session and the sessions that belong to its agent's key: those its agent's turns opened, in any session, and those opened by the work they asked for. Each operation says what a turn token may do there. " +
@@ -94,8 +94,8 @@ var (
 	docListSessions   = "A turn token may call this: it lists the sessions its key may read. " + turnReads
 	docListCosts      = "A turn token may call this: it sums the sessions its key may read. " + turnReads
 	docListWorkspaces = "A turn token may call this: it lists the workspaces whose sessions its key may read. " + turnReads
-	docListFolders    = "A turn token may call this: a turn that works in the folder as it is lists every folder, as an API key does; one that works in a copy lists only its own workspace's folders."
-	docHomeFiles      = "A turn token may call this only when its own workspace works in the folder as it is: a machine's home is outside every copy."
+	docListFolders    = "A turn token may call this: a turn that works in the folder as it is lists every folder, as an API key does; one that works in no folder lists none."
+	docHomeFiles      = "A turn token may call this only when its own workspace works in the folder as it is."
 	docStream         = "A turn token may stream any session, or without session every one, and gets what its key may read. " + turnReads
 	docWriteEvent     = "A turn token may write into any session, unless its key says no; the event's origin names its turn. "
 	docReadBrakes     = "A turn token may read this too. Only the owner changes it."
@@ -173,7 +173,7 @@ const turnReads = "The key its agent acts with decides, on the session, wherever
 
 // turnEdits is the one rule for which workspaces a turn token puts work in
 // (worksIn).
-const turnEdits = "A turn that works in a copy opens sessions in, updates, discards and closes only its own workspace and the workspaces its session made: any other is 403. " +
+const turnEdits = "A turn that works in no folder opens sessions only in its own scratch and the workspaces its session made: any other is 403. " +
 	"A turn that works in the folder as it is has no such limit. "
 
 // askTimeLimit says how long a turn no person started may run.
@@ -893,7 +893,7 @@ func accessReplies(rt route) []reply {
 	forbidden := fail(http.StatusForbidden, "The service is on loopback and the Host header does not name it on 127.0.0.1, localhost or [::1].")
 	forbidden.name = "ForbiddenHost"
 	if !rt.public && !rt.self {
-		forbidden.doc += " Or a turn that works in a copy was sent to put work outside its own workspaces; or a policy refused the call: then action, on, rule, side and chain say what refused it."
+		forbidden.doc += " Or a turn that works in no folder asked to put work outside its own scratch; or a policy refused the call: then action, on, rule, side and chain say what refused it."
 		forbidden.name = "ForbiddenToken"
 	}
 	if rt.public {

@@ -509,11 +509,6 @@ type Request struct {
 	// Origin, when set, is stored on turn.started: who started the turn
 	// when the person did not.
 	Origin *event.Origin
-	// AskedApart: an asked turn runs in a workspace AgentBus made for the ask,
-	// apart from its asker's (queue.Spec.Asked), so its folder holds the
-	// asker's work as it was at the ask and its token does not reach the
-	// asker's session.
-	AskedApart bool
 	// Note, when set, gives the turn a note for its next main-thread model
 	// call (a runner's attempt, runner.localNote), its first one too: who
 	// asked for the turn goes that way, after the history, for a harness own replay serves.
@@ -697,7 +692,7 @@ func (e *Engine) Start(req Request) (*Turn, error) {
 	}
 	return e.start(turn{harness: req.Harness, folder: req.Folder, continuity: continuity, context: context, folderRef: req.FolderRef, workspace: req.Workspace, walled: req.Boxed, boxedScratch: req.BoxedScratch, scratch: req.Scratch, wallNoSockets: req.WallNoSockets, cache: req.Cache, session: id, id: req.Turn,
 		model: model, prompt: req.Prompt, key: req.IdempotencyKey,
-		agentID: req.AgentID, agentName: req.AgentName, agentDescription: req.AgentDescription, install: req.Install, agentHome: req.AgentHome, access: req.Access, keyEnv: req.KeyEnv, origin: req.Origin, askedApart: req.AskedApart, note: req.Note, root: req.Root, depth: req.Depth,
+		agentID: req.AgentID, agentName: req.AgentName, agentDescription: req.AgentDescription, install: req.Install, agentHome: req.AgentHome, access: req.Access, keyEnv: req.KeyEnv, origin: req.Origin, note: req.Note, root: req.Root, depth: req.Depth,
 		token: req.Token, apiURL: req.APIURL, standIn: req.StandIn, ownLogin: req.OwnLogin, signin: req.Signin, recorded: req.Recorded, toolNames: req.ToolNames,
 		settings: req.Settings, rulesErr: req.RulesError})
 }
@@ -938,7 +933,7 @@ func (e *Engine) next(req Request) (*Turn, error) {
 	t := turn{next: true, harness: agent, folder: c.Folder, folderRef: c.FolderRef, workspace: req.Workspace, walled: req.Boxed, boxedScratch: req.BoxedScratch, scratch: req.Scratch, wallNoSockets: req.WallNoSockets, cache: req.Cache, session: session, id: req.Turn, resumeID: c.ResumeID, replayFrom: from,
 		recoveredFrom: recovered, recoveredWhy: recoveredWhy, continuity: continuity, model: model,
 		prompt: req.Prompt, context: context, key: req.IdempotencyKey,
-		agentID: agentID, agentName: req.AgentName, agentDescription: req.AgentDescription, install: req.Install, agentHome: req.AgentHome, access: access, keyEnv: keyEnv, origin: req.Origin, askedApart: req.AskedApart, note: req.Note, root: req.Root, depth: req.Depth,
+		agentID: agentID, agentName: req.AgentName, agentDescription: req.AgentDescription, install: req.Install, agentHome: req.AgentHome, access: access, keyEnv: keyEnv, origin: req.Origin, note: req.Note, root: req.Root, depth: req.Depth,
 		token: req.Token, apiURL: req.APIURL, standIn: req.StandIn, ownLogin: req.OwnLogin, signin: req.Signin, recorded: req.Recorded, toolNames: req.ToolNames,
 		settings: req.Settings, rulesErr: req.RulesError}
 	if said && continuity == ByTranscript {
@@ -1073,7 +1068,6 @@ type turn struct {
 	access                   string      // how it reaches its model
 	keyEnv                   string      // for openrouter: the name of the key's variable
 	origin                   *event.Origin
-	askedApart               bool
 	note                     func(text string) // Request.Note
 	missing, missingWhy      string            // the earlier turn whose history it lacks, and why (history.missing)
 	root                     string            // the request tree's root session; "" for this one
@@ -1367,7 +1361,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 		e.cfg.Logf("run.doc session=%s turn=%s left_out=%s", t.session, t.id, why)
 	}
 	doc = contextText(doc)
-	askText := contextText(joinText(stepLine(t.origin), askedLine(asked, tools, t.askedApart, t.scratch != "" && t.scratch != t.session, t.scratch != "" && t.scratch == t.session)))
+	askText := contextText(joinText(stepLine(t.origin), askedLine(asked, tools, t.scratch != "" && t.scratch != t.session, t.scratch != "" && t.scratch == t.session)))
 	// It changes from turn to turn, so it goes after the history: a note
 	// the turn's first model call carries (notes), where own replay
 	// keeps it at its place for the rest of the turn and in the session's
@@ -2271,23 +2265,15 @@ func stepLine(o *event.Origin) string {
 
 // askedLine tells an asked agent where it was asked from and what its folder
 // holds. In its asker's workspace, with tools, it says how to read that
-// session's changes through read_api. Apart (a workspace AgentBus made for
-// the ask, of the agent's own narrower mode), its folder holds the asker's
-// work as it was at the ask, which is what it is to read, so it names no read
-// of the asker's session. In its asker's scratch the files are before it, and
+// session's work through read_api. In its asker's scratch the files are before it, and
 // no change of a scratch is recorded, so it names none either. In a scratch of
 // its own it has none of the asker's files, and it is told how they can reach
 // it. "" for a turn nobody asked for.
-func askedLine(asked *event.Origin, tools, apart, sameScratch, ownScratch bool) string {
+func askedLine(asked *event.Origin, tools, sameScratch, ownScratch bool) string {
 	if asked == nil {
 		return ""
 	}
 	who := "Another agent asked for this work, from session " + asked.Session + ", turn " + asked.Turn + "."
-	if apart {
-		return who + " You run in a workspace of your own, which AgentBus made for this ask because your mode gives you less room than that agent's: " +
-			"your folder holds that agent's work as it was when it asked, its unapplied changes included. " +
-			"Read its work there."
-	}
 	if sameScratch {
 		return who + " You work in the same scratch folder as that agent: its files are there."
 	}

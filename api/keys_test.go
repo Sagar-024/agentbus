@@ -579,8 +579,8 @@ func TestKeysNameTheirMaker(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.api.cfg.RunnerTokens = fakeTurns(e.store, map[string]run.Grant{
-		"tok_direct": {Session: "s_d", Turn: "t_direct", Root: "s_d", Policy: policy.Of(policy.Direct)},
-		"tok_copy":   {Session: "s_c", Turn: "t_copy", Root: "s_c", Policy: policy.Of(policy.Copy)},
+		"tok_direct": {Session: "s_d", Turn: "t_direct", Root: "s_d", InFolder: true},
+		"tok_copy":   {Session: "s_c", Turn: "t_copy", Root: "s_c"},
 	})
 	l, _ := listKeysAs(t, e, token)
 	first := l.Keys[0].ID
@@ -614,7 +614,7 @@ func TestRevokeTakesTheKeysBelow(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.api.cfg.RunnerTokens = fakeTurns(e.store, map[string]run.Grant{
-		"tok_direct": {Session: "s_d", Turn: "t_direct", Root: "s_d", Policy: policy.Of(policy.Direct)},
+		"tok_direct": {Session: "s_d", Turn: "t_direct", Root: "s_d", InFolder: true},
 	})
 	mid := makeKeyAs(t, e, token, "mid")
 	low := makeKeyAs(t, e, mid.Key, "low")
@@ -697,7 +697,7 @@ func TestDirectTurnsCodeIsASignInOfItsAgentsKey(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.api.cfg.RunnerTokens = fakeTurns(e.store, map[string]run.Grant{
-		"tok_direct": {Session: "s_d", Turn: "t_direct", Root: "s_d", Policy: policy.Of(policy.Direct)},
+		"tok_direct": {Session: "s_d", Turn: "t_direct", Root: "s_d", InFolder: true},
 	})
 	code, raw := with(t, e, "tok_direct", "POST", "/api/v0/signin/codes", "")
 	var made SignInCode
@@ -754,7 +754,7 @@ func TestARunningTurnOutlivesItsKeys(t *testing.T) {
 	}
 	pinTurn(t, e, r, j.Turn) // it runs, so it keeps the lines it started with
 	e.api.cfg.RunnerTokens = fakeTurns(e.store, map[string]run.Grant{
-		"tok_turn": {Session: sid, Turn: j.Turn, Root: sid, Agent: ag.ID, Policy: policy.Of(policy.Direct)},
+		"tok_turn": {Session: sid, Turn: j.Turn, Root: sid, Agent: ag.ID, InFolder: true},
 	})
 	calls := func(when string) {
 		t.Helper()
@@ -991,7 +991,7 @@ func TestRevokeAtHandlerEntryRefusesWrites(t *testing.T) {
 			t.Fatal(err)
 		}
 		e.api.cfg.RunnerTokens = fakeTurns(e.store, map[string]run.Grant{
-			"tok_turn": {Session: sid, Turn: j.Turn, Root: sid, Policy: policy.Of(policy.Direct)},
+			"tok_turn": {Session: sid, Turn: j.Turn, Root: sid, InFolder: true},
 		})
 		before := e.store.Last()
 		rec := serveHooked(t, e, "tok_turn", "POST", "/api/v0/events",
@@ -1281,7 +1281,7 @@ func TestRevokeAtHandlerEntryRefusesWrites(t *testing.T) {
 					t.Fatal(err)
 				}
 				e.api.cfg.RunnerTokens = fakeTurns(e.store, map[string]run.Grant{
-					"tok_mcp": {Session: sid, Turn: j.Turn, Root: sid, Policy: policy.Of(policy.Copy)},
+					"tok_mcp": {Session: sid, Turn: j.Turn, Root: sid},
 				})
 				// Its agent's key takes the lines of an agent in a copy.
 				agent := j.Spec.AgentKey
@@ -1895,7 +1895,7 @@ func TestATurnRevokesItsOwnKeyAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 		e.api.cfg.RunnerTokens = fakeTurns(e.store, map[string]run.Grant{
-			tok: {Session: sid, Turn: j.Turn, Root: sid, Policy: policy.Of(policy.Direct)},
+			tok: {Session: sid, Turn: j.Turn, Root: sid, InFolder: true},
 		})
 		return k, j
 	}
@@ -2094,7 +2094,7 @@ func TestAnEndedTurnAddsNoIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	pinTurn(t, e, r, j.Turn)
-	e.api.cfg.RunnerTokens = fakeTurns(e.store, map[string]run.Grant{"tok_turn": {Session: sid, Turn: j.Turn, Root: sid, Agent: ag.ID, Policy: policy.Of(policy.Direct)}})
+	e.api.cfg.RunnerTokens = fakeTurns(e.store, map[string]run.Grant{"tok_turn": {Session: sid, Turn: j.Turn, Root: sid, Agent: ag.ID, InFolder: true}})
 	if _, err := e.q.RevokeKey(queue.DefaultTeam, k.ID); err != nil {
 		t.Fatal(err)
 	}

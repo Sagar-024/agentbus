@@ -665,7 +665,6 @@ func TestOpenAPISchemasMatchTypes(t *testing.T) {
 		"Turn":           reflect.TypeFor[Turn](),
 		"OneTurn":        reflect.TypeFor[OneTurn](),
 		"OneSession":     reflect.TypeFor[OneSession](),
-		"SessionCopy":    reflect.TypeFor[SessionCopy](),
 		"SessionUpdate":  reflect.TypeFor[SessionUpdate](),
 		"Started":        reflect.TypeFor[Started](),
 		"EventRequest":   reflect.TypeFor[EventRequest](),

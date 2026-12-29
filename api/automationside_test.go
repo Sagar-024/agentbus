@@ -19,6 +19,7 @@ import (
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/store"
 	"github.com/staysup/agentbus/testwait"
 )
 
@@ -248,7 +249,7 @@ func (x *autoEnv) delivers() {
 			if scratch != "" {
 				return queue.DeliverTo{Workspace: string(ws), Scratch: scratch, Machine: w.Machine, ScratchOwn: w.ScratchOwn}, true, nil
 			}
-			return queue.DeliverTo{Workspace: w.ID, FolderRef: w.FolderRef, Folders: Places(w), Machine: w.Machine, Isolate: w.Sandbox, Fork: ForkOf(w)}, true, nil
+			return queue.DeliverTo{Workspace: w.ID, FolderRef: w.FolderRef, Machine: w.Machine, Isolate: w.Mode == store.ModeCopy}, true, nil
 		}, func(session ids.SessionID, asking queue.Spec) (queue.Spec, string, error) {
 			id, _, err := x.store.SessionAgent(session)
 			if err != nil {

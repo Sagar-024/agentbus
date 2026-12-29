@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/staysup/agentbus/event"
-	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/run"
 	"github.com/staysup/agentbus/store"
 	"github.com/staysup/agentbus/testwait"
@@ -23,7 +22,7 @@ func TestTurnTokenKeyIsShownAsSent(t *testing.T) {
 	e, dir := heldEnv(t)
 	sess := e.newSession(t, t.TempDir(), false)
 	e.api.cfg.RunnerTokens = fakeTurns(e.store, map[string]run.Grant{
-		"tok_own": {Session: sess, Turn: "t_own", Root: sess, Policy: policy.Of(policy.Direct)},
+		"tok_own": {Session: sess, Turn: "t_own", Root: sess, InFolder: true},
 	})
 	code, out := asTok(t, e, "tok_own", "POST", "/api/v0/turns", `{"session":"`+sess+`","agent":"claude","prompt":"hi","idempotency_key":"tok-1"}`)
 	var st Started

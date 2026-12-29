@@ -197,7 +197,7 @@ func TestQueuedTurnStoppedEnds(t *testing.T) {
 func TestTurnStoppedBeforeItStartedNamesItsWorkspace(t *testing.T) {
 	q, st := openQS(t)
 	const ws = ids.WorkspaceID("ws_a000000000000001")
-	j, _, err := q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi", Workspace: ws, Asked: true}, queue.Links{})
+	j, _, err := q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", AgentID: "claude", AgentBox: "asker", Folder: "/x", Prompt: "hi", Workspace: ws}, queue.Links{})
 	if err != nil {
 		t.Fatal(err)
 	}

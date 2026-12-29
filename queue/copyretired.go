@@ -16,13 +16,15 @@ import (
 
 // WorksInCopy says a job of spec, whose workspace is recorded as w (nil when
 // the queue has no row of it), is one of a copy, or of the git worktree an older
-// release made: its spec says isolate, or its workspace's row alone says what it
-// is, since a job an older build queued can lack isolate. A scratch is neither.
+// release made: its spec says so (isolate, a repo, a fork, several folders, which
+// only a copy held), or its workspace's row alone says what it
+// is, since a job an older build queued can lack them. A scratch is neither.
 func WorksInCopy(spec Spec, w *Workspace) bool {
 	if spec.Scratch != "" {
 		return false
 	}
-	return spec.Isolate || w != nil && (w.Kind == WorkspaceCopy || w.Kind == WorkspaceWorktree)
+	return spec.Isolate || spec.Repo != "" || spec.RepoRef != "" || spec.Fork != nil || len(spec.Folders) > 0 ||
+		w != nil && (w.Kind == WorkspaceCopy || w.Kind == WorkspaceWorktree)
 }
 
 // CopySessionRetired is why a turn or a command of a session that worked in a

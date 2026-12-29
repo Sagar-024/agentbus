@@ -12,9 +12,8 @@ import (
 )
 
 // Workspace is a workspace as its events describe it. A workspace is where
-// turns run: it owns the folder, the machine, the mode (a copy behind a
-// wall, or the person's real folder). One workspace backs the sessions that run in it: the person's and any it asks,
-// which share its one copy.
+// turns run: a folder on a machine, and the one line its turns share, those of
+// every session in it.
 //
 // All of it comes from the single workspace.created.
 type Workspace struct {
@@ -22,10 +21,9 @@ type Workspace struct {
 	Folder    string `json:"folder,omitempty" doc:"The person's folder the workspace runs in, for a workspace made before 0.6.11. Absent since: control keeps no path, and GET /api/v0/folders names the folder of folder_ref and machine."`
 	FolderRef string `json:"folder_ref,omitempty" doc:"The folder's reference (fld_ and 16 hex digits), as its connector issued it."`
 	Machine   string `json:"machine,omitempty" doc:"The machine that owns the folder (con_ and 16 hex digits). Absent only on a workspace recorded before machines were named."`
-	Sandbox   bool   `json:"sandbox" doc:"True for a copy behind a wall (mode copy), false for the person's real folder (mode direct). Kept for clients from before mode."`
-	// Mode is ModeDirect or ModeCopy, from its workspace.created: Sandbox
-	// false is direct, true is copy.
-	Mode string `json:"mode" doc:"The mode. direct: turns run in the person's folder as it is. copy: turns run in a copy of it behind a wall, and what they change reaches the folder only when applied. A workspace made as sandbox by a release before 0.7.4 reads as copy."`
+	// Mode is ModeDirect or ModeCopy, from its workspace.created (modeOf). The
+	// place of a scratch has none.
+	Mode string `json:"mode" doc:"The mode. direct: turns run in the person's folder as it is. copy: a workspace from before 0.7.7, whose turns ran in a copy of the folder. Copy is retired, so it takes no more turns. One made as sandbox by a release before 0.7.4 reads as copy."`
 	// Folders are the workspace's folders, in order: one for a workspace made
 	// with one folder (also in Folder and FolderRef, as before), several for
 	// one made with several (Folder and FolderRef then empty, so nothing reads
@@ -38,9 +36,7 @@ type Workspace struct {
 	// From: the workspace's copy is made from another workspace's copy, at one
 	// of its checkpoints (workspace.created's made_from). Nil for one made from
 	// its folders.
-	// Asked: AgentBus made it for an asked session (event.Event.Asked).
-	Asked bool                 `json:"asked,omitempty" doc:"True for a workspace AgentBus made for an asked agent whose mode was narrower than its asker's workspace (ask_agent). Absent otherwise."`
-	From  *event.WorkspaceFrom `json:"from,omitempty" doc:"For a workspace made from another workspace's copy: that workspace and the checkpoint its copy starts from. Its changes are kept in the record and never applied to the folders. Absent for a workspace made from its folders."`
+	From *event.WorkspaceFrom `json:"from,omitempty" doc:"For a workspace made from another workspace's copy: that workspace and the checkpoint its copy starts from. Its changes are kept in the record and never applied to the folders. Absent for a workspace made from its folders."`
 }
 
 // WorkspaceFolder is one folder of a workspace.
@@ -80,14 +76,13 @@ const resolvedWorkspace = `COALESCE(NULLIF(json_extract(ts.data, '$.workspace'),
 func (s *Store) Workspace(id ids.WorkspaceID) (w Workspace, found bool, err error) {
 	w.ID = string(id)
 	var folder, ref, machine, list, from sql.NullString
-	var sandbox, asked int
+	var sandbox int
 	var created int64
 	err = s.r.QueryRow(`SELECT json_extract(data, '$.folder'), json_extract(data, '$.folder_ref'),
 			json_extract(data, '$.machine'), COALESCE(json_extract(data, '$.sandbox'), 0), time,
-			json_extract(data, '$.folders'), json_extract(data, '$.made_from'),
-			COALESCE(json_extract(data, '$.asked'), 0)
+			json_extract(data, '$.folders'), json_extract(data, '$.made_from')
 		FROM events WHERE kind = ? AND json_extract(data, '$.workspace') = ? ORDER BY seq LIMIT 1`,
-		string(event.WorkspaceCreated), string(id)).Scan(&folder, &ref, &machine, &sandbox, &created, &list, &from, &asked)
+		string(event.WorkspaceCreated), string(id)).Scan(&folder, &ref, &machine, &sandbox, &created, &list, &from)
 	if errors.Is(err, sql.ErrNoRows) {
 		return w, false, nil
 	}
@@ -115,9 +110,7 @@ func (s *Store) Workspace(id ids.WorkspaceID) (w Workspace, found bool, err erro
 		}
 		w.From = &f
 	}
-	w.Sandbox = sandbox != 0
-	w.Asked = asked != 0
-	w.Mode = modeOf(w.Sandbox)
+	w.Mode = modeOf(sandbox != 0)
 	w.Created = time.Unix(0, created).UTC()
 	return w, true, nil
 }

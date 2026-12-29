@@ -624,7 +624,7 @@ func (s *Server) directFolder(j *queue.Job) {
 		return
 	}
 	ws, found, err := s.cfg.Record.Workspace(j.Spec.Workspace)
-	if err != nil || !found || ws.Sandbox || (ws.FolderRef == "" && ws.Folder == "") {
+	if err != nil || !found || ws.Mode != store.ModeDirect || (ws.FolderRef == "" && ws.Folder == "") {
 		return
 	}
 	// A workspace made before folder references names its folder by path

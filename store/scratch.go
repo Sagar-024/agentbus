@@ -71,7 +71,7 @@ func (s *Store) UnderCopy(session string) (bool, error) {
 			return false, err
 		}
 		if found {
-			if w, ok, err := s.Workspace(ws); err != nil || ok && w.Sandbox {
+			if w, ok, err := s.Workspace(ws); err != nil || ok && w.Mode == ModeCopy {
 				return err == nil, err
 			}
 		}

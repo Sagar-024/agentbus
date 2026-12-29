@@ -72,7 +72,7 @@ func TestSessionFromFolderTakesAgentsMode(t *testing.T) {
 			t.Fatalf("%d %s", code, raw)
 		}
 		ws := workspaceRecord(t, e, first.Workspace)
-		if ws.Mode != store.ModeDirect || ws.Sandbox || ws.FolderRef != ref || ws.Machine != machine {
+		if ws.Mode != store.ModeDirect || ws.FolderRef != ref || ws.Machine != machine {
 			t.Fatalf("workspace %+v, want the folder itself", ws)
 		}
 		// The next direct session shares it.

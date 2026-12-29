@@ -13,10 +13,9 @@ package api
 //
 // Two things about a turn are no action a line could name. Where it sends work: its
 // own session and those that belong to its agent's key (maySendTo). And where its edits land,
-// by its workspace's mode, which its job names (jobs.TurnGrant): one that works
-// in a copy puts work only in its own workspace and those its session made
-// (worksIn), and makes workspaces only of its own folders (workspaceAuthority,
-// workspaces.go). A turn that works in the folder as it is puts work anywhere,
+// which its job says (jobs.TurnGrant): one that works in no folder puts work only
+// in its own scratch and the workspaces its session made (worksIn), and makes no
+// workspace (workspaceAuthority, workspaces.go). A turn that works in the folder as it is puts work anywhere,
 // as the person does.
 //
 // A request tree is the person's session (its root) and every session work
@@ -31,7 +30,6 @@ import (
 	"slices"
 
 	"github.com/staysup/agentbus/ids"
-	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/run"
 	"github.com/staysup/agentbus/store"
@@ -39,9 +37,9 @@ import (
 
 // Refusals a turn token gets. Fixed wording: they never quote the request.
 const (
-	// turnDeliverRefused: a copy that is not the turn's own
+	// turnDeliverRefused: a place that is not the turn's own
 	// (worksIn).
-	turnDeliverRefused = "a turn that works in a copy has replies delivered only to sessions of its own workspace and of the workspaces its session made: each reply starts a turn there"
+	turnDeliverRefused = "a turn that works in no folder has replies delivered only to sessions of its own scratch and of the workspaces its session made: each reply starts a turn there"
 	turnSessionTwice   = "send session once: it names the one session the turn is read in"
 	// turnSendRefused: a turn sent to a session that is not the asker's to send
 	// to (maySendTo).
@@ -91,7 +89,7 @@ func (a *API) worksInSession(g run.Grant, session string) (bool, error) {
 	if session == g.Session {
 		return true, nil
 	}
-	if keeps, err := a.keepsCopy(g, session); err != nil || !keeps || g.Direct() {
+	if keeps, err := a.keepsCopy(g, session); err != nil || !keeps || g.InFolder {
 		return keeps, err
 	}
 	ws, found, err := a.workspaceOf(session)
@@ -101,16 +99,13 @@ func (a *API) worksInSession(g run.Grant, session string) (bool, error) {
 	return a.worksIn(g, ws)
 }
 
-// worksIn says g's edits may land in workspace ws: open a session there, take
-// its files into a new copy, or update, discard or close it. It decides no read,
-// and nothing about a session itself. A turn that works in the folder as it is,
-// and an API key, work anywhere. One that works in a copy works in its own
-// workspace and those its session made (ownWorkspace): that its edits land
-// there is what its mode says, and no line says "my own"
-// (DESIGN_one_permission_system.md, section 9). It goes with the modes, when the
-// rest of Copy is removed: since 0.7.7 no new copy is made.
+// worksIn says g may put work in workspace ws: open a session there. It decides no
+// read, and nothing about a session itself. A turn that works in a folder, and an
+// API key, work anywhere. One that works in none, in scratch, works in its own
+// place and the workspaces its session made (ownWorkspace): no line says "my own"
+// (DESIGN_one_permission_system.md, section 9).
 func (a *API) worksIn(g run.Grant, ws ids.WorkspaceID) (bool, error) {
-	if g.Direct() {
+	if g.InFolder {
 		return true, nil
 	}
 	return a.ownWorkspace(g, string(ws))
@@ -162,9 +157,8 @@ func (a *API) askChecks(w http.ResponseWriter, g run.Grant, body *TurnRequest) (
 // one that belongs to the key it acts with, its agent's (event.Owners): what a turn of
 // that agent opened, in whichever session, and what work it asked for opened. The keys
 // above its agent's give it nothing, so two agents of one person never reach each
-// other's. And only one whose policy is within the turn's: a turn in a copy sends no
-// work to a session in the folder as it is (policy.Policy.Within, the one check of two
-// modes), and one under a copy none to a session that is not (keepsCopy). It decides no
+// other's. And a turn that works in no folder sends no work to a
+// session that works in one (withinMode), and one under a copy none to a session that is not (keepsCopy). It decides no
 // read.
 func (a *API) maySendTo(g run.Grant, session string) (bool, error) {
 	if session == "" || g.Session == "" {
@@ -202,9 +196,9 @@ func (a *API) keepsCopy(g run.Grant, session string) (bool, error) {
 	return a.cfg.Store.UnderCopy(session)
 }
 
-// withinMode says work g sends may run in place w: w gives it
-// no more room than g has. It is asked of a session that is there (maySendTo) and
+// withinMode says work g sends may run in place w: a turn that works in no folder
+// sends none to a session that works in one. It is asked of a session that is there (maySendTo) and
 // of one a first turn opens (firstTurn).
 func withinMode(g run.Grant, w store.Workspace) bool {
-	return policy.Of(w.Mode).Within(g.Policy)
+	return g.InFolder || w.Mode != store.ModeDirect
 }

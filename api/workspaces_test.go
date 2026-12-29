@@ -27,7 +27,7 @@ func TestCreateWorkspaceAndSession(t *testing.T) {
 	// A direct workspace: sandbox false.
 	resp, raw = do(t, e.req(t, "POST", "/api/v0/workspaces", strings.NewReader(`{"folder_ref":"fld_1111111111111111","mode":"direct"}`)))
 	var direct store.Workspace
-	if resp.StatusCode != http.StatusCreated || json.Unmarshal([]byte(raw), &direct) != nil || direct.Sandbox {
+	if resp.StatusCode != http.StatusCreated || json.Unmarshal([]byte(raw), &direct) != nil || direct.Mode != store.ModeDirect {
 		t.Fatalf("direct workspace: %d %s", resp.StatusCode, raw)
 	}
 
@@ -54,7 +54,7 @@ func TestCreateWorkspaceAndSession(t *testing.T) {
 			found = &snap.Sessions[i]
 		}
 	}
-	if found == nil || found.Workspace != ws.ID || !found.Sandbox || found.Title != "Fix login" {
+	if found == nil || found.Workspace != ws.ID || found.Mode != store.ModeCopy || found.Title != "Fix login" {
 		t.Fatalf("session in list: %+v", found)
 	}
 

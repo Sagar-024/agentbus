@@ -80,7 +80,7 @@ func TestStartAgentFromADirectTurnReportsOnce(t *testing.T) {
 		t.Fatalf("start_agent: %s", failed)
 	}
 	w := workspaceOf(t, e, session)
-	if w.ID != ws || w.ID == home.ID || w.Mode != store.ModeDirect || w.FolderRef != home.FolderRef || w.FolderRef == "" || w.From != nil || w.Asked {
+	if w.ID != ws || w.ID == home.ID || w.Mode != store.ModeDirect || w.FolderRef != home.FolderRef || w.FolderRef == "" || w.From != nil {
 		t.Fatalf("the started agent's workspace %+v, want a new direct workspace of %s beside %s", w, home.FolderRef, home.ID)
 	}
 	if again, s2, _, _ := startAgent(t, e, tok, 1, map[string]any{"agent": string(lead.ID), "prompt": "quick"}); again != turn || s2 != session {

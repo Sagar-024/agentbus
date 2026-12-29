@@ -18,11 +18,10 @@ package api
 // A call through an integration is one action, use, on Integration::<name>, at
 // the level of the call's kind (integrations.go, useOf).
 //
-// A turn's mode says one thing: its edits land in a copy, or in place. A turn
-// whose edits land in a copy puts work only in the copies that are its own
-// (worksIn), and has the folders of its own workspace, no more of the machine
-// (agentLimits.machines). That goes with the modes, when the rest of Copy is
-// removed: since 0.7.7 no new copy is made.
+// A turn works in a folder of the person's or in none (run.Grant.InFolder). One
+// that works in none, in scratch, puts work only in its own scratch and the
+// workspaces its session made (worksIn), and has no folder of a machine
+// (agentLimits.machines).
 
 import (
 	"context"
@@ -308,8 +307,8 @@ type limits interface {
 	watch(a *API, w http.ResponseWriter, body *OnRequest) (to string, ok bool)
 	// machines is the machine reach of the grant, for what is a machine's
 	// rather than a workspace's (its folders, its home): every machine, one
-	// machine (a Direct session's), or only the folders of its own workspace
-	// (a Copy session's).
+	// machine, or only the folders of its own workspace: none, for a turn in
+	// scratch.
 	machines(a *API) (machineReach, error)
 	// makes checks a workspace the body asks for. ok false has answered.
 	makes(a *API, w http.ResponseWriter, body *WorkspaceRequest) bool
@@ -368,11 +367,11 @@ func (l agentLimits) watch(a *API, w http.ResponseWriter, body *OnRequest) (stri
 }
 
 // machines: a turn that works in the folder as it is has every machine, as the
-// person does. One whose edits land in a copy has the folders of its own
-// workspace only, never the machine's home: a runner looks at a disk with no
+// person does. One in scratch has the folders of its own workspace only,
+// so none, and never the machine's home: a runner looks at a disk with no
 // box, so this is what keeps the box's folders the turn's own there too.
 func (l agentLimits) machines(a *API) (machineReach, error) {
-	if l.g.Direct() {
+	if l.g.InFolder {
 		return machineReach{every: true}, nil
 	}
 	ownID, found, err := a.workspaceOf(l.g.Session)

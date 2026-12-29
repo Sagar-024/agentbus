@@ -114,8 +114,8 @@ func TestNoReplyNamesARunnersSignInID(t *testing.T) {
 	}
 	resp, raw = do(t, e.req(t, "GET", "/api/v0/sessions/"+j.Session, nil))
 	var s OneSession
-	if resp.StatusCode != 200 || json.Unmarshal([]byte(raw), &s) != nil || s.Session.Copy == nil || s.Session.Copy.Runner != machine {
-		t.Errorf("the session's copy, want on %s: %d %s", machine, resp.StatusCode, raw)
+	if resp.StatusCode != 200 || json.Unmarshal([]byte(raw), &s) != nil || s.Session.ID != j.Session || strings.Contains(raw, `"copy"`) {
+		t.Errorf("the session, which names no copy: %d %s", resp.StatusCode, raw)
 	}
 }
 

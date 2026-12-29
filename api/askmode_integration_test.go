@@ -47,13 +47,13 @@ func workspaceOf(t *testing.T, e *env, session string) store.Workspace {
 	return w
 }
 
-func jobMode(t *testing.T, e *env, turn string) (agent, turnMode string) {
+func jobMode(t *testing.T, e *env, turn string) (agent string, inFolder bool) {
 	t.Helper()
 	j, err := e.q.JobByTurn(queue.DefaultTeam, turn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return j.Spec.AgentMode, queue.TurnMode(j.Kind, j.Spec)
+	return j.Spec.AgentMode, queue.InFolder(j.Kind, j.Spec)
 }
 
 // A Direct turn asks a Copy agent and names no place. Its new session opens in
@@ -122,8 +122,8 @@ func TestAskBesideAScratchIsNeverWider(t *testing.T) {
 		if err != nil || string(j.Spec.Scratch) != root.Session {
 			t.Fatalf("a %s agent asked beside a scratch works in %q, %v, want %s", c.mode, j.Spec.Scratch, err, root.Session)
 		}
-		if agent, mode := jobMode(t, e, st.Turn); agent != c.mode || mode != queue.ModeCopy {
-			t.Fatalf("a %s agent asked beside a scratch: %q in %q", c.mode, agent, mode)
+		if agent, mode := jobMode(t, e, st.Turn); agent != c.mode || mode {
+			t.Fatalf("a %s agent asked beside a scratch: %q, in a folder %v", c.mode, agent, mode)
 		}
 	}
 	if after := workspacesMade(t, e); after != before {

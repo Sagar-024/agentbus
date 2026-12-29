@@ -7,9 +7,13 @@
   at that turn's tool calls.
 - **Old records stay readable.** An old session still shows what was applied or
   discarded in its events.
-- **A workspace no longer has `head_turn`, `applied_turn`, `discarded_at`,
-  `closed` or `last_action`.** What happened to an old copy is in its sessions'
-  events.
+- **A workspace no longer has `sandbox`, `asked`, `head_turn`, `applied_turn`,
+  `discarded_at`, `closed` or `last_action`.** `mode` says
+  what `sandbox` said. What happened to an old copy is in its sessions' events.
+- **A session no longer has `sandbox` or `copy`.** Read its `mode`, and its
+  workspace's `folder_ref` and `machine`.
+- **`policy` on a turn's events** is absent for a turn with no folder. It said
+  `copy`.
 - **The setting `put_away_after_minutes` is gone.** A stored value is kept and
   not read.
 - **The runner protocol moves no files.** Its blob routes and

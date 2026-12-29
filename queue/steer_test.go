@@ -9,6 +9,7 @@ import (
 
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/ids"
+	"github.com/staysup/agentbus/policy"
 )
 
 // steerSpec is a turn of agent a_builder on claude, in session.
@@ -262,7 +263,7 @@ func TestSteerSameAgentOnly(t *testing.T) {
 	if o.Links.Steer != "" { // the turn does not belong to that agent's key (joins)
 		t.Fatalf("steer %q", o.Links.Steer)
 	}
-	own, err := q.AddNote(DefaultTeam, a.Turn, "your folder changed")
+	own, err := plainNote(q, a, "your folder changed")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -578,7 +579,7 @@ func TestSteerHeldToTheAgentsMode(t *testing.T) {
 	q, _ := open(t)
 	a, _, _ := running(t, q)
 	narrowed := steerSpec("", "and the docs")
-	narrowed.AgentMode = ModeCopy
+	narrowed.AgentMode = policy.Copy
 	narrowed.Session = ids.SessionID(a.Session)
 	_, _, err := q.Create(DefaultTeam, KindTurn, "", narrowed, Links{})
 	var refused *ModeRefused
@@ -589,7 +590,7 @@ func TestSteerHeldToTheAgentsMode(t *testing.T) {
 		t.Fatalf("notes after a refused message: %+v %v, want none", notes, err)
 	}
 	direct := steerSpec("", "and the docs")
-	direct.AgentMode = ModeDirect
+	direct.AgentMode = policy.Direct
 	b := message(t, q, string(a.Session), direct, Links{})
 	if b.Links.Steer != SteerOffered {
 		t.Fatalf("a Direct agent's message: steer %q, want offered", b.Links.Steer)
@@ -629,7 +630,7 @@ func TestSteerNeverPassesABarrier(t *testing.T) {
 	if state, _ := MessageState(msg); msg.Links.Steer != SteerOffered || state != MessagePending {
 		t.Fatalf("the message: steer %q, %s; want offered and pending", msg.Links.Steer, state)
 	}
-	own, err := q.AddNote(DefaultTeam, turn.Turn, "a note of AgentBus's own")
+	own, err := plainNote(q, turn, "a note of AgentBus's own")
 	if err != nil {
 		t.Fatal(err)
 	}

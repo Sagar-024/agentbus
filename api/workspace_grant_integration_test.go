@@ -72,7 +72,7 @@ func TestAgentMakesWorkspaceWithinAuthority(t *testing.T) {
 	gone(dtok, `{"folder_ref":"`+ref2+`","mode":"copy"}`)
 	code, out := asUntilMade(t, e, dtok, `{"folder":"`+f2+`","mode":"direct"}`)
 	var w store.Workspace
-	if code != 201 || json.Unmarshal([]byte(out), &w) != nil || w.Sandbox || len(w.Folders) != 1 || w.Folders[0].FolderRef != ref2 {
+	if code != 201 || json.Unmarshal([]byte(out), &w) != nil || w.Mode != store.ModeDirect || len(w.Folders) != 1 || w.Folders[0].FolderRef != ref2 {
 		t.Fatalf("a Direct agent's Direct workspace: %d %s", code, out)
 	}
 	if maker, err := e.store.WorkspaceMaker(ids.WorkspaceID(w.ID)); err != nil || maker == "" {

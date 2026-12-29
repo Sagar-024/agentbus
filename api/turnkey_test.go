@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/run"
 )
@@ -157,13 +156,13 @@ func tokenTree(t *testing.T) (e *env, grants map[string]run.Grant, childSess str
 	saveAgent(t, e, "POST", "/api/v0/agents", `{"name":"Copier","harness":"claude","access":"subscription","mode":"direct"}`)
 	held, m := e.folderRef(t, namedDir(t, "held"))
 	p := e.makeSession(t, e.makeWorkspace(t, held, m, false))
-	grants["tok_p"] = asTurn(t, e, run.Grant{Session: p, Root: p, Policy: policy.Of(policy.Direct)}, "Copier")
+	grants["tok_p"] = asTurn(t, e, run.Grant{Session: p, Root: p, InFolder: true}, "Copier")
 	code, raw := callAs(t, e, "tok_p", "POST", "/api/v0/turns", `{"agent":"Copier","folder":"held","prompt":"open","idempotency_key":"k-open"}`)
 	var st Started
 	if code != http.StatusAccepted || decodeInto(raw, &st) != nil {
 		t.Fatalf("the parent opens the child's session: %d %s", code, raw)
 	}
-	grants["tok_c"] = asTurn(t, e, run.Grant{Session: st.Session, Root: p, Depth: 1, Policy: policy.Of(policy.Direct)}, "Copier")
+	grants["tok_c"] = asTurn(t, e, run.Grant{Session: st.Session, Root: p, Depth: 1, InFolder: true}, "Copier")
 	return e, grants, st.Session
 }
 

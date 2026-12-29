@@ -12,6 +12,7 @@ import (
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/settings"
 	"github.com/staysup/agentbus/store"
 )
 
@@ -89,7 +90,7 @@ func TestAnOldCopySessionStillReads(t *testing.T) {
 	var one struct {
 		Session struct{ ID, Mode string }
 	}
-	if raw := get("/api/v0/sessions/" + s); json.Unmarshal([]byte(raw), &one) != nil || one.Session.ID != s || one.Session.Mode != queue.ModeCopy {
+	if raw := get("/api/v0/sessions/" + s); json.Unmarshal([]byte(raw), &one) != nil || one.Session.ID != s || one.Session.Mode != settings.ModeCopy {
 		t.Errorf("the session: %s", raw)
 	}
 	for path, want := range map[string]string{

@@ -25,6 +25,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/staysup/agentbus/body"
 	"github.com/staysup/agentbus/event"
@@ -211,12 +212,17 @@ func (x *xproc) addNote(turn, text string) queue.Note {
 	x.t.Helper()
 	var n queue.Note
 	x.whileStopped(func() {
-		q, err := queue.Open(filepath.Join(x.serverHome, "jobs.db"), nil, "own_0123456789abcdef")
+		db, err := sql.Open("sqlite", filepath.Join(x.serverHome, "jobs.db"))
 		if err != nil {
 			x.t.Fatal(err)
 		}
-		defer q.Close()
-		if n, err = q.AddNote(queue.DefaultTeam, turn, text); err != nil {
+		defer db.Close()
+		res, err := db.Exec(`INSERT INTO notes(team, session, turn, text, created) SELECT team, session, turn, ?, ? FROM jobs WHERE turn = ?`, text, time.Now().UnixNano(), turn)
+		if err != nil {
+			x.t.Fatal(err)
+		}
+		n.Text = text
+		if n.ID, err = res.LastInsertId(); err != nil {
 			x.t.Fatal(err)
 		}
 	})

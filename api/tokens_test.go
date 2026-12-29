@@ -14,7 +14,6 @@ import (
 
 	"github.com/staysup/agentbus/body"
 	"github.com/staysup/agentbus/event"
-	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/run"
 	"github.com/staysup/agentbus/store"
@@ -113,9 +112,9 @@ func TestATurnSendsToWhatBelongsToItsKey(t *testing.T) {
 		}
 		return w.Code
 	}
-	copyAgent := run.ForTurn(run.Grant{Session: "s_asker", Root: "s_asker", Turn: "t1", Acts: "key_a", Policy: policy.Of(policy.Copy)})
-	direct := run.ForTurn(run.Grant{Session: "s_d", Root: "s_d", Turn: "t2", Acts: "key_d", Policy: policy.Of(policy.Direct)})
-	noKey := run.ForTurn(run.Grant{Session: "s_asker", Root: "s_asker", Turn: "t3", Policy: policy.Of(policy.Copy)})
+	copyAgent := run.ForTurn(run.Grant{Session: "s_asker", Root: "s_asker", Turn: "t1", Acts: "key_a"})
+	direct := run.ForTurn(run.Grant{Session: "s_d", Root: "s_d", Turn: "t2", Acts: "key_d", InFolder: true})
+	noKey := run.ForTurn(run.Grant{Session: "s_asker", Root: "s_asker", Turn: "t3"})
 	for _, c := range []struct {
 		name    string
 		g       run.Grant

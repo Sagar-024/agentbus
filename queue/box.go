@@ -6,10 +6,7 @@ package queue
 // A turn runs with none only when three things hold:
 //
 //   - it works in the folder as it is, or in scratch, which holds nothing of
-//     the person's. A copy is always walled: its promise is
-//     that the person's folder changes only by an apply, and a turn that gets
-//     past the wall can write the folder. So a Direct agent asked in a Copy
-//     workspace is in the box there, whatever it asks;
+//     the person's;
 //   - its agent asks (Spec.AgentBox): a saved agent by its box: none, frozen
 //     on the job as its mode is; a command, and an agent of box: asker, as
 //     whoever asks runs (askedBox);
@@ -37,7 +34,7 @@ import (
 // a boxed scratch (Spec.ScratchBoxed) nothing goes without: a command runs in
 // the box there, and what cannot is refused at its start (scratchRefusal).
 func NoBox(kind string, spec Spec) bool {
-	return kind == KindTurn && spec.AgentBox == policy.BoxNone && !spec.ScratchBoxed && (spec.Scratch != "" || TurnMode(kind, spec) == ModeDirect)
+	return kind == KindTurn && spec.AgentBox == policy.BoxNone && !spec.ScratchBoxed && (spec.Scratch != "" || InFolder(kind, spec))
 }
 
 // The refusals of a boxed scratch, each naming scratch own as the way on.

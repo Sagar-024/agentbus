@@ -62,9 +62,9 @@ func TestEnsureDirectWorkspaceCarriesMachine(t *testing.T) {
 	if got.Machine != "con_2222222222222222" {
 		t.Fatalf("machine %q, want the folder's machine", got.Machine)
 	}
-	if got.Sandbox || got.Folder != "/src/app" || got.FolderRef != "fld_1111111111111111" {
-		t.Fatalf("direct workspace folder %q ref %q sandbox %v, want /src/app fld_1111111111111111 false",
-			got.Folder, got.FolderRef, got.Sandbox)
+	if got.Mode != ModeDirect || got.Folder != "/src/app" || got.FolderRef != "fld_1111111111111111" {
+		t.Fatalf("direct workspace folder %q ref %q mode %q, want /src/app fld_1111111111111111 direct",
+			got.Folder, got.FolderRef, got.Mode)
 	}
 	// Its record names its mode, direct.
 	if made, found, err := s.EventByID("", "", "wc_s_gw"); err != nil || !found || made.Mode != ModeDirect {
@@ -101,10 +101,10 @@ func TestSnapshotFoldsWorkspaceAndSandbox(t *testing.T) {
 	wsCreated(t, s, "s_sb", "/src/app", "fld_1111111111111111", true)
 	wsCreated(t, s, "s_dir", "/src/lib", "fld_2222222222222222", false)
 
-	if x := sessionIn(t, s, "s_sb"); x == nil || x.Workspace != "s_sb" || !x.Sandbox {
+	if x := sessionIn(t, s, "s_sb"); x == nil || x.Workspace != "s_sb" || x.Mode != ModeCopy {
 		t.Fatalf("sandbox session: %+v", x)
 	}
-	if x := sessionIn(t, s, "s_dir"); x == nil || x.Workspace != "s_dir" || x.Sandbox {
+	if x := sessionIn(t, s, "s_dir"); x == nil || x.Workspace != "s_dir" || x.Mode != ModeDirect {
 		t.Fatalf("direct session: %+v", x)
 	}
 
@@ -119,7 +119,7 @@ func TestSnapshotFoldsWorkspaceAndSandbox(t *testing.T) {
 	mustAppend(t, s, event.Event{ID: "t_new", Kind: event.TurnStarted, Session: "s_new", Turn: "t_new",
 		Text: "hi", Harness: "claude", Folder: "/src/new", FolderRef: "fld_4444444444444444",
 		Workspace: "ws_explicit", Time: base.Add(3 * time.Minute)})
-	if x := sessionIn(t, s, "s_new"); x == nil || x.Workspace != "ws_explicit" || !x.Sandbox {
+	if x := sessionIn(t, s, "s_new"); x == nil || x.Workspace != "ws_explicit" || x.Mode != ModeCopy {
 		t.Fatalf("explicit-workspace session while running: %+v", x)
 	}
 }

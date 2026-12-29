@@ -236,8 +236,8 @@ const FolderCapacity = 4
 // SpaceShape is an old copy's id on its runner: a job id.
 var SpaceShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 
-// inCopy says a turn job runs in a copy (an isolated copy, or a worktree):
-// TurnMode's first question, in SQL.
+// inCopy says a turn job is one of a copy (or a worktree) an older build queued:
+// it asks for the wall, and is refused before it runs (WorksInCopy).
 const inCopy = `(COALESCE(json_extract(j.spec, '$.isolate'), 0) != 0
 	OR COALESCE(json_extract(j.spec, '$.repo'), '') != '' OR COALESCE(json_extract(j.spec, '$.repo_ref'), '') != '')`
 
@@ -635,10 +635,6 @@ func addColumns(db *sql.DB) error {
 	}
 	return nil
 }
-
-// SnapshotShape is a snapshot id: the hex SHA-256 of a checkpoint's root
-// tree. Only a job from before 0.7.7 names one.
-var SnapshotShape = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // The highest end number given, 0 before the first. The IS NOT NULL term
 // lets the partial index jobs_end_seq serve MAX: without it SQLite reads

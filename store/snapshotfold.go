@@ -402,7 +402,6 @@ func (f *fold) snapshot(store string) Snapshot {
 			if x.Mode == "" {
 				x.Mode = ModeDirect
 			}
-			x.Sandbox = x.Mode != ModeDirect
 		}
 		// A call without a complete cost covers no usage, an incomplete
 		// output count and a model without a price: the cost step marks

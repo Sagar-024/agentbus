@@ -91,12 +91,7 @@ const MaxNote = 2 << 10
 // MaxNotes bounds a session's notes not yet delivered.
 const MaxNotes = 20
 
-var (
-	// ErrNoteInvalid: a note's text is empty, over MaxNote or not UTF-8.
-	ErrNoteInvalid = errors.New("queue: a note needs 1 to 2048 bytes of UTF-8 text")
-	// ErrNotesFull: the session has MaxNotes notes not yet delivered.
-	ErrNotesFull = errors.New("queue: the session has too many notes waiting")
-)
+var ()
 
 // Note is one note, as a runner gets it.
 type Note struct {
@@ -339,47 +334,6 @@ func senderOf(tx *sql.Tx, team string, links Links) (By, error) {
 		return b, nil
 	}
 	return By{Kind: SenderPerson}, nil
-}
-
-// AddNote attaches a note to the turn of team with this id, a turn job's.
-// Its session's running turn is given it at its next main-thread model call.
-// A turn that has ended passes it on to its session's next turn.
-func (q *Queue) AddNote(team, turn, text string) (Note, error) {
-	text, ok := noteText(text)
-	if !ok {
-		return Note{}, ErrNoteInvalid
-	}
-	var n Note
-	err := q.tx(func(tx *sql.Tx) error {
-		var session string
-		err := tx.QueryRow(`SELECT COALESCE(session, '') FROM jobs WHERE turn = ? AND team = ? AND kind = ?`,
-			turn, team, KindTurn).Scan(&session)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && session == "") {
-			return ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("queue: read job: %w", err)
-		}
-		waiting, err := waitingNotes(tx, team, session)
-		if err != nil {
-			return err
-		}
-		if waiting >= MaxNotes {
-			return ErrNotesFull
-		}
-		res, err := tx.Exec(`INSERT INTO notes(team, session, turn, text, created) VALUES(?,?,?,?,?)`,
-			team, session, turn, text, nanos(q.now()))
-		if err != nil {
-			return fmt.Errorf("queue: write note: %w", err)
-		}
-		id, err := res.LastInsertId()
-		if err != nil {
-			return fmt.Errorf("queue: write note: %w", err)
-		}
-		n = Note{ID: id, Text: text}
-		return nil
-	})
-	return n, err
 }
 
 // pendingNotes are the waiting notes (pendingNote) of a turn job's session,

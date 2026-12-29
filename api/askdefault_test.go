@@ -9,6 +9,7 @@ import (
 
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/settings"
 )
 
 // An ask from a turn that names no place opens a new, empty scratch of its own
@@ -59,7 +60,7 @@ func TestAnAskWithNoPlaceHasAScratchOfItsOwn(t *testing.T) {
 	ownScratch("from a folder", direct, asked, sp)
 	st, sp := ask(direct, `{"agent":"Writer","prompt":"a"}`)
 	ownScratch("a copy agent from a folder", direct, st, sp)
-	if sp.AgentMode != queue.ModeCopy {
+	if sp.AgentMode != settings.ModeCopy {
 		t.Errorf("a copy agent from a folder runs as %q", sp.AgentMode)
 	}
 	code, raw := with(t, x.env, "tok_"+direct.Turn, "POST", "/api/v0/sessions", `{"agent":"Plain"}`)

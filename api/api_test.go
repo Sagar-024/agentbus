@@ -221,7 +221,7 @@ func (e *env) copyWorkspaceOf(t *testing.T, machine string, folders ...event.Wor
 
 func (e *env) makeSession(t *testing.T, workspace string) string {
 	t.Helper()
-	if w, ok, err := e.store.Workspace(ids.WorkspaceID(workspace)); err != nil || ok && w.Sandbox {
+	if w, ok, err := e.store.Workspace(ids.WorkspaceID(workspace)); err != nil || ok && w.Mode == store.ModeCopy {
 		if err != nil {
 			t.Fatal(err)
 		}

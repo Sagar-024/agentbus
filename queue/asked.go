@@ -293,7 +293,7 @@ func (q *Queue) deliver(team, toSession string, maker Maker, d delivery, to func
 		if ferr != nil {
 			return "", "", ferr
 		}
-		dt = DeliverTo{Workspace: string(first.Workspace), FolderRef: first.FolderRef, Folders: first.Folders, Machine: first.Machine, Isolate: first.Isolate, Fork: first.Fork, Scratch: first.Scratch, ScratchOwn: first.ScratchOwn}
+		dt = DeliverTo{Workspace: string(first.Workspace), FolderRef: first.FolderRef, Machine: first.Machine, Isolate: WorksInCopy(first, nil), Scratch: first.Scratch, ScratchOwn: first.ScratchOwn}
 		if dt.Workspace == "" {
 			// The delivery session's first turn named no workspace, so the session
 			// is its own workspace: take that from the resolver (workspaceID), never
@@ -301,8 +301,8 @@ func (q *Queue) deliver(team, toSession string, maker Maker, d delivery, to func
 			dt.Workspace = string(wsID)
 		}
 	}
-	spec := Spec{Session: ids.SessionID(toSession), Workspace: ids.WorkspaceID(dt.Workspace), FolderRef: dt.FolderRef, Folders: dt.Folders, Machine: dt.Machine,
-		Isolate: dt.Isolate, Fork: dt.Fork, Scratch: dt.Scratch, ScratchOwn: dt.ScratchOwn, Prompt: d.prompt}
+	spec := Spec{Session: ids.SessionID(toSession), Workspace: ids.WorkspaceID(dt.Workspace), FolderRef: dt.FolderRef, Machine: dt.Machine,
+		Isolate: dt.Isolate, Scratch: dt.Scratch, ScratchOwn: dt.ScratchOwn, Prompt: d.prompt}
 	// A session that worked in a copy hears nothing more: said before its agent
 	// is read, so none is made the session's for it.
 	if no, err := turnRefusal(q.db, team, KindTurn, Spec{Workspace: spec.Workspace, Isolate: spec.Isolate, Scratch: spec.Scratch}, ids.SessionID(toSession)); err != nil {
@@ -351,8 +351,8 @@ func (q *Queue) deliver(team, toSession string, maker Maker, d delivery, to func
 		// more room than its mode before it becomes the session's.
 		where := from
 		where.Workspace, where.FolderRef, where.Folders, where.Machine, where.Isolate, where.Fork, where.Scratch, where.ScratchOwn =
-			spec.Workspace, spec.FolderRef, spec.Folders, spec.Machine, spec.Isolate, spec.Fork, spec.Scratch, spec.ScratchOwn
-		where.Folder, where.Repo, where.RepoRef = spec.Folder, spec.Repo, spec.RepoRef
+			spec.Workspace, spec.FolderRef, nil, spec.Machine, spec.Isolate, nil, spec.Scratch, spec.ScratchOwn
+		where.Folder, where.Repo, where.RepoRef = "", "", ""
 		as, why, err := agent(ids.SessionID(toSession), where)
 		if err != nil {
 			return "", "", err

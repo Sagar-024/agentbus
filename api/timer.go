@@ -8,9 +8,9 @@ package api
 // what it may start each time, and not only when it was made.
 //
 // A timer a turn made reaches no further than that turn's own asks do: its
-// session is one the turn may send to, its folder one of the turn's own, and its
-// agent works in a copy when the turn did (checkTimerTurn). Without that a turn
-// in a copy could have work done outside it by asking for it a minute later.
+// session is one the turn may send to, and it works on a folder only when
+// the turn did (checkTimerTurn). Without that a turn in scratch could have work
+// done outside it by asking for it a minute later.
 
 import (
 	"bytes"
@@ -421,7 +421,7 @@ func (a *API) checkTimerTurn(w http.ResponseWriter, c *caller, body TurnRequest)
 		}
 	case body.Folder == "" && body.FolderRef == "":
 		scratch = ids.SessionID(made.g.Session) // some scratch: which one is nothing to the check
-	case !policy.Of(ag.Mode).Within(made.g.Policy):
+	case !made.g.InFolder && ag.Mode != policy.Copy:
 		writeError(w, http.StatusForbidden, turnSendRefused)
 		return ag, false
 	}

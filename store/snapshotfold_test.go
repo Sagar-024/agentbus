@@ -122,7 +122,7 @@ func TestSnapshotFoldMatchesAFoldFromTheStart(t *testing.T) {
 	}
 	a := session(t, snap, "a")
 	if a.Title != "renamed" || a.Harness != "claude" || a.AgentID != "agt_1" || a.FirstAgent != "claude" || a.FirstAgentID != "agt_1" || a.Origin == nil ||
-		a.Usage == nil || a.Usage.CacheWrite5mTokens != 2 || a.Turns != 2 || !a.Resumable || a.Workspace != "ws_a" || !a.Sandbox ||
+		a.Usage == nil || a.Usage.CacheWrite5mTokens != 2 || a.Turns != 2 || !a.Resumable || a.Workspace != "ws_a" || a.Mode != ModeCopy ||
 		a.Client != "claude-cli/2.1" || a.CostComplete || !a.EventsDropped {
 		t.Errorf("session a = %+v", a)
 	}
@@ -130,7 +130,7 @@ func TestSnapshotFoldMatchesAFoldFromTheStart(t *testing.T) {
 	if b.Archived != nil || !b.Open || b.Resumable || b.Title != "real words" || b.Usage == nil || !b.Usage.OutputIncomplete || b.Client != "codex/1" {
 		t.Errorf("session b = %+v", b)
 	}
-	if c := session(t, snap, "c"); c.Workspace != "c" || c.Sandbox || c.Started.After(t0) || c.Resumable {
+	if c := session(t, snap, "c"); c.Workspace != "c" || c.Mode != ModeDirect || c.Started.After(t0) || c.Resumable {
 		t.Errorf("session c = %+v", c)
 	}
 	// Made by AgentBus, its only turn a shell line: it takes the next turn.

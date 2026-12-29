@@ -98,7 +98,7 @@ func TestARowWithNoFolder(t *testing.T) {
 		}
 		for _, s := range found {
 			got, _ := s["runner"].(string)
-			if s["workspace"] != nil || s["mode"] != nil || s["copy"] != nil || s["sandbox"] != false || got != runner {
+			if s["workspace"] != nil || s["mode"] != nil || s["copy"] != nil || s["sandbox"] != nil || got != runner {
 				t.Errorf("the row, want runner %q: %v", runner, s)
 			}
 		}
