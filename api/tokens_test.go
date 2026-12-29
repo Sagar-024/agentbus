@@ -14,6 +14,7 @@ import (
 
 	"github.com/staysup/agentbus/body"
 	"github.com/staysup/agentbus/event"
+	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/run"
 	"github.com/staysup/agentbus/store"
@@ -168,6 +169,33 @@ func TestATurnSendsToWhatBelongsToItsKey(t *testing.T) {
 				t.Errorf("%s: refused with %s, which names a rule that did not apply: %q", c.name, body, other)
 			}
 		}
+	}
+}
+
+// A refused send tells a turn nothing of a session its key hides: one that is
+// there, one with no owner and one that is not there read the same.
+func TestARefusedSendHidesWhatTheTurnMayNotRead(t *testing.T) {
+	t.Parallel()
+	st, q := reachStore(t)
+	a := &API{cfg: Config{Queue: q, Store: st}}
+	hidden, bad := policyOf(json.RawMessage(`{"forbid":[{"action":"getSession"}]}`))
+	if bad != "" {
+		t.Fatal(bad)
+	}
+	g := run.ForTurn(run.Grant{Session: "s_asker", Root: "s_asker", Turn: "t1", Acts: "key_a", Chain: []policy.Link{{Key: "key_a", Spec: &hidden}}})
+	for _, session := range []string{"s_sib", "s_old", "s_widekid", "s_nowhere"} {
+		w := httptest.NewRecorder()
+		if _, ok := a.askChecks(w, g, &TurnRequest{Session: session, Agent: "claude", Prompt: "go"}); ok || w.Code != http.StatusForbidden {
+			t.Fatalf("%s: %d, want 403", session, w.Code)
+		}
+		var e Error
+		if err := json.Unmarshal(w.Body.Bytes(), &e); err != nil || e.Error != turnSendRefused {
+			t.Errorf("%s: refused with %q, want the words that say nothing of it", session, e.Error)
+		}
+	}
+	// What it may send to stays so: reading decides only the words.
+	if why, err := a.toldRefusal(g, "s_mine"); err != nil || why != "" {
+		t.Errorf("a session of its key is refused: %q %v", why, err)
 	}
 }
 

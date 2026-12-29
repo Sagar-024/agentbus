@@ -30,6 +30,7 @@ import (
 	"slices"
 
 	"github.com/staysup/agentbus/ids"
+	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/run"
 	"github.com/staysup/agentbus/store"
@@ -44,7 +45,8 @@ const (
 	// The refusals of a turn sent to a session that is not the asker's to send
 	// to (sendRefusal): each says the one rule that refused it.
 	//
-	// turnSendRefused: no session is named, or the turn has none of its own.
+	// turnSendRefused: no session is named, the turn has none of its own, or it
+	// may not read the one it names (toldRefusal).
 	turnSendRefused = "a turn token sends work only to its own session and the sessions that belong to its agent's key: those its agent's turns opened, and those opened by the work they asked for. " +
 		"To ask another agent, open a new session with ask_agent"
 	// turnSendNotKeys: the session belongs to keys, none of them the agent's.
@@ -158,7 +160,7 @@ func (a *API) askChecks(w http.ResponseWriter, g run.Grant, body *TurnRequest) (
 		writeError(w, http.StatusForbidden, msg)
 		return queue.Links{}, false
 	}
-	why, err := a.sendRefusal(g, body.Session)
+	why, err := a.toldRefusal(g, body.Session)
 	if err != nil {
 		a.internal(w)
 		return queue.Links{}, false
@@ -167,6 +169,21 @@ func (a *API) askChecks(w http.ResponseWriter, g run.Grant, body *TurnRequest) (
 		return refuse(why)
 	}
 	return askedLinks(g), true
+}
+
+// toldRefusal is sendRefusal in the words g may hear: the one rule for its own
+// session or one it may read (getSession), and turnSendRefused for any other,
+// whether that session is there or not, so a refusal tells no turn of a session
+// its key hides. Every refusal of a send goes through here.
+func (a *API) toldRefusal(g run.Grant, session string) (string, error) {
+	why, err := a.sendRefusal(g, session)
+	if err != nil || why == "" || session == g.Session {
+		return why, err
+	}
+	if !g.Decide(policy.Ask{Action: "getSession", On: policy.Named(policy.Session, session)}).Allow {
+		return turnSendRefused, nil
+	}
+	return why, nil
 }
 
 // sendRefusal is the one rule for which sessions a turn may send work to: its own, and
