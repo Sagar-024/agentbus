@@ -114,7 +114,6 @@ var clockAllowed = map[string]int{
 	// The command: settle waits (guess), count at stop (real), service paces, the test-clock skew.
 	"cmd/agentbus/main.go":       13,
 	"cmd/agentbus/builtin.go":    4,
-	"cmd/agentbus/folderside.go": 1, // the folder sweep's pace
 	"cmd/agentbus/finish.go":     1, // a runner's -finish-within, the person's own limit (real)
 	"cmd/agentbus/signin.go":     1, // how long a sign-in page is kept
 	"cmd/agentbus/wallsay.go":    1, // a runner seen within RunnerFresh (real)
