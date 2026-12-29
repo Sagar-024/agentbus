@@ -1,6 +1,7 @@
 package api
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"path/filepath"
@@ -92,7 +93,8 @@ func TestListOns(t *testing.T) {
 // 0.7.7 made for itself to put copies away, and answers its id. Nothing fires it.
 func oldPutAwayOn(t *testing.T, path string) string {
 	t.Helper()
-	db, err := queue.OpenFile(path, false)
+	// The service may be writing now: wait for it, as its own writers do.
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(60000)&_txlock=immediate")
 	if err != nil {
 		t.Fatal(err)
 	}
