@@ -11,10 +11,9 @@
 #                         AGENTBUS_VERSION. The GitHub release when unset.
 #
 # On Linux systems that restrict unprivileged user namespaces (Ubuntu 24.04
-# and later), agentbus needs an AppArmor profile for a Copy session's command
-# wall, its network allow-list and overlay copies without root. A profile is given only
-# to a binary that only root can change, so it is never written for one in
-# ~/.local/bin. Installing as root on such a system puts the binary in
+# and later), agentbus needs an AppArmor profile for the box, the wall round a
+# turn, without root. A profile is given only to a binary that only root can
+# change, so it is never written for one in ~/.local/bin. Installing as root on such a system puts the binary in
 # /usr/local/bin (unless AGENTBUS_INSTALL_DIR says otherwise), offers the
 # profile, and names any other agentbus that would run without it:
 #
@@ -211,8 +210,8 @@ glibc() {
 apparmor_profile() {
   cat <<PROFILE
 # AppArmor profile for agentbus, written by its install.sh: lets it make
-# user namespaces, for a Copy session's command wall, its network allow-list
-# and overlay copies without root. Its path must be one only root can change.
+# user namespaces, for the box, the wall round a turn, without root. Its path
+# must be one only root can change.
 
 abi <abi/4.0>,
 include <tunables/global>
@@ -334,7 +333,7 @@ profiled=
 if [ "$os" = linux ] && needs_apparmor; then
   say ""
   say "This system's AppArmor allows user namespaces only to a program with a profile. Without one,"
-  say "agentbus cannot build a Copy session's command wall or its network allow-list, and a copy is a plain copy."
+  say "agentbus cannot build the box, so turns in the box do not run. Turns with no box still run."
   # The path checked, printed and given the profile is one: the binary's
   # own, links resolved, so a command printed here is the one that passed.
   bin=$(readlink -f "$dir/agentbus" 2>/dev/null) || bin=
@@ -360,7 +359,7 @@ fi
 if [ "$os" = linux ] && ! glibc; then
   say ""
   say "This system's C library is not supported: AgentBus's tools need glibc (musl, as on Alpine, is not supported)."
-  say "agentbus runs, but Copy turns are refused here."
+  say "agentbus runs, but turns in the box do not run here."
 elif [ "${AGENTBUS_WALL:-yes}" != no ] && [ -z "${tools_installed:-}" ]; then
   [ "$os" != linux ] || { say ""; linux_wall_tools; }
 fi
