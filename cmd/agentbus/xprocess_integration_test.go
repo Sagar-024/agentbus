@@ -37,6 +37,7 @@ import (
 	"testing"
 
 	"github.com/staysup/agentbus/event"
+	"github.com/staysup/agentbus/folders"
 	"github.com/staysup/agentbus/testchild"
 	"github.com/staysup/agentbus/testwait"
 
@@ -614,18 +615,51 @@ func (x *xproc) startTurnX(body map[string]any) (int, turnStart) {
 		}
 		copied := wsBody["mode"] == "copy"
 		wsBody["mode"] = "direct"
-		code, wb := x.postWorkspace(wsBody)
-		if code/100 != 2 {
-			return code, turnStart{}
-		}
 		var ws struct {
 			Workspace string `json:"workspace"`
 		}
-		json.Unmarshal(wb, &ws)
 		if copied {
-			ws.Workspace = x.existingCopy(ws.Workspace)
+			// The copy is left by the test's own hand, as an earlier release
+			// left it: nothing is asked of control with the caller's key.
+			ref, _ := wsBody["folder_ref"].(string)
+			if p, ok := wsBody["folder"].(string); ok && ref == "" {
+				ref = folders.Ref(p)
+			}
+			machine, _ := wsBody["machine"].(string)
+			if machine == "" {
+				for _, f := range x.folders() {
+					if f.Ref == ref {
+						machine = f.Machine
+					}
+				}
+			}
+			if machine == "" {
+				// A path control resolves its own way: its direct
+				// workspace names the folder.
+				code, wb := x.postWorkspace(wsBody)
+				if code/100 != 2 {
+					return code, turnStart{}
+				}
+				json.Unmarshal(wb, &ws)
+				ws.Workspace = x.existingCopy(ws.Workspace)
+			} else {
+				ws.Workspace = x.copyWorkspaceOf(ref, machine)
+			}
+		} else {
+			code, wb := x.postWorkspace(wsBody)
+			if code/100 != 2 {
+				return code, turnStart{}
+			}
+			json.Unmarshal(wb, &ws)
+		}
+		// A session in a copy left by the test's hand is opened by the
+		// person, as the copy was made: the caller's key asks the turn.
+		opener := x.tok
+		if copied {
+			x.tok = readToken(x.t, x.serverHome)
 		}
 		code, sb := x.post("/api/v0/sessions", map[string]any{"workspace": ws.Workspace})
+		x.tok = opener
 		if code/100 != 2 {
 			return code, turnStart{}
 		}
