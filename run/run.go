@@ -884,8 +884,16 @@ func (e *Engine) next(req Request) (*Turn, error) {
 	nowSessionHome := req.Boxed && wallHome(agent) && !req.AgentHome
 	// A turn whose harness keeps its session state in the turn's own temp
 	// folder (stateGoes) always gets the earlier turns as text: the state is
-	// a new one each turn.
-	if continuity == ByResume && c.ResumeID != "" && req.Boxed && sessionState(agent) {
+	// a new one each turn. So does one that saves no session in a wall: a
+	// resume would leave no id with this turn in it, and a later turn outside
+	// the wall would go on from the old one without it (#877).
+	if continuity == ByResume && c.ResumeID != "" && req.Boxed && (sessionState(agent) || savesNoneInWall(agent)) {
+		// A session begun in a terminal has its conversation in the vendor's
+		// session alone: the record holds no text of it to give, so the turn
+		// would start with no history and nothing would say so.
+		if !req.Made {
+			return fail(refuse(http.StatusConflict, notMadeInBox))
+		}
 		if continuity, context, err = e.asText(session, len(req.Prompt), ranHead(), lost); err != nil {
 			return fail(readFailed(err))
 		}
@@ -1043,6 +1051,12 @@ const TurnRunning = "a turn is already running in this session"
 const notMade = "this session cannot be continued from here: it was started from a terminal, not by AgentBus, " +
 	"and its agent gave it no resume id, so the turn would start with no history. Start a new session to go on"
 
+// notMadeInBox is the same for a turn in the box whose agent keeps no session
+// of its own there (sessionState, savesNoneInWall): the vendor's session cannot
+// be carried on in it.
+const notMadeInBox = "this session cannot be continued in the box: it was started from a terminal, not by AgentBus, " +
+	"and only the agent's own session holds its conversation, which a turn in the box cannot add to. Start a new session to go on"
+
 // turn is one start of an agent: a new session's first, or a session's next.
 type turn struct {
 	settings                 *settings.RunnerSettings // the settings control took for the turn (Request.Settings)
@@ -1116,6 +1130,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 	started := false
 	// stateGoes: the harness's session state goes with the turn's temp folder.
 	stateGoes := t.walled && sessionState(t.harness)
+	savesNone := t.walled && savesNoneInWall(t.harness)
 	defer func() {
 		if !started {
 			e.replaced.clear(t.session, t.id)
@@ -1944,7 +1959,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 			e.recordRefused(t, walled.Dir, ended, expected)
 		}
 		if _, _, err := e.cfg.Store.Append(event.Event{ID: newEventID(), Kind: event.RunEnded,
-			Time: ended.UTC(), Session: t.session, Turn: t.id, Hold: holdID, ExitCode: &code, ResumeID: resumeOf(ids.ID(), stateGoes),
+			Time: ended.UTC(), Session: t.session, Turn: t.id, Hold: holdID, ExitCode: &code, ResumeID: resumeOf(ids.ID(), stateGoes || savesNone),
 			Unsettled: unsettled, Stopped: stopped, Lingered: lingered && !stopped, ErrorTail: tail, State: state, Error: why, ErrorOf: whose,
 			Output: output, OutputBytes: outputBytes, Resources: ResourcesOf(cmd.ProcessState)}); err != nil {
 			// The session reads open until the next start.
@@ -2166,6 +2181,13 @@ func wallHome(name string) bool {
 func sessionState(name string) bool {
 	h, ok := harness.Get(name)
 	return ok && len(harness.SessionStateEnv(h.Info(), "state")) > 0
+}
+
+// savesNoneInWall says the harness named saves no session of its own in a wall
+// (harness.Info.NoSessionInWall).
+func savesNoneInWall(name string) bool {
+	h, ok := harness.Get(name)
+	return ok && h.Info().NoSessionInWall
 }
 
 // loginMissing is why a turn on its tool's own login, with HOME at home,
@@ -2640,10 +2662,10 @@ func resumeElsewhere(clean, personal, nowOwn, lastOwn bool) bool {
 }
 
 // resumeOf is the resume id a run.ended records: id, but none for a turn
-// whose harness kept its session state in the turn's own temp folder
-// (stateGoes), whose resume went with the folder.
-func resumeOf(id string, stateGoes bool) string {
-	if stateGoes {
+// that left nothing to resume: its harness kept its session state in the
+// turn's own temp folder (stateGoes), or saved no session (savesNoneInWall).
+func resumeOf(id string, nothingLeft bool) string {
+	if nothingLeft {
 		return ""
 	}
 	return id
