@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"testing"
@@ -327,54 +328,27 @@ func TestBundleRunsItsSrt(t *testing.T) {
 	}
 }
 
-// The bundle's git, with no git on PATH, makes a repo, commits, adds a
-// worktree (which starts git again, through the bundle's exec path) and
-// applies a diff in it: the commands isolation's private repo runs.
-func TestBundleRunsItsGit(t *testing.T) {
-	if os.Getenv(walltest.BundleEnv) == "" {
+// A packed bundle holds the wall's tools and nothing else: Node.js and srt,
+// and on Linux bwrap, socat and ripgrep. A git is not among them.
+func TestBundleHoldsOnlyTheWallsTools(t *testing.T) {
+	bundles := os.Getenv(walltest.BundleEnv)
+	if bundles == "" {
 		t.Skip(walltest.BundleEnv + " is not set")
 	}
-	if !walltest.Beside(t) {
-		return
-	}
-	program, genv, there, err := Git()
-	if err == nil && !there {
-		// An older glibc than the build needs: the runner uses the git on
-		// PATH here (TestGitThatDoesNotRunIsNotUsed).
-		t.Skip("the bundle's git does not run on this system")
-	}
+	entries, err := os.ReadDir(filepath.Join(bundles, Dir()))
 	if err != nil {
-		t.Fatalf("Git: %v", err)
-	}
-	home, repo := t.TempDir(), t.TempDir()
-	env := append([]string{"PATH=/nonexistent", "HOME=" + home, "GIT_CONFIG_NOSYSTEM=1",
-		"GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@a", "GIT_COMMITTER_NAME=a", "GIT_COMMITTER_EMAIL=a@a"}, genv...)
-	git := func(dir string, stdin string, args ...string) string {
-		t.Helper()
-		cmd := exec.Command(program, args...)
-		cmd.Dir, cmd.Env, cmd.Stdin = dir, env, strings.NewReader(stdin)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return string(out)
-	}
-	if out := git(repo, "", "init", "-q", "-b", "main"); out != "" {
-		t.Fatalf("git init said %q", out)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "a"), []byte("1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	git(repo, "", "add", "a")
-	git(repo, "", "commit", "-qm", "one")
-	wt := filepath.Join(t.TempDir(), "wt")
-	git(repo, "", "worktree", "add", "-q", "--detach", wt)
-	if err := os.WriteFile(filepath.Join(repo, "a"), []byte("1\n2\n"), 0o644); err != nil {
-		t.Fatal(err)
+	var got []string
+	for _, e := range entries {
+		got = append(got, e.Name())
 	}
-	git(wt, git(repo, "", "diff"), "apply")
-	if b, err := os.ReadFile(filepath.Join(wt, "a")); err != nil || string(b) != "1\n2\n" {
-		t.Fatalf("the applied file: %q %v", b, err)
+	want := []string{"node", "srt"}
+	if runtime.GOOS == "linux" {
+		want = []string{"bwrap", "node", "rg", "socat", "srt"}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("the bundle holds %v, want %v", got, want)
 	}
 }
 
