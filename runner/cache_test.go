@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/staysup/agentbus/isolation"
 	"github.com/staysup/agentbus/policy"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/runner/owndirs"
 	"github.com/staysup/agentbus/testwait"
 )
 
@@ -211,10 +211,10 @@ func TestAgentCacheIsNoLink(t *testing.T) {
 	if err := os.Symlink(outside, link); err != nil {
 		t.Fatal(err)
 	}
-	if got := isolation.AgentCaches(r.cfg.Caches); !slices.Equal(got, []string{cacheKey}) {
+	if got := owndirs.AgentCaches(r.cfg.Caches); !slices.Equal(got, []string{cacheKey}) {
 		t.Errorf("caches %v, want the real one", got)
 	}
-	if err := isolation.ClearAgentCache(r.cfg.Caches, otherKey); err == nil {
+	if err := owndirs.ClearAgentCache(r.cfg.Caches, otherKey); err == nil {
 		t.Error("a link was cleared as a cache")
 	}
 	if !isThere(filepath.Join(outside, "work.txt")) || !isThere(link) {

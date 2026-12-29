@@ -1,7 +1,7 @@
 package runner
 
 // Each agent's build and package cache on this machine (#848): one folder,
-// <Config.Caches>/<key> (isolation.AgentCacheDir), that every turn of the agent
+// <Config.Caches>/<key> (owndirs.AgentCacheDir), that every turn of the agent
 // in the box uses, whatever session and folder it works in, so a build one
 // session made is warm in the next. request is the one place that gives a turn
 // its cache.
@@ -24,8 +24,8 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/clock"
-	"github.com/staysup/agentbus/isolation"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/runner/owndirs"
 )
 
 // cacheNotGone is why a removed agent's cache could not go. Fixed wording.
@@ -34,7 +34,7 @@ const cacheNotGone = "the agent's build cache could not be removed whole"
 // markCacheUsed sets the last use of key's cache to now, when it has one. A
 // time that cannot be set is logged; the folder's own change time then stands.
 func (r *Runner) markCacheUsed(key string) {
-	p := isolation.AgentCacheDir(r.cfg.Caches, key)
+	p := owndirs.AgentCacheDir(r.cfg.Caches, key)
 	if p == "" {
 		return
 	}
@@ -89,8 +89,8 @@ func (r *Runner) reclaimCache(c candidate) (int64, bool) {
 // (cacheUse).
 func (r *Runner) clearCache(key string) (int64, error) {
 	_, dev := r.workDisk()
-	n, _ := diskBytes(isolation.AgentCacheDir(r.cfg.Caches, key), dev)
-	if err := isolation.ClearAgentCache(r.cfg.Caches, key); err != nil {
+	n, _ := diskBytes(owndirs.AgentCacheDir(r.cfg.Caches, key), dev)
+	if err := owndirs.ClearAgentCache(r.cfg.Caches, key); err != nil {
 		return 0, err
 	}
 	m := &r.meter
@@ -105,7 +105,7 @@ func (r *Runner) clearCache(key string) (int64, error) {
 // was let go while it waited.
 func (r *Runner) reclaimAgentCache(ctx context.Context, d *recorded) (ok bool) {
 	key := d.removal.Key
-	if isolation.AgentCacheDir(r.cfg.Caches, key) == "" {
+	if owndirs.AgentCacheDir(r.cfg.Caches, key) == "" {
 		return true
 	}
 	if !r.cacheUse.remove(ctx, d.stale, key) {

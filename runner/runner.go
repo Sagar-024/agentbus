@@ -28,11 +28,11 @@ import (
 	"github.com/staysup/agentbus/folders"
 	"github.com/staysup/agentbus/harness"
 	"github.com/staysup/agentbus/ids"
-	"github.com/staysup/agentbus/isolation"
 	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/redact"
 	"github.com/staysup/agentbus/run"
+	"github.com/staysup/agentbus/runner/owndirs"
 	"github.com/staysup/agentbus/settings"
 	"github.com/staysup/agentbus/store"
 	"github.com/staysup/agentbus/wall"
@@ -59,7 +59,7 @@ type Config struct {
 	Store  *store.Store
 
 	// Workdir holds the copies releases before 0.7.7 made, one per session,
-	// each named after its session (package isolation).
+	// each named after its session. The runner names it and opens nothing there.
 	Workdir string
 	// Scratch holds the scratch folder of each session with no working folder,
 	// named after the session (scratch.go), beside Workdir in the runner's
@@ -76,13 +76,14 @@ type Config struct {
 	// Empty enrolls a new runner on every start.
 	StateFile string
 
-	// Folders are this machine's folders, and FolderSide what reads and
-	// writes them (package connector): the runner reports them, a job that
-	// names their machine comes to this runner only, and it does that
-	// job's folder work itself. Both or neither; nil: a runner
-	// with no folders, which takes only jobs that name no machine.
-	FolderSide FolderSide
-	Folders    *folders.Registry
+	// Folders are this machine's folders: the runner reports them, a job that
+	// names their machine comes to this runner only, and it does the machine's
+	// folder jobs (folders.go). Nil: a runner with no folders, which takes only
+	// jobs that name no machine.
+	Folders *folders.Registry
+	// UserHome is the person's home folder on this machine: the ~ of a folder
+	// a person typed. Empty is the process's own.
+	UserHome string
 	// LookPath and Environ are how the runner probes its harnesses for its
 	// report (caps.go). Nil LookPath probes nothing.
 	LookPath func(string) (string, error)
@@ -305,8 +306,6 @@ func Enroll(ctx context.Context, cfg Config) (*Runner, error) {
 	switch {
 	case cfg.Engine == nil || cfg.Store == nil:
 		return nil, errors.New("runner: an engine and its store are required")
-	case (cfg.FolderSide == nil) != (cfg.Folders == nil):
-		return nil, errors.New("runner: a runner's folders need their folder side, and the reverse")
 	}
 	if cfg.HTTP == nil {
 		cfg.HTTP = &http.Client{Timeout: jobs.MaxWait + 15*time.Second}
@@ -646,7 +645,7 @@ func (r *Runner) Run(ctx context.Context) {
 			})
 		}()
 	}
-	if r.cfg.FolderSide != nil {
+	if r.cfg.Folders != nil {
 		for range queue.FolderCapacity {
 			wg.Add(1)
 			go func() {
@@ -1549,9 +1548,7 @@ func (r *Runner) work(ctx context.Context, job queue.Job, a queue.Attempt) {
 // setupStopped ends an attempt whose setup a stop ended, as the stop asks
 // and as follow ends a running turn: a stale attempt finishes nothing, a
 // cancel is cancelled, and a runner stopping fails it with
-// ReasonRunnerStopped. Whatever the setup left (a copy half made) has no
-// record, so nothing loads it (isolation/remove.go). It answers false when
-// no stop came, and the setup's own refusal stands.
+// ReasonRunnerStopped. It answers false when no stop came, and the setup's own refusal stands.
 func (r *Runner) setupStopped(ctx context.Context, at *attempt) bool {
 	// The copy is let go only when a stop ends the turn here: with no stop,
 	// the caller's own refusal stands with what the attempt holds, so a
@@ -1616,7 +1613,7 @@ func (r *Runner) request(ctx context.Context, at *attempt) run.Request {
 	// In the box its commands keep their caches in its agent's cache on this
 	// runner, wherever the turn works, never in the person's cache folders.
 	if r.boxed(at) {
-		req.Cache = isolation.AgentCacheDir(r.cfg.Caches, sp.AgentKey)
+		req.Cache = owndirs.AgentCacheDir(r.cfg.Caches, sp.AgentKey)
 	}
 	// The agent's token for the API is control's, always: the engine makes
 	// none of its own (0.6.15). Its model calls carry the stand-in, not the

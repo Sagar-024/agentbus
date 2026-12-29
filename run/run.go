@@ -475,7 +475,7 @@ type Request struct {
 	// builds the wall (Wall.NoSockets); nothing reads the probe again.
 	WallNoSockets bool
 	// Cache is a walled turn's agent's cache folder on the runner
-	// (isolation.AgentCacheDir), made at the turn's start if it is not there.
+	// (owndirs.AgentCacheDir), made at the turn's start if it is not there.
 	// Its tools' cache variables point there (cacheEnv). Every walled turn of
 	// the agent has the same one, several at once, and it stays when the turn
 	// ends: the runner clears it. "" leaves the variables as they are.

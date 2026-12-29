@@ -54,20 +54,11 @@ var clockAllowed = map[string]int{
 	"jobs/login.go":              1,
 	"jobs/outcome.go":            2,
 	"jobs/parts.go":              1, // a part's age, PartsMaxAge (real)
-	"isolation/checkpoints.go":   2, // a checkpoint's time; a temp file's name
-	"isolation/copy.go":          3, // when a copy began, against files' change times
-	"isolation/isolation.go":     1, // the copy's time
-	"isolation/nested.go":        1, // when a snapshot was taken, against change times
-	"isolation/overlay_linux.go": 1, // when a snapshot was taken, against change times
-	"isolation/snapshot.go":      2, // the racy window's floor; when a snapshot was taken
-	"workspace/workspace.go":     3, // when a snapshot was taken, against change times
-	"connector/connector.go":     2, // when a check began, against change times; a stage's name
 	"store/calls.go":             1,
 	"store/consumer.go":          3, // two row times; the wait for new events (a pace)
 	"store/workspace.go":         1,
 	"cmd/agentbus/record.go":     3,  // a receipt's time; the lock wait's pause (a pace, twice)
 	"cmd/agentbus/requestlog.go": 2,  // a refused body's read deadline (real: Go's server owns it)
-	"blobs/blobs.go":             5,  // a touch's age; a temp name; the sweep's now; blob ages (real, clock)
 	"store/store.go":             7,  // the open's lock retry and its 1 s limit; busy_timeout (3, guess); row times
 	"jobs/finisher.go":           3,  // the finisher's pace; event times
 	"jobs/jobs.go":               4,  // event times; the take's long poll, 30 s (real) and its lease tick (a pace)
@@ -95,11 +86,9 @@ var clockAllowed = map[string]int{
 	"gateway/relayed.go": 3,
 	// Calls to the outside: models, login, remote settings, wall probe, git diff (real).
 	"harness/probe.go":          1,
-	"isolation/unified.go":      1,
 	"settings/remote.go":        2,
 	"wall/tools.go":             1,
 	"wall/wall.go":              1,
-	"workspace/gitdiff.go":      1,
 	"cmd/agentbus/keymodels.go": 1,
 	"cmd/agentbus/login.go":     3, // the login's client and poll; how long a stopped join waits to withdraw its request (real)
 	// Server header and read limits: Go's server owns the timer (real, for good), and netjail's dial.
@@ -116,7 +105,6 @@ var clockAllowed = map[string]int{
 	"testwait/testwait.go":   7,
 	"testchild/testchild.go": 1,
 	// A dev tool that times turns; not shipped.
-	"tools/bench/main.go": 16,
 	// A dev tool's one fetch limit (its client's Timeout), so a stalled
 	// download ends; not shipped.
 	"tools/pricecheck/main.go": 1,

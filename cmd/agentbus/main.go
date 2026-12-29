@@ -58,7 +58,6 @@ import (
 	"github.com/staysup/agentbus/api"
 	"github.com/staysup/agentbus/body"
 	"github.com/staysup/agentbus/brand"
-	"github.com/staysup/agentbus/connector"
 	"github.com/staysup/agentbus/cost"
 	"github.com/staysup/agentbus/credentials"
 	"github.com/staysup/agentbus/event"
@@ -1724,7 +1723,7 @@ func (s *service) startRunner(c config, self, enrollToken string, svcLog *logfil
 			Logs: filepath.Join(c.home, "logs")}
 		cfg.Storage.TestFree = c.diskFree
 	}
-	cfg.Folders, cfg.FolderSide = s.folders, connector.Jobs{Connector: &connector.Connector{Folders: s.folders}, Home: c.userHome}
+	cfg.Folders, cfg.UserHome = s.folders, c.userHome
 	rn, err := runner.Enroll(ctx, cfg)
 	if err != nil {
 		return fail(fmt.Errorf("the runner could not enroll with %s: %w", self, err))
@@ -2456,8 +2455,7 @@ func counted(n int, thing string) string {
 // ~/.local/share/agentbus. Never v1's ~/.agentbus. A relative AGENTBUS_HOME,
 // often ~/... that a shell left as it is inside quotes, is refused, as Go
 // refuses a relative GOPATH: it names another folder from each folder
-// agentbus starts in, and the check that a copied folder does not hold it
-// (isolation.holds) cannot compare one.
+// agentbus starts in.
 func dataFolder(getenv func(string) string) (string, error) {
 	if h := getenv("AGENTBUS_HOME"); h != "" {
 		if !filepath.IsAbs(h) {

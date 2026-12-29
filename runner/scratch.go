@@ -1,7 +1,7 @@
 package runner
 
 // The scratch of a session with no working folder: where its turns run on this
-// machine (isolation.MakeScratch). Control names the session whose scratch it is
+// machine (owndirs.MakeScratch). Control names the session whose scratch it is
 // (queue.Spec.Scratch); the sessions opened by asking from it share it, and
 // their turns share one line (copyKeyOf), so one turn works in it at a time.
 
@@ -14,8 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/staysup/agentbus/isolation"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/runner/owndirs"
 )
 
 const (
@@ -56,7 +56,7 @@ func (r *Runner) useScratch(at *attempt) *queue.Result {
 	}
 	owner := string(at.job.Spec.Scratch)
 	mark := ""
-	if dir := isolation.ScratchDir(r.cfg.Scratch, owner); dir != "" {
+	if dir := owndirs.ScratchDir(r.cfg.Scratch, owner); dir != "" {
 		mark = r.orderPath(scratchMark(owner))
 		if _, err := os.Lstat(dir); mark != "" && errors.Is(err, fs.ErrNotExist) {
 			switch _, err := os.Lstat(mark); {
@@ -68,9 +68,9 @@ func (r *Runner) useScratch(at *attempt) *queue.Result {
 			}
 		}
 	}
-	dir, err := isolation.MakeScratch(r.cfg.Scratch, owner)
+	dir, err := owndirs.MakeScratch(r.cfg.Scratch, owner)
 	switch {
-	case errors.Is(err, isolation.ErrNotScratch):
+	case errors.Is(err, owndirs.ErrNotScratch):
 		return &queue.Result{Refused: scratchNotOurs, Status: http.StatusConflict}
 	case err != nil:
 		r.cfg.Logf("runner.scratch job=%s failed=%q", at.job.ID, "it could not be made")
@@ -168,7 +168,7 @@ func emptyScratch(root, owner string) bool {
 // reclaimRecorded, holds the line its turns run in, so none is running.
 func (r *Runner) reclaimScratch(d *recorded) {
 	owner := string(d.removal.Scratch)
-	dir := isolation.ScratchDir(r.cfg.Scratch, owner)
+	dir := owndirs.ScratchDir(r.cfg.Scratch, owner)
 	if dir == "" || d.removal.Shared {
 		return
 	}
@@ -189,7 +189,7 @@ func (r *Runner) reclaimScratch(d *recorded) {
 		d.done.fail(scratchNotGone)
 		return
 	}
-	there, err := isolation.RemoveScratch(r.cfg.Scratch, owner)
+	there, err := owndirs.RemoveScratch(r.cfg.Scratch, owner)
 	if err != nil {
 		d.done.fail(scratchNotGone)
 		return

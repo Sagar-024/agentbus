@@ -40,8 +40,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/staysup/agentbus/isolation"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/runner/owndirs"
 )
 
 // The marks, as shares of the disk and caps in bytes: each mark is the
@@ -162,7 +162,7 @@ func (r *Runner) makeRoom(ctx context.Context, d diskReading) diskReading {
 		at time.Time
 	}
 	var caches []usedAt
-	for _, key := range isolation.AgentCaches(r.cfg.Caches) {
+	for _, key := range owndirs.AgentCaches(r.cfg.Caches) {
 		caches = append(caches, usedAt{candidate{kind: queue.StorageCaches, why: whyTight, cache: key}, r.cacheUsedAt(key)})
 	}
 	slices.SortStableFunc(caches, func(a, b usedAt) int { return a.at.Compare(b.at) })

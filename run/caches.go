@@ -11,8 +11,8 @@ import (
 )
 
 // A walled turn's tools keep their caches in its agent's cache folder on the
-// runner (Request.Cache, isolation.AgentCacheDir): one folder for every walled
-// turn of the agent, in a copy, in a folder and in scratch, so a build another
+// runner (Request.Cache, owndirs.AgentCacheDir): one folder for every walled
+// turn of the agent, in a folder and in scratch, so a build another
 // session made is warm. Several turns of the agent use it at once, as several
 // shells of one person use theirs. The wall writes nothing else of the
 // person's home but each agent CLI's state (harness.Info.State), so a cache

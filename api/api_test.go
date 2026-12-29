@@ -19,15 +19,13 @@ import (
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/folders"
 	"github.com/staysup/agentbus/ids"
-	"github.com/staysup/agentbus/isolation"
-	"github.com/staysup/agentbus/isolation/copytest"
 	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/run"
 	"github.com/staysup/agentbus/settings"
 	"github.com/staysup/agentbus/store"
 	"github.com/staysup/agentbus/testwait"
-	"github.com/staysup/agentbus/workspace"
+	"github.com/staysup/agentbus/workspace/oldcopytest"
 )
 
 const token = "tok-THIS-MUST-NEVER-APPEAR-0123456789"
@@ -177,9 +175,8 @@ func (e *env) makeWorkspace(t *testing.T, ref, machine string, sandbox bool) str
 // already: the workspace.created POST /api/v0/workspaces wrote for mode copy
 // before Copy was retired, appended to the record as that release wrote it
 // (as seedWorkspace does for a session from before workspaces). With a runner
-// behind the API (stackEnv), its copy is on that runner too, made as a runner
-// made it then (isolation/copytest), so its turns run in it: no runner makes a
-// new copy (0.7.7).
+// behind the API (stackEnv), its copy is on that runner too, as a runner left it
+// then (oldcopytest).
 func (e *env) copyWorkspace(t *testing.T, ref, machine string) string {
 	t.Helper()
 	id := queue.NewID("ws_")
@@ -193,7 +190,7 @@ func (e *env) copyWorkspace(t *testing.T, ref, machine string) string {
 		if !ok {
 			t.Fatalf("copyWorkspace: no folder %s on the runner", ref)
 		}
-		copytest.MadeWith(t, isolation.Pick(), isolation.Request{Workdir: e.workdir, Folder: folder, Ref: ref, Key: workspace.KeyOf(id, "")})
+		oldcopytest.Make(t, e.workdir, id, oldcopytest.Folder{Path: folder, Ref: ref})
 	}
 	return id
 }
@@ -209,15 +206,15 @@ func (e *env) copyWorkspaceOf(t *testing.T, machine string, folders ...event.Wor
 		t.Fatal(err)
 	}
 	if e.runs && e.workdir != "" && e.fr != nil {
-		req := isolation.Request{Workdir: e.workdir, Key: workspace.KeyOf(id, "")}
+		var held []oldcopytest.Folder
 		for _, f := range folders {
 			folder, ok := e.fr.Path(f.FolderRef)
 			if !ok {
 				t.Fatalf("copyWorkspaceOf: no folder %s on the runner", f.FolderRef)
 			}
-			req.Places = append(req.Places, isolation.Place{Name: f.Name, Folder: folder, Ref: f.FolderRef})
+			held = append(held, oldcopytest.Folder{Name: string(f.Name), Path: folder, Ref: f.FolderRef})
 		}
-		copytest.MadeWith(t, copytest.Copy(), req) // only the copy backend holds several folders
+		oldcopytest.Make(t, e.workdir, id, held...)
 	}
 	return id
 }

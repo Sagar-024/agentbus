@@ -19,7 +19,7 @@ import (
 //	  state/   the runner's own: its store, identity, folders.json, outbox,
 //	           finishes, home records, wall files, blob cache and logs.
 //	           Hidden whole from every walled turn (wall.Spec.Data).
-//	  work/    what turns use: copies/ (isolation's folder), scratch/,
+//	  work/    what turns use: copies/ (what a release before 0.7.7 left), scratch/,
 //	           caches/ (one per agent) and homes/ (agents/ and
 //	           sessions/). A walled turn sees only its own part
 //	           (wall.Spec.Own).

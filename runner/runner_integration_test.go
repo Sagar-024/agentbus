@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/staysup/agentbus/connector"
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/racetest"
 	"github.com/staysup/agentbus/testwait"
@@ -238,8 +237,8 @@ func newWorld(t *testing.T, capacity int, record ...bool) *world {
 	// One runner holds the folders and does their jobs, as on every machine.
 	r, err := Enroll(ctx, Config{Queue: plane.URL, EnrollToken: enrollTok, Name: "test",
 		Engine: eng, Store: st, StopWait: 5 * time.Second, Logf: t.Logf, Workdir: filepath.Join(dir, "worktrees"), Folders: fr,
-		FolderSide: connector.Jobs{Connector: &connector.Connector{Folders: fr}}, Settings: set,
-		Wall: func(context.Context) wall.Result { return probe() }})
+		Settings: set,
+		Wall:     func(context.Context) wall.Result { return probe() }})
 	if err != nil {
 		t.Fatal(err)
 	}

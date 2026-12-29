@@ -371,9 +371,9 @@ func (e *GapError) Error() string { return fmt.Sprintf("queue: events must start
 const HomeAgent = "agent"
 
 // Spec is what a turn job asks for. It is frozen when the job is made. A
-// session's first job names its workspace: Repo and Base (a git worktree the
-// runner makes), or Folder (used as it is, or with Isolate an isolated copy
-// of it, as the isolation setting says: package isolation). A later job names Session, and may name an
+// session's first job names its workspace: Folder, used as it is. (Repo and Base,
+// a git worktree the runner made, and Isolate, a copy of the folder, are an older
+// build's, and refused: WorksInCopy.) A later job names Session, and may name an
 // agent: its turn then runs on that agent, in the session's workspace.
 //
 // Harness is the harness, the program that runs the turn, such as claude; its

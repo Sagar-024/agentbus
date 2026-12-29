@@ -110,10 +110,8 @@ const RoleConnector = "connector"
 type FolderInfo struct {
 	Ref  string `json:"ref"`
 	Name string `json:"name"`
-	// Method and Fallback: how a new copy of the folder is made on its
-	// machine, as its runner works it out (isolation.PlanFor): clone,
-	// reflink, overlay or copy, and why it is not a faster one, in a
-	// space's Fallback words.
+	// Method and Fallback: how a new copy of the folder was made on its
+	// machine, before 0.7.7. No runner of this version sends them.
 	Method   string `json:"method,omitempty"`
 	Fallback string `json:"fallback,omitempty"`
 	// Used is when a job last named the folder on its machine. Missing:
@@ -235,7 +233,7 @@ const folderKinds = `('folder','home','processes')`
 // connector).
 const FolderCapacity = 4
 
-// SpaceShape is a copy's id on its runner (isolation): a job id.
+// SpaceShape is an old copy's id on its runner: a job id.
 var SpaceShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 
 // inCopy says a turn job runs in a copy (an isolated copy, or a worktree):
@@ -639,7 +637,7 @@ func addColumns(db *sql.DB) error {
 }
 
 // SnapshotShape is a snapshot id: the hex SHA-256 of a checkpoint's root
-// tree (package isolation).
+// tree. Only a job from before 0.7.7 names one.
 var SnapshotShape = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // The highest end number given, 0 before the first. The IS NOT NULL term

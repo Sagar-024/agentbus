@@ -15,11 +15,9 @@ import (
 	"github.com/staysup/agentbus/agents/agentstest"
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/ids"
-	"github.com/staysup/agentbus/isolation"
-	"github.com/staysup/agentbus/isolation/copytest"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/store"
-	"github.com/staysup/agentbus/workspace"
+	"github.com/staysup/agentbus/workspace/oldcopytest"
 )
 
 // leftByEarlier is what a release before 0.7.7 left, for a test of how it goes
@@ -38,9 +36,7 @@ type leftCopy struct {
 	// recordOnly leaves the workspace's record and no copy: a Copy
 	// workspace whose first turn has not run.
 	recordOnly bool
-	// places, in place of ref and folder, for a copy of several folders.
-	places []isolation.Place
-	ws     string // filled in: the workspace's id
+	ws         string // filled in: the workspace's id
 	// session is filled in: a session of the workspace, opened then.
 	session string
 }
@@ -48,9 +44,8 @@ type leftCopy struct {
 // leaveAsEarlier writes what an earlier release left, while control is
 // stopped (whileStopped), where that release wrote it: each copy workspace's
 // workspace.created in control's record, each agent's row in Copy mode in its
-// jobs.db (agentstest), and each copy in its runner's folder, made as that
-// runner made it (copytest; the copy backend, since the runner runs in a
-// namespace of its own). Control's start then reads them as after an upgrade.
+// jobs.db (agentstest), and each copy in its runner's folder, as that
+// runner left it (oldcopytest). Control's start then reads them as after an upgrade.
 func (x *xproc) leaveAsEarlier(left *leftByEarlier) {
 	t := x.t
 	t.Helper()
@@ -66,9 +61,6 @@ func (x *xproc) leaveAsEarlier(left *leftByEarlier) {
 			c.ws = queue.NewID("ws_")
 			made := event.Event{ID: "wc_" + c.ws, Kind: event.WorkspaceCreated, Time: time.Now().UTC(),
 				Workspace: c.ws, FolderRef: c.ref, Machine: c.machine, Sandbox: &yes, Mode: store.ModeCopy, Asked: c.asked}
-			for _, pl := range c.places {
-				made.Folders = append(made.Folders, event.WorkspaceFolderEntry{Name: pl.Name, FolderRef: pl.Ref})
-			}
 			if _, _, err := st.Append(made); err != nil {
 				t.Fatal(err)
 			}
@@ -77,7 +69,7 @@ func (x *xproc) leaveAsEarlier(left *leftByEarlier) {
 				t.Fatal(err)
 			}
 			if !c.recordOnly {
-				copytest.MadeWith(t, copytest.Copy(), copytestRequest(c))
+				oldcopytest.Make(t, newCopies(c.runnerRoot), c.ws, oldcopytest.Folder{Path: c.folder, Ref: c.ref})
 			}
 		}
 		if len(left.copyAgents) == 0 {
@@ -163,15 +155,6 @@ func TestXProcNoNewCopyAnExistingOneTakesNoTurns(t *testing.T) {
 	}
 	sameTree(t, "the person's folder", folder, wasFolder)
 	sameTree(t, "the copy", copied, wasCopy)
-}
-
-// copytestRequest is the copy request of c: its folder, in its runner's
-// copies, under its workspace's id.
-func copytestRequest(c *leftCopy) isolation.Request {
-	if len(c.places) > 0 {
-		return isolation.Request{Workdir: newCopies(c.runnerRoot), Places: c.places, Key: workspace.KeyOf(c.ws, "")}
-	}
-	return isolation.Request{Workdir: newCopies(c.runnerRoot), Folder: c.folder, Ref: c.ref, Key: workspace.KeyOf(c.ws, "")}
 }
 
 // folderOn is the runner folder of the runner of machine, and the path of the

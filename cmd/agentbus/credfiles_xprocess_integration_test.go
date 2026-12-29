@@ -142,7 +142,7 @@ func TestXProcNoCredentialWhereAnotherWallReads(t *testing.T) {
 						}
 					}
 				}
-				if scanMissed(p, err) {
+				if scanMissed(err) {
 					t.Errorf("a file the scan could not read: %s: %v", p, err)
 				}
 				return nil

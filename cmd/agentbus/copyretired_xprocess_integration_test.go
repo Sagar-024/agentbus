@@ -19,10 +19,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/staysup/agentbus/blobs"
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/testwait"
+	"github.com/staysup/agentbus/workspace/oldcopytest"
 )
 
 // Copy is retired (0.7.7): no turn and no command runs for a session that
@@ -253,13 +253,7 @@ func TestXProcAnOldCopyIsNeverTouched(t *testing.T) {
 			}
 		}
 		for _, dir := range []string{ownBlobs, controlBlobs} {
-			st, err := blobs.Open(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := st.PutBytes([]byte("what an old change was made of")); err != nil {
-				t.Fatal(err)
-			}
+			oldcopytest.Blob(t, dir, []byte("what an old change was made of"))
 		}
 		// Nothing here was used for days.
 		old := time.Now().Add(-72 * time.Hour)

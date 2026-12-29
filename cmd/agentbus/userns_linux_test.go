@@ -7,12 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/staysup/agentbus/isolation"
 )
 
 // Only up and runner start themselves again in a namespace; AGENTBUS_USERNS
-// =off keeps them out, and an overlay's refusal says so.
+// =off keeps them out.
 func TestUsernsOnlyWhereItShould(t *testing.T) {
 	t.Parallel()
 	env := func(k string) string {
@@ -25,12 +23,6 @@ func TestUsernsOnlyWhereItShould(t *testing.T) {
 		if code, done := userns(args, env, io.Discard); done || code != 0 {
 			t.Fatalf("%v: done %v, code %d", args, done, code)
 		}
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("root mounts without a namespace")
-	}
-	if why := isolation.OverlayWhy(t.TempDir()); !strings.Contains(why, usernsEnv+"="+usernsOff) {
-		t.Fatalf("the refusal does not say why there is no namespace: %q", why)
 	}
 }
 

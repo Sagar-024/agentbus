@@ -35,7 +35,6 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/staysup/agentbus/isolation"
 	"github.com/staysup/agentbus/netjail"
 	"github.com/staysup/agentbus/proctag"
 )
@@ -69,7 +68,7 @@ func apparmorHint() string { return netjail.AppArmorAdvice() }
 // this process has nothing more to do: it was the parent and the child ran
 // the service, ending with code. Otherwise the service runs in this
 // process: in the namespace (the child), or outside it, with the reason
-// given to isolation. main calls it, never run, so a test's process is
+// in its log. main calls it, never run, so a test's process is
 // never started again.
 func userns(args []string, getenv func(string) string, stderr io.Writer) (code int, done bool) {
 	if len(args) == 0 || (args[0] != "up" && args[0] != modeRunner) {
@@ -90,7 +89,6 @@ func userns(args []string, getenv func(string) string, stderr io.Writer) (code i
 		return 0, false
 	}
 	if getenv(usernsEnv) == usernsOff {
-		isolation.NoNamespace(usernsEnv + "=" + usernsOff + " keeps it out of one")
 		return 0, false
 	}
 	return usernsStart(logf)
@@ -102,7 +100,6 @@ func userns(args []string, getenv func(string) string, stderr io.Writer) (code i
 func usernsStart(logf func(string, ...any)) (int, bool) {
 	outside := func(why string) (int, bool) {
 		runtime.UnlockOSThread()
-		isolation.NoNamespace(why)
 		logf("%s", outsideLine(why, apparmorHint()))
 		return 0, false
 	}
@@ -268,7 +265,7 @@ func overlayIn(work string) string {
 		return "the workdir cannot be written"
 	}
 	defer os.RemoveAll(dir)
-	return isolation.OverlayWhy(dir)
+	return overlayWhy(dir)
 }
 
 // clearAmbient clears the ambient capabilities on every thread, then reads

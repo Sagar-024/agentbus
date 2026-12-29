@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/staysup/agentbus/isolation"
 	"github.com/staysup/agentbus/queue"
 )
 
@@ -82,7 +81,7 @@ func TestWalkCountsClonedFilesByOwnBytes(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := isolation.Clone(src, dst); err != nil {
+	if err := cloneFile(src, dst); err != nil {
 		t.Skipf("no clonefile on this disk: %v", err)
 	}
 	rep := r.measureStorage(time.Now())

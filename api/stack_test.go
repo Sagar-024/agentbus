@@ -11,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/staysup/agentbus/connector"
-
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/folders"
 	"github.com/staysup/agentbus/ids"
@@ -160,8 +158,7 @@ func stackEnv(t *testing.T, s stack) *env {
 	// As in agentbus up: one runner holds the folders.
 	rn, err := runner.Enroll(ctx, runner.Config{Queue: base, EnrollToken: enrollTok, Name: "test",
 		Engine: eng, Store: st, Workdir: filepath.Join(dir, "sessions"), Scratch: filepath.Join(dir, "scratch"), Settings: cfgStore, Logf: t.Logf, Folders: fr,
-		FolderSide: connector.Jobs{Connector: &connector.Connector{Folders: fr}},
-		Wall:       func(context.Context) wall.Result { return wall.Result{Version: wall.Version, Levels: wall.Levels} }})
+		Wall: func(context.Context) wall.Result { return wall.Result{Version: wall.Version, Levels: wall.Levels} }})
 	if err != nil {
 		t.Fatal(err)
 	}

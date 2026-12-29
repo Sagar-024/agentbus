@@ -15,8 +15,8 @@ import (
 // keyOf is the copy key a test names by its string.
 func keyOf(t testing.TB, s string) workspace.CopyKey {
 	t.Helper()
-	k, ok := workspace.ParseKey(s)
-	if !ok {
+	k := workspace.KeyOf(s, "")
+	if !k.Named() {
 		t.Fatalf("no key has the shape %q", s)
 	}
 	return k
@@ -27,7 +27,7 @@ func sessionTouch(session string) touch {
 	return touch{names: []string{stateName, session}}
 }
 
-// writeRecord writes a copy's record as isolation keeps it: space id, and
+// writeRecord writes a copy's record as its release kept it: space id, and
 // key when it is not the id ("" keeps none, as a copy made before keys).
 func writeRecord(t testing.TB, copies, id, key string) {
 	t.Helper()

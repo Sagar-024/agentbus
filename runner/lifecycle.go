@@ -23,8 +23,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/staysup/agentbus/isolation"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/runner/owndirs"
 	"github.com/staysup/agentbus/workspace"
 )
 
@@ -42,7 +42,7 @@ const (
 // tidy is the always-on lifecycle: it picks the candidates that look due
 // at now, and hands each to reclaimDisk.
 func (r *Runner) tidy(ctx context.Context, now time.Time) {
-	for _, key := range isolation.AgentCaches(r.cfg.Caches) {
+	for _, key := range owndirs.AgentCaches(r.cfg.Caches) {
 		if ctx.Err() != nil {
 			return
 		}

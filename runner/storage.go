@@ -41,9 +41,9 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/staysup/agentbus/clock"
-	"github.com/staysup/agentbus/isolation"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/run"
+	"github.com/staysup/agentbus/runner/owndirs"
 )
 
 // Storage is the runner's own folder, which the runner sizes and reports.
@@ -336,7 +336,7 @@ func (r *Runner) measureStorage(now time.Time) *queue.StorageReport {
 			// state folder is.
 			total += size(p)
 		case p == r.cfg.Caches && e.IsDir():
-			keys := isolation.AgentCaches(p)
+			keys := owndirs.AgentCaches(p)
 			subs, _ := os.ReadDir(p)
 			for _, sub := range subs {
 				sp := filepath.Join(p, sub.Name())

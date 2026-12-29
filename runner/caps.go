@@ -1,7 +1,7 @@
 package runner
 
-// What this runner reports of itself (queue.Capabilities): its machine, its
-// isolation backends, its CLIs as its own probe finds them, its inventory,
+// What this runner reports of itself (queue.Capabilities): its machine,
+// its CLIs as its own probe finds them, its inventory,
 // and its machine's id with the folders it holds.
 //
 // The beat and the report (protocol 9, queue/report.go). The probe loop runs

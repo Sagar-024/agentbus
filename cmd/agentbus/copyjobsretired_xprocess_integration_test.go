@@ -12,9 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/staysup/agentbus/blobs"
 	"github.com/staysup/agentbus/queue"
-	"github.com/staysup/agentbus/workspace"
+	"github.com/staysup/agentbus/workspace/oldcopytest"
 )
 
 // TestXProcOldCopyJobsEndAndTouchNothing: jobs of a copy that 0.7.6 queued
@@ -62,20 +61,13 @@ func TestXProcOldCopyJobsEndAndTouchNothing(t *testing.T) {
 	controlBlobs := filepath.Join(x.serverHome, "blobs")
 	x.whileStopped(func() {
 		// What the apply would write: the copy's file, which the folder lacks.
-		st, err := blobs.Open(controlBlobs)
+		hash := oldcopytest.Blob(t, controlBlobs, body)
+		cs, err := json.Marshal(map[string]any{"space": ws, "checkpoint": "t_0", "base_taken": time.Now().UnixNano(),
+			"files": []any{map[string]any{"path": "applied.txt", "now": map[string]any{"sha256": hash, "mode": 0o644, "size": len(body)}}}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		hash, err := st.PutBytes(body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		cs, _ := json.Marshal(workspace.Changeset{Space: ws, Checkpoint: "t_0", BaseTaken: time.Now().UnixNano(),
-			Files: []workspace.FileChange{{Path: "applied.txt", Now: &workspace.File{Hash: hash, Mode: 0o644, Size: int64(len(body))}}}})
-		to, err := st.PutBytes(cs)
-		if err != nil {
-			t.Fatal(err)
-		}
+		to := oldcopytest.Blob(t, controlBlobs, cs)
 		db, err := sql.Open("sqlite", filepath.Join(x.serverHome, "jobs.db"))
 		if err != nil {
 			t.Fatal(err)
