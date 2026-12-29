@@ -199,11 +199,10 @@ another with `ask_agent`.
 
 **What the box needs.** A runner needs srt for every turn in the box. The
 release tarball and Homebrew ship AgentBus's own tools, pinned, in
-`libexec/agentbus-tools` beside `agentbus`: srt, the Node.js it runs on, the git
-a copy keeps its checkpoints with, and on Linux bwrap, socat and ripgrep. You
-install none of them. On Linux they need glibc, so on musl (Alpine) turns in the
-box do not run. The shipped git needs glibc 2.34 or later; on an older system
-(Debian 11, Ubuntu 20.04, RHEL 8) the runner uses the git on PATH. A source
+`libexec/agentbus-tools` beside `agentbus`: srt, the Node.js it runs on, and on
+Linux bwrap, socat and ripgrep. You install none of them. On Linux they need
+glibc, so on musl (Alpine) turns in the box do not run. No git is among them: an
+agent uses the machine's git, and on a machine without one it has none. A source
 build or `go install` needs srt on PATH, on Node.js 22.12 or later (on Linux
 also bwrap, socat and ripgrep), until it fetches the tools itself.
 
